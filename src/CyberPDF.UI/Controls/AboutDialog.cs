@@ -66,6 +66,7 @@ public sealed class AboutDialog : Form
     private readonly Panel _headerBar = new();
     private readonly ToolButton _closeButton = new();
     private readonly ToolButton _checkUpdatesBtn = new();
+    private readonly Label _headlineLabel = new();
     private readonly Label _statusLabel = new();
     private readonly ToolButton _copyDiagBtn = new();
     private readonly ToolButton _donateBtn = new();
@@ -211,6 +212,15 @@ public sealed class AboutDialog : Form
         Controls.Add(BuildSectionHeader(pad, y, innerW, S(18), Strings.Get("AboutMaintenance")));
         y += S(24);
 
+        _headlineLabel.Bounds = new Rectangle(pad, y, innerW, S(18));
+        _headlineLabel.BackColor = Color.Transparent;
+        _headlineLabel.ForeColor = Theme.Accent;
+        _headlineLabel.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold, GraphicsUnit.Point);
+        _headlineLabel.TextAlign = ContentAlignment.MiddleCenter;
+        _headlineLabel.Visible = false;
+        Controls.Add(_headlineLabel);
+        y += S(18);
+
         _statusLabel.Bounds = new Rectangle(pad, y, innerW, S(20));
         _statusLabel.BackColor = Color.Transparent;
         _statusLabel.ForeColor = Theme.TextMuted;
@@ -244,7 +254,7 @@ public sealed class AboutDialog : Form
             _ = CheckForUpdatesAsync();
         };
         Controls.Add(_checkUpdatesBtn);
-        y += S(50);
+        y += S(32);
 
         Controls.Add(BuildSectionHeader(pad, y, innerW, S(18), Strings.Get("AboutSuiteTitle")));
         y += S(26);
@@ -408,6 +418,7 @@ public sealed class AboutDialog : Form
         _checking = true;
         _availableReleaseUrl = null;
         _checkUpdatesBtn.Enabled = false;
+        _headlineLabel.Visible = false;
         _statusLabel.ForeColor = Theme.TextMuted;
         _statusLabel.Cursor = Cursors.Default;
         _statusLabel.Text = Strings.Get("UpdateChecking");
@@ -445,8 +456,10 @@ public sealed class AboutDialog : Form
             }
             else
             {
-                _statusLabel.ForeColor = Theme.Accent;
-                _statusLabel.Text = Strings.Get("UpdateLatest");
+                _headlineLabel.Text = Strings.Get("UpToDateHeadline");
+                _headlineLabel.Visible = true;
+                _statusLabel.ForeColor = Theme.TextMuted;
+                _statusLabel.Text = Strings.Format("UpToDate", FormatAppVersion());
             }
         }
         catch (OperationCanceledException)
