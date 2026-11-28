@@ -2669,6 +2669,7 @@ public sealed class MainWindow : Form
         UpdateStatus();
         RescaleChrome();
         InvalidateTitleBar();
+        _trayController?.RefreshLabels();
     }
 
     private void CycleTheme()
@@ -3489,7 +3490,10 @@ public sealed class MainWindow : Form
 
             if (dialog.Choice == CloseBehaviors.Tray)
             {
-                Hide();
+                if (CanHideToTray())
+                {
+                    Hide();
+                }
             }
             else
             {
@@ -3502,11 +3506,42 @@ public sealed class MainWindow : Form
         }
     }
 
+    /// <summary>
+    /// Hiding without a live tray icon would strand the user with no way back.
+    /// The watchdog repairs the registration first; on failure the window stays
+    /// visible and the localized balloon explains why.
+    /// </summary>
+    private bool CanHideToTray()
+    {
+        if (_trayController is null)
+        {
+            return false;
+        }
+        if (_trayController.EnsureIconAvailable())
+        {
+            return true;
+        }
+        if (!Visible)
+        {
+            Show();
+        }
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+        Activate();
+        _trayController.ShowTrayUnavailableBalloon();
+        return false;
+    }
+
     private void ToggleTrayWindowVisibility()
     {
         if (Visible && WindowState != FormWindowState.Minimized)
         {
-            Hide();
+            if (CanHideToTray())
+            {
+                Hide();
+            }
         }
         else
         {
@@ -3527,6 +3562,12 @@ public sealed class MainWindow : Form
         Activate();
     }
 
+    /// <summary>
+    /// Restores the running window for a second launch that passed no file. The
+    /// tray-hidden window must come back, not just receive an Activate call.
+    /// </summary>
+    public void RestoreFromSecondLaunch() => ShowFromTray();
+
     private void UpdateTrayTooltip()
     {
         var segment = _showingStartTab || _documentPath is null
@@ -3543,7 +3584,10 @@ public sealed class MainWindow : Form
             if (behavior == CloseBehaviors.Tray)
             {
                 e.Cancel = true;
-                Hide();
+                if (CanHideToTray())
+                {
+                    Hide();
+                }
                 return;
             }
             if (behavior == CloseBehaviors.Ask)

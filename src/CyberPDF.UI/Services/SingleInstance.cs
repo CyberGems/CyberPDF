@@ -37,6 +37,7 @@ public sealed class SingleInstance : IDisposable
     private IntPtr _hwnd;
     private string? _pendingFile;
     private Action<string>? _onOpenRequested;
+    private Action? _onActivationRequested;
 
     public SingleInstance()
     {
@@ -67,12 +68,13 @@ public sealed class SingleInstance : IDisposable
     /// recognizes; a registered message would otherwise never reach any handler
     /// and a second launch would appear to do nothing.
     /// </remarks>
-    public void Listen(Control window, Action<string> onOpenRequested)
+    public void Listen(Control window, Action<string> onOpenRequested, Action? onActivationRequested = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(onOpenRequested);
 
         _onOpenRequested = onOpenRequested;
+        _onActivationRequested = onActivationRequested;
         _hwnd = window.Handle;
 
 
@@ -94,19 +96,19 @@ public sealed class SingleInstance : IDisposable
         => HandleMessage((uint)message.Msg, message.WParam, message.LParam);
 
     /// <summary>
-    /// Hands a file to the running instance. A secondary process has no window of
-    /// its own, so the message is broadcast; the running instance is the only
-    /// listener for this registered message.
+    /// Hands a file to the running instance, or just activates it when no path
+    /// was passed. A secondary process has no window of its own, so the message
+    /// targets the owner window found by its WinForms class name.
     /// </summary>
     public static void SendToRunningInstance(string? filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
-        {
-            return;
-        }
-
         var destination = FindOwnerWindow();
-        Core.Diagnostics.AppLog.Info($"SingleInstance: handing '{filePath}' to the running window.");
+        // A bare second launch has no file, but still has to bring the running
+        // window back: an empty payload is a valid activation-only handoff.
+        var hasFile = !string.IsNullOrWhiteSpace(filePath);
+        Core.Diagnostics.AppLog.Info(hasFile
+            ? $"SingleInstance: handing '{filePath}' to the running window."
+            : "SingleInstance: activating the running window.");
         if (destination == IntPtr.Zero)
         {
             return;
@@ -114,7 +116,7 @@ public sealed class SingleInstance : IDisposable
 
         // WM_COPYDATA carries the bytes and is delivered to the target's window
         // procedure by the OS, so no custom registration or hook is involved.
-        var bytes = System.Text.Encoding.Unicode.GetBytes(filePath);
+        var bytes = System.Text.Encoding.Unicode.GetBytes(hasFile ? filePath! : string.Empty);
         var buffer = Marshal.AllocHGlobal(bytes.Length + sizeof(int));
         try
         {
@@ -214,15 +216,20 @@ public sealed class SingleInstance : IDisposable
         }
 
         var header = Marshal.PtrToStructure<CopyDataStruct>(lParam);
-        if (header.DwData != CopyDataMagic || header.LpData == IntPtr.Zero || header.CbData <= sizeof(int))
+        if (header.DwData != CopyDataMagic || header.LpData == IntPtr.Zero || header.CbData < sizeof(int))
         {
             return false;
         }
 
         var length = Marshal.ReadInt32(header.LpData);
-        if (length <= 0 || length > header.CbData - sizeof(int))
+        if (length < 0 || length > header.CbData - sizeof(int))
         {
             return false;
+        }
+        if (length == 0)
+        {
+            _onActivationRequested?.Invoke();
+            return true;
         }
 
         var bytes = new byte[length];

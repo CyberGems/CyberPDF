@@ -103,7 +103,13 @@ internal static class Program
                 window,
                 path =>
                 {
+                    window.RestoreFromSecondLaunch();
                     window.OpenDocument(path);
+                    window.Activate();
+                },
+                () =>
+                {
+                    window.RestoreFromSecondLaunch();
                     window.Activate();
                 });
         };

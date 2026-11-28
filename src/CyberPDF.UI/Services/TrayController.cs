@@ -25,6 +25,14 @@ public sealed class TrayController : IDisposable
     private const string WebsiteUrl = "https://cybergems.org";
     private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
 
+    // Mirrors CyberWall: the shell can miss the first NIM_ADD while Explorer is
+    // still coming up, and a right-click can deliver more than one notification.
+    private static readonly TimeSpan IconWatchdogInterval = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan IconWatchdogDuration = TimeSpan.FromMinutes(3);
+    private const int MaxIconRepairs = 10;
+    private const string WinFormsWindowClassPrefix = "WindowsForms10.Window";
+    private const uint MaxNotifyIconId = 64;
+
     private readonly IntPtr _ownerHandle;
     private readonly Func<bool> _isWindowVisible;
     private readonly Func<IReadOnlyList<string>> _getRecentFiles;
@@ -35,9 +43,17 @@ public sealed class TrayController : IDisposable
     private readonly Action<bool> _onAbout;
     private readonly Action _onExit;
     private readonly NotifyIcon _notifyIcon;
+    private readonly System.Windows.Forms.Timer _iconWatchdog;
+    private readonly Stopwatch _runtime = Stopwatch.StartNew();
+    private readonly TrayClickGuard _leftClickGuard = new(250);
+    private readonly TrayClickGuard _menuReopenGuard = new(350);
 
     private ThemedContextMenu? _activeMenu;
+    private string? _lastSegment;
     private bool _disposed;
+    private bool _isClosing;
+    private bool _suppressNextRightMenuClick;
+    private int _iconRepairs;
 
     public TrayController(
         IntPtr ownerHandle,
@@ -67,7 +83,13 @@ public sealed class TrayController : IDisposable
             Text = TrayTooltipFormatter.Format(),
             Visible = true,
         };
+        _notifyIcon.MouseDown += OnNotifyIconMouseDown;
         _notifyIcon.MouseUp += OnNotifyIconMouseUp;
+
+        Theme.Changed += OnThemeChanged;
+        _iconWatchdog = new System.Windows.Forms.Timer { Interval = (int)IconWatchdogInterval.TotalMilliseconds };
+        _iconWatchdog.Tick += (_, _) => CheckShellRegistration();
+        _iconWatchdog.Start();
     }
 
     public void UpdateTooltip(string? activeSegment)
@@ -76,7 +98,50 @@ public sealed class TrayController : IDisposable
         {
             return;
         }
+        _lastSegment = activeSegment;
         _notifyIcon.Text = TrayTooltipFormatter.Format(activeSegment);
+    }
+
+    /// <summary>Re-applies the current language and theme to the tray UI.</summary>
+    public void RefreshLabels()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        UpdateTooltip(_lastSegment);
+        ApplyThemeToMenu(_activeMenu);
+    }
+
+    private void OnThemeChanged() => ApplyThemeToMenu(_activeMenu);
+
+    private static void ApplyThemeToMenu(ToolStripDropDownMenu? menu)
+    {
+        if (menu is null)
+        {
+            return;
+        }
+        menu.BackColor = Theme.TraySurface;
+        menu.ForeColor = Theme.Text;
+        foreach (ToolStripItem item in menu.Items)
+        {
+            item.ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted;
+            if (item is ToolStripMenuItem { DropDown: ToolStripDropDownMenu subMenu })
+            {
+                ApplyThemeToMenu(subMenu);
+            }
+        }
+        menu.Invalidate();
+    }
+
+    private void OnNotifyIconMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (_disposed || e.Button != MouseButtons.Right)
+        {
+            return;
+        }
+        _suppressNextRightMenuClick = _activeMenu?.Visible == true
+            || !_menuReopenGuard.Allow(Environment.TickCount64);
     }
 
     private void OnNotifyIconMouseUp(object? sender, MouseEventArgs e)
@@ -90,7 +155,7 @@ public sealed class TrayController : IDisposable
         {
             ShowContextMenu();
         }
-        else if (e.Button == MouseButtons.Left)
+        else if (e.Button == MouseButtons.Left && _leftClickGuard.Allow(Environment.TickCount64))
         {
             _onToggleVisibility();
         }
@@ -98,9 +163,27 @@ public sealed class TrayController : IDisposable
 
     private void ShowContextMenu()
     {
-        _activeMenu?.Close();
-        _activeMenu?.Dispose();
-        _activeMenu = null;
+        if (_disposed || _isClosing)
+        {
+            return;
+        }
+
+        var suppressReopen = _suppressNextRightMenuClick;
+        _suppressNextRightMenuClick = false;
+
+        if (_activeMenu is { Visible: true })
+        {
+            // A second right-click over the icon toggles the flyout shut instead
+            // of rebuilding it on top of the old one.
+            CloseActiveMenu(clearGuard: true);
+            return;
+        }
+        if (suppressReopen)
+        {
+            return;
+        }
+
+        CloseActiveMenu(clearGuard: false);
 
         var version = FormatAppVersion();
         var visible = _isWindowVisible();
@@ -123,22 +206,76 @@ public sealed class TrayController : IDisposable
             new(Strings.Get("TrayCheckUpdates"), () => _onAbout(true), IconKind.Reload),
         };
 
-        _activeMenu = ThemedContextMenu.Create(
-            new ContextMenuItem($"CyberPDF v{version}", () => _onAbout(false), IconKind.Gem),
+        var menu = ThemedContextMenu.Create(
+            ContextMenuItem.Header($"CyberPDF v{version}", () => _onAbout(false)),
             ContextMenuItem.Separator(),
+            ContextMenuItem.Status(
+                visible ? Strings.Get("TrayStatusVisible") : Strings.Get("TrayStatusHidden"),
+                visible),
             new ContextMenuItem(visible ? Strings.Get("TrayHide") : Strings.Get("TrayShow"), _onToggleVisibility, IconKind.ShowHide),
             new ContextMenuItem(Strings.Get("TrayOpenPdf"), _onShowAndOpen, IconKind.Open),
             new ContextMenuItem(Strings.Get("TraySettings"), _onSettings, IconKind.Settings),
+            ContextMenuItem.Separator(),
+            ContextMenuItem.Section(Strings.Get("TraySectionRecents")),
             new ContextMenuItem(Strings.Get("TrayMostRecent"), null, IconKind.Recent, enabled: true, children: recents),
+            ContextMenuItem.Separator(),
+            ContextMenuItem.Section(Strings.Get("TraySectionHelp")),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, enabled: true, children: helpItems),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayExit"), _onExit, IconKind.Exit));
+
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeMenu, menu) && !_isClosing)
+            {
+                _activeMenu = null;
+                _menuReopenGuard.Stamp(Environment.TickCount64);
+            }
+        };
+        _activeMenu = menu;
 
         if (_ownerHandle != IntPtr.Zero)
         {
             SetForegroundWindow(_ownerHandle);
         }
-        _activeMenu.Show(Cursor.Position);
+        var cursor = Cursor.Position;
+        var area = Screen.FromPoint(cursor).WorkingArea;
+        var size = menu.PreferredSize;
+        var (left, top) = TrayMenuPosition.Clamp(
+            cursor.X, cursor.Y, size.Width, size.Height,
+            area.Left, area.Top, area.Right, area.Bottom);
+        menu.Show(new Point(left, top));
+    }
+
+    private void CloseActiveMenu(bool clearGuard)
+    {
+        var menu = _activeMenu;
+        if (menu is null)
+        {
+            return;
+        }
+        _isClosing = true;
+        try
+        {
+            menu.Close();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already gone; the flyout is still safe to release below.
+        }
+        finally
+        {
+            _isClosing = false;
+        }
+        if (ReferenceEquals(_activeMenu, menu))
+        {
+            _activeMenu = null;
+        }
+        menu.Dispose();
+        if (clearGuard)
+        {
+            _menuReopenGuard.Reset();
+        }
     }
 
     private List<ContextMenuItem> BuildRecentItems()
@@ -191,6 +328,141 @@ public sealed class TrayController : IDisposable
         }
     }
 
+    /// <summary>
+    /// Re-asserts the icon while the notification area settles. WinForms ignores
+    /// a failed NIM_ADD, so a missed registration would otherwise hide the only
+    /// way back into a window that was closed to the tray.
+    /// </summary>
+    private void CheckShellRegistration()
+    {
+        if (_disposed || _runtime.Elapsed > IconWatchdogDuration || _iconRepairs >= MaxIconRepairs)
+        {
+            _iconWatchdog.Stop();
+            return;
+        }
+        if (!IsIconRegistered())
+        {
+            _iconRepairs++;
+            ReRegisterIcon();
+        }
+    }
+
+    /// <summary>
+    /// Called before hiding the window. Returns false when the tray icon is
+    /// really missing, so the caller can keep the window visible instead of
+    /// stranding the user with no way to restore it.
+    /// </summary>
+    public bool EnsureIconAvailable()
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+        if (IsIconRegistered())
+        {
+            return true;
+        }
+        ReRegisterIcon();
+        // NIM_ADD is synchronous, but reading the icon rectangle immediately
+        // can still race the notification area refresh.
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            Thread.Sleep(50);
+            if (IsIconRegistered())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void ShowTrayUnavailableBalloon()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        try
+        {
+            _notifyIcon.BalloonTipTitle = Strings.Get("TrayUnavailableTitle");
+            _notifyIcon.BalloonTipText = Strings.Get("TrayUnavailableDesc");
+            _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
+            _notifyIcon.ShowBalloonTip(6000);
+        }
+        catch (SystemException ex)
+        {
+            Core.Diagnostics.AppLog.Warn($"Tray warning balloon failed: {ex.Message}");
+        }
+    }
+
+    private void ReRegisterIcon()
+    {
+        try
+        {
+            // Toggling Visible sends NIM_DELETE + NIM_ADD; setting it to true
+            // alone would only send NIM_MODIFY, which cannot repair a failed add.
+            _notifyIcon.Visible = false;
+            _notifyIcon.Visible = true;
+            _notifyIcon.Text = TrayTooltipFormatter.Format(_lastSegment);
+        }
+        catch (SystemException ex)
+        {
+            Core.Diagnostics.AppLog.Warn($"Tray icon re-registration failed: {ex.Message}");
+        }
+    }
+
+    private static bool IsIconRegistered()
+    {
+        try
+        {
+            var processId = Environment.ProcessId;
+            var registered = false;
+            EnumWindows((hWnd, _) =>
+            {
+                if (GetWindowThreadProcessId(hWnd, out var windowProcessId) == 0 || windowProcessId != (uint)processId)
+                {
+                    return true;
+                }
+                if (!GetWindowClassName(hWnd).StartsWith(WinFormsWindowClassPrefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                for (uint id = 1; id <= MaxNotifyIconId; id++)
+                {
+                    var identifier = new NotifyIconIdentifier
+                    {
+                        Size = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+                        Window = hWnd,
+                        Id = id,
+                        Item = Guid.Empty,
+                    };
+                    // S_OK and S_FALSE both mean the icon is present; S_FALSE
+                    // only puts it in the overflow flyout.
+                    if (Shell_NotifyIconGetRect(ref identifier, out WindowRect _) >= 0)
+                    {
+                        registered = true;
+                        return false;
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+            return registered;
+        }
+        catch
+        {
+            // A failed probe must never block normal behaviour: assume the icon
+            // is fine when the shell gives us no answer.
+            return true;
+        }
+    }
+
+    private static string GetWindowClassName(IntPtr hWnd)
+    {
+        var buffer = new char[256];
+        var length = GetClassName(hWnd, buffer, buffer.Length);
+        return length > 0 ? new string(buffer, 0, length) : string.Empty;
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -198,11 +470,47 @@ public sealed class TrayController : IDisposable
             return;
         }
         _disposed = true;
-        _activeMenu?.Dispose();
-        _activeMenu = null;
+        _isClosing = true;
+        _iconWatchdog.Stop();
+        _iconWatchdog.Dispose();
+        Theme.Changed -= OnThemeChanged;
+        CloseActiveMenu(clearGuard: false);
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        _isClosing = false;
     }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint Id;
+        public Guid Item;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
+    private static extern int GetClassName(IntPtr hWnd, [Out] char[] className, int maxCount);
+
+    [DllImport("shell32.dll")]
+    private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier identifier, out WindowRect rect);
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);

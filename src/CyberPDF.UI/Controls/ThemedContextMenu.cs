@@ -1,7 +1,16 @@
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Shell;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
+
+internal enum MenuRowKind
+{
+    Command,
+    Header,
+    Section,
+    Status,
+}
 
 /// <summary>One row in a themed context menu.</summary>
 public sealed class ContextMenuItem
@@ -13,6 +22,19 @@ public sealed class ContextMenuItem
         bool enabled = true,
         Color? swatchColor = null,
         IReadOnlyList<ContextMenuItem>? children = null)
+        : this(text, action, icon, enabled, swatchColor, children, MenuRowKind.Command, false)
+    {
+    }
+
+    private ContextMenuItem(
+        string text,
+        Action? action,
+        IconKind icon,
+        bool enabled,
+        Color? swatchColor,
+        IReadOnlyList<ContextMenuItem>? children,
+        MenuRowKind kind,
+        bool statusActive)
     {
         Text = text;
         Action = action;
@@ -20,6 +42,8 @@ public sealed class ContextMenuItem
         Enabled = enabled;
         SwatchColor = swatchColor;
         Children = children;
+        Kind = kind;
+        StatusActive = statusActive;
     }
 
     public string Text { get; }
@@ -34,8 +58,21 @@ public sealed class ContextMenuItem
 
     public IReadOnlyList<ContextMenuItem>? Children { get; }
 
+    internal MenuRowKind Kind { get; }
+
+    internal bool StatusActive { get; }
+
     /// <summary>A separator row.</summary>
     public static ContextMenuItem Separator() => new(string.Empty, null);
+
+    /// <summary>An uppercase, non-interactive group caption.</summary>
+    public static ContextMenuItem Section(string text) => new(text, null, IconKind.None, false, null, null, MenuRowKind.Section, false);
+
+    /// <summary>A read-only status line with a state dot.</summary>
+    public static ContextMenuItem Status(string text, bool active) => new(text, null, IconKind.None, false, null, null, MenuRowKind.Status, active);
+
+    /// <summary>The version header; normally opens the About dialog.</summary>
+    public static ContextMenuItem Header(string text, Action? action = null) => new(text, action, IconKind.Gem, true, null, null, MenuRowKind.Header, false);
 }
 
 /// <summary>
@@ -49,12 +86,12 @@ public sealed class ThemedContextMenu : ContextMenuStrip
     public ThemedContextMenu()
     {
         Renderer = new ThemedRenderer();
-        BackColor = Theme.Surface;
+        BackColor = Theme.TraySurface;
         ForeColor = Theme.Text;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         ShowImageMargin = true;
         ShowCheckMargin = false;
-        Padding = new Padding(4);
+        Padding = new Padding(6, 6, 6, 6);
         DropShadowEnabled = true;
     }
 
@@ -87,7 +124,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             {
                 Enabled = item.Enabled,
                 ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
-                Tag = new MenuItemVisual(item.Icon, item.SwatchColor),
+                Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive),
             };
             if (item.Action is { } action)
             {
@@ -98,7 +135,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 if (entry.DropDown is ToolStripDropDownMenu subMenu)
                 {
                     subMenu.Renderer = renderer;
-                    subMenu.BackColor = Theme.Surface;
+                    subMenu.BackColor = Theme.TraySurface;
                     subMenu.ForeColor = Theme.Text;
                     subMenu.Font = font;
                     subMenu.ShowImageMargin = true;
@@ -112,7 +149,11 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         }
     }
 
-    private sealed record MenuItemVisual(IconKind Icon, Color? SwatchColor);
+    private sealed record MenuItemVisual(
+        IconKind Icon,
+        Color? SwatchColor,
+        MenuRowKind Kind = MenuRowKind.Command,
+        bool StatusActive = false);
 
     /// <summary>
     /// Renders every row and its vector icon with the theme palette instead of
@@ -120,6 +161,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
     /// </summary>
     private sealed class ThemedRenderer : ToolStripProfessionalRenderer
     {
+        private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+
         public ThemedRenderer() : base(new ThemedColors())
         {
             RoundedEdges = false;
@@ -127,85 +170,178 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            var bounds = new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height);
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(2, 1, Math.Max(0, e.Item.Width - 4), Math.Max(0, e.Item.Height - 2));
+            var visual = e.Item.Tag as MenuItemVisual;
 
-            if (e.Item.Selected && e.Item.Enabled)
+            if (visual?.Kind is MenuRowKind.Section)
             {
-                ThemePainter.FillRounded(g, bounds, 4, Theme.Hover);
+                DrawSectionLabel(g, e.Item.Text ?? string.Empty, e.Item.Font, e.Item.Height);
+                return;
             }
-            else if (e.Item.Pressed && e.Item.Enabled)
+            if (visual?.Kind is MenuRowKind.Status)
             {
-                ThemePainter.FillRounded(g, bounds, 4, Theme.Pressed);
+                DrawStatus(g, e.Item.Text ?? string.Empty, visual.StatusActive, e.Item.Font, e.Item.Width, e.Item.Height);
+                return;
             }
 
-            if (e.Item.Tag is MenuItemVisual visual)
+            var highlighted = e.Item.Enabled && (e.Item.Pressed || e.Item.Selected);
+            if (highlighted)
             {
-                var iconSize = Math.Clamp(e.Item.Height - 10, 12, 16);
-                var iconRect = new Rectangle(8, (e.Item.Height - iconSize) / 2, iconSize, iconSize);
-                if (visual.SwatchColor is { } swatch)
-                {
-                    var diameter = 10;
-                    var dotRect = new Rectangle(
-                        iconRect.X + (iconRect.Width - diameter) / 2,
-                        iconRect.Y + (iconRect.Height - diameter) / 2,
-                        diameter,
-                        diameter);
-                    using var dotBrush = new SolidBrush(Color.FromArgb(255, swatch.R, swatch.G, swatch.B));
-                    using var dotBorder = new Pen(Theme.BorderStrong, 1f);
-                    g.FillEllipse(dotBrush, dotRect);
-                    g.DrawEllipse(dotBorder, dotRect);
-                    if (visual.Icon == IconKind.Check)
-                    {
-                        var ringRect = Rectangle.Inflate(dotRect, 2, 2);
-                        using var accentPen = new Pen(Theme.Accent, 1.5f);
-                        g.DrawEllipse(accentPen, ringRect);
-                    }
-                }
-                else if (visual.Icon != IconKind.None)
-                {
-                    var ink = e.Item.Enabled ? Theme.Text : Theme.TextMuted;
-                    Icons.Draw(g, visual.Icon, iconRect, ink, 1.45f);
-                }
+                var fill = e.Item.Pressed ? Theme.Pressed : Theme.Hover;
+                ThemePainter.FillRounded(g, bounds, 6, fill);
+                ThemePainter.DrawRounded(g, bounds, 6, Color.FromArgb(60, Theme.Accent), 1f);
+            }
+
+            if (visual?.Kind is MenuRowKind.Header)
+            {
+                DrawHeader(g, e.Item.Text ?? string.Empty, e.Item.Font, e.Item.Height);
+                return;
+            }
+
+            if (visual is not null)
+            {
+                DrawRowIcon(g, visual, e.Item.Height, highlighted, e.Item.Enabled);
             }
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Enabled ? Theme.Text : Theme.TextMuted;
-            base.OnRenderItemText(e);
+            // The card rows own their typography; only commands use the native
+            // text rectangle, which already accounts for the icon margin.
+            if (e.Item.Tag is MenuItemVisual { Kind: MenuRowKind.Command })
+            {
+                e.TextColor = e.Item.Enabled ? Theme.Text : Theme.TextMuted;
+                base.OnRenderItemText(e);
+            }
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            var highlighted = e.Item?.Selected == true || e.Item?.Pressed == true;
+            e.ArrowColor = highlighted ? Theme.Accent : Theme.TextMuted;
+            base.OnRenderArrow(e);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             var y = e.Item.Height / 2;
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
+            e.Graphics.DrawLine(pen, 12, y, e.Item.Width - 12, y);
         }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using var brush = new SolidBrush(Theme.Surface);
-            e.Graphics.FillRectangle(brush, e.AffectedBounds);
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(0, 0, Math.Max(0, e.AffectedBounds.Width - 1), Math.Max(0, e.AffectedBounds.Height - 1));
+            ThemePainter.FillRounded(g, bounds, 10, Theme.TraySurface);
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            using var pen = new Pen(Theme.BorderStrong);
-            var bounds = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
-            e.Graphics.DrawRectangle(pen, bounds);
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var width = Math.Max(0, e.ToolStrip.Width - 1);
+            var height = Math.Max(0, e.ToolStrip.Height - 1);
+            if (width < 2 || height < 2)
+            {
+                return;
+            }
+            var bounds = new Rectangle(0, 0, width, height);
+            // Soft accent halo, then the card's own outline: the web menu uses
+            // the same border/glow pair on its rounded card.
+            ThemePainter.DrawRounded(g, Rectangle.Inflate(bounds, 1, 1), 11, Color.FromArgb(40, Theme.Accent), 3f);
+            ThemePainter.DrawRounded(g, bounds, 10, Theme.BorderStrong);
         }
 
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
         {
-            // No separate margin strip: the whole menu shares one background.
+            // No separate margin strip: the whole menu shares one card surface.
+        }
+
+        private static void DrawRowIcon(Graphics g, MenuItemVisual visual, int height, bool highlighted, bool enabled)
+        {
+            var iconSize = Math.Clamp(height - 10, 12, 16);
+            var tile = new Rectangle(6, Math.Max(0, (height - iconSize - 4) / 2), iconSize + 4, iconSize + 4);
+            if ((visual.Icon != IconKind.None || visual.SwatchColor is not null) && highlighted)
+            {
+                ThemePainter.FillRounded(g, tile, 4, Color.FromArgb(44, Theme.Accent));
+            }
+            var iconRect = Rectangle.Inflate(tile, -2, -2);
+
+            if (visual.SwatchColor is { } swatch)
+            {
+                const int diameter = 10;
+                var dotRect = new Rectangle(
+                    iconRect.X + (iconRect.Width - diameter) / 2,
+                    iconRect.Y + (iconRect.Height - diameter) / 2,
+                    diameter,
+                    diameter);
+                using var dotBrush = new SolidBrush(Color.FromArgb(255, swatch.R, swatch.G, swatch.B));
+                using var dotBorder = new Pen(Theme.BorderStrong, 1f);
+                g.FillEllipse(dotBrush, dotRect);
+                g.DrawEllipse(dotBorder, dotRect);
+                if (visual.Icon == IconKind.Check)
+                {
+                    using var accentPen = new Pen(Theme.Accent, 1.5f);
+                    g.DrawEllipse(accentPen, Rectangle.Inflate(dotRect, 2, 2));
+                }
+            }
+            else if (visual.Icon != IconKind.None)
+            {
+                var ink = highlighted ? Theme.Accent : enabled ? Theme.Text : Theme.TextMuted;
+                Icons.Draw(g, visual.Icon, iconRect, ink, 1.45f);
+            }
+        }
+
+        private static void DrawHeader(Graphics g, string text, Font baseFont, int height)
+        {
+            var tile = new Rectangle(8, Math.Max(0, (height - 20) / 2), 20, 20);
+            ThemePainter.FillRounded(g, tile, 5, Color.FromArgb(40, Theme.Accent));
+            Icons.Draw(g, IconKind.Gem, Rectangle.Inflate(tile, -5, -5), Theme.Accent, 1.6f);
+
+            var (name, version) = TrayMenuText.SplitVersionHeader(text);
+            using var nameFont = new Font(baseFont.FontFamily, 9.5f, FontStyle.Bold, GraphicsUnit.Point);
+            var nameWidth = TextRenderer.MeasureText(g, name, nameFont, Size.Empty, TextFlags).Width + 4;
+            var textX = tile.Right + 8;
+            TextRenderer.DrawText(g, name, nameFont, new Rectangle(textX, 0, nameWidth, height), Theme.Text, TextFlags);
+            if (version.Length > 0)
+            {
+                TextRenderer.DrawText(
+                    g, version, baseFont,
+                    new Rectangle(textX + nameWidth, 0, 160, height),
+                    Theme.TextMuted, TextFlags);
+            }
+        }
+
+        private static void DrawSectionLabel(Graphics g, string text, Font baseFont, int height)
+        {
+            using var font = new Font(baseFont.FontFamily, 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+            var label = TrayMenuText.SectionLabel(text);
+            var width = TextRenderer.MeasureText(g, label, font, Size.Empty, TextFlags).Width + 4;
+            TextRenderer.DrawText(g, label, font, new Rectangle(12, 0, width, height), Theme.Accent, TextFlags);
+        }
+
+        private static void DrawStatus(Graphics g, string text, bool active, Font font, int width, int height)
+        {
+            var dot = new Rectangle(12, Math.Max(0, (height - 8) / 2), 8, 8);
+            var ink = active ? Theme.Accent : Theme.TextMuted;
+            using var glow = new SolidBrush(Color.FromArgb(45, ink));
+            g.FillEllipse(glow, Rectangle.Inflate(dot, 3, 3));
+            using var brush = new SolidBrush(ink);
+            g.FillEllipse(brush, dot);
+            TextRenderer.DrawText(
+                g, text, font,
+                new Rectangle(30, 0, Math.Max(0, width - 40), height),
+                Theme.TextMuted, TextFlags | TextFormatFlags.EndEllipsis);
         }
     }
 
     private sealed class ThemedColors : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground => Theme.Surface;
+        public override Color ToolStripDropDownBackground => Theme.TraySurface;
         public override Color MenuBorder => Theme.BorderStrong;
         public override Color MenuItemBorder => Theme.Accent;
         public override Color MenuItemSelected => Theme.Hover;
@@ -215,9 +351,9 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         public override Color MenuItemPressedGradientEnd => Theme.Pressed;
         public override Color SeparatorDark => Theme.Border;
         public override Color SeparatorLight => Theme.Border;
-        public override Color ImageMarginGradientBegin => Theme.Surface;
-        public override Color ImageMarginGradientMiddle => Theme.Surface;
-        public override Color ImageMarginGradientEnd => Theme.Surface;
+        public override Color ImageMarginGradientBegin => Theme.TraySurface;
+        public override Color ImageMarginGradientMiddle => Theme.TraySurface;
+        public override Color ImageMarginGradientEnd => Theme.TraySurface;
     }
 }
 

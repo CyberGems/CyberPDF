@@ -215,6 +215,12 @@ public static class Strings
         ["TrayAbout"] = ("About...", "Acerca de..."),
         ["TrayCheckUpdates"] = ("Check for Update...", "Buscar actualizaciones..."),
         ["TrayExit"] = ("Exit", "Salir"),
+        ["TrayStatusVisible"] = ("Window visible", "Ventana visible"),
+        ["TrayStatusHidden"] = ("Running in the background", "En segundo plano"),
+        ["TraySectionRecents"] = ("Recent documents", "Documentos recientes"),
+        ["TraySectionHelp"] = ("Help and support", "Ayuda y soporte"),
+        ["TrayUnavailableTitle"] = ("Tray icon unavailable", "Icono de bandeja no disponible"),
+        ["TrayUnavailableDesc"] = ("CyberPDF stayed open because the tray icon could not be registered. Close the window again to retry.", "CyberPDF sigue abierto porque no se pudo registrar el icono de la bandeja. Cierra la ventana de nuevo para reintentar."),
 
         // Close window confirmation modal
         ["CloseToTray"] = ("Close to tray", "Cerrar a la bandeja"),

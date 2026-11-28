@@ -29,4 +29,39 @@ public sealed class TrayTooltipFormatterTests
         Assert.EndsWith("…", formatted, StringComparison.Ordinal);
         Assert.StartsWith("CyberPDF · ", formatted, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Format_AtExactBoundary_KeepsWholeText()
+    {
+        // Suite parity with CyberWall: the cap is inclusive, and the ellipsis
+        // counts towards it only when the text is actually longer.
+        var segment = new string('b', TrayTooltipFormatter.MaxLength - "CyberPDF · ".Length);
+        var formatted = TrayTooltipFormatter.Format(segment);
+
+        Assert.Equal(TrayTooltipFormatter.MaxLength, formatted.Length);
+        Assert.DoesNotContain("…", formatted, StringComparison.Ordinal);
+        Assert.Equal($"CyberPDF · {segment}", formatted);
+    }
+
+    [Fact]
+    public void Format_OnePastBoundary_TruncatesWithEllipsis()
+    {
+        var segment = new string('c', TrayTooltipFormatter.MaxLength - "CyberPDF · ".Length + 1);
+        var formatted = TrayTooltipFormatter.Format(segment);
+
+        Assert.Equal(TrayTooltipFormatter.MaxLength, formatted.Length);
+        Assert.EndsWith("…", formatted, StringComparison.Ordinal);
+        // 64 chars total: the ellipsis replaces the last two characters so the
+        // result is exactly 63, just as CyberWall's formatter does.
+        Assert.Equal($"CyberPDF · {segment[..^2]}…", formatted);
+    }
+
+    [Theory]
+    [InlineData("  report.pdf  ", "CyberPDF · report.pdf")]
+    [InlineData("\tPDF.pdf\n", "CyberPDF · PDF.pdf")]
+    [InlineData("   ", "CyberPDF")]
+    public void Format_TrimsSegmentLikeCyberWall(string segment, string expected)
+    {
+        Assert.Equal(expected, TrayTooltipFormatter.Format(segment));
+    }
 }

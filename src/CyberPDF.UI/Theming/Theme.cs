@@ -15,6 +15,7 @@ public static class Theme
         string Bg,
         string Surface,
         string SurfaceAlt,
+        string TraySurface,
         string Canvas,
         string DarkPaper,
         string PageShadow,
@@ -48,6 +49,7 @@ public static class Theme
             Bg: "#0A0E14",
             Surface: "#111823",
             SurfaceAlt: "#18212E",
+            TraySurface: "#141D29",
             Canvas: "#080B10",
             DarkPaper: "#1A1D22",
             PageShadow: "#2E000000",
@@ -79,6 +81,7 @@ public static class Theme
             Bg: "#151517",
             Surface: "#1D1D20",
             SurfaceAlt: "#252529",
+            TraySurface: "#212126",
             Canvas: "#121214",
             DarkPaper: "#1E1E22",
             PageShadow: "#2E000000",
@@ -110,6 +113,7 @@ public static class Theme
             Bg: "#F4F1EC",
             Surface: "#FBF9F5",
             SurfaceAlt: "#EFEBE4",
+            TraySurface: "#F5F1EB",
             Canvas: "#E8E4DC",
             DarkPaper: "#1F1E1C",
             PageShadow: "#28000000",
@@ -163,6 +167,9 @@ public static class Theme
     public static Color Surface => FromHex(Current.Surface);
 
     public static Color SurfaceAlt => FromHex(Current.SurfaceAlt);
+
+    /// <summary>Flyout surface, nudged slightly away from the window panels.</summary>
+    public static Color TraySurface => FromHex(Current.TraySurface);
 
     public static Color Canvas => FromHex(Current.Canvas);
 
