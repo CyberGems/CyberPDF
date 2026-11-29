@@ -19,6 +19,19 @@ if (!existsSync(exe)) {
   process.exit(1);
 }
 
+// The smoke launches its own first instance; a window already running would
+// swallow every launch through the single-instance handoff and poison the
+// assertions. Fail with an actionable message instead of confusing output.
+const running = spawnSync("powershell", [
+  "-NoProfile",
+  "-Command",
+  "if (Get-Process -Name CyberPDF -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
+]);
+if (running.status === 0) {
+  console.error(`smoke: FAIL - a CyberPDF instance is running; close it (or taskkill /IM CyberPDF.exe /F) and rerun`);
+  process.exit(1);
+}
+
 // Minimal but structurally valid one-page PDF; object offsets are computed
 // while building so the xref table is exact.
 function buildMinimalPdf() {

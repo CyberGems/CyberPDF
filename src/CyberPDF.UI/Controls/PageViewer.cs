@@ -1503,7 +1503,7 @@ public sealed class PageViewer : Control
             _panStartScrollX = _scrollX;
             _panStartScrollY = _scrollY;
             Capture = true;
-            Cursor = Cursors.SizeAll;
+            Cursor = PanCursors.ClosedHand;
             return;
         }
 
@@ -1929,11 +1929,11 @@ public sealed class PageViewer : Control
         }
         if (_activeTool == ViewerTool.Pan)
         {
-            // A hand cursor over the whole page reads as "everything is
-            // clickable"; the page is not, so only links get the hand.
+            // The grab hand owns the page and the pointing hand only appears
+            // over links, like the CSS grab/grabbing pair in the web apps.
             var panLink = HitTestLink(location);
             SetHoveredLink(panLink);
-            Cursor = panLink is not null ? Cursors.Hand : Cursors.Default;
+            Cursor = panLink is not null ? Cursors.Hand : PanCursors.OpenHand;
             return;
         }
         var link = HitTestLink(location);
