@@ -14,11 +14,14 @@ public sealed class TabStrip : Control
     private readonly List<DocumentTabItem> _tabs = new();
     private readonly List<Rectangle> _tabRects = new();
     private readonly List<Rectangle> _closeRects = new();
+    private readonly List<Rectangle> _textRects = new();
     private Rectangle _addRect;
+    private Rectangle _chevronRect;
     private int _activeIndex = -1;
     private int _hoverTab = -1;
     private int _hoverClose = -1;
     private bool _hoverAdd;
+    private bool _hoverChevron;
 
     public TabStrip()
     {
@@ -59,6 +62,7 @@ public sealed class TabStrip : Control
 
         _tabRects.Clear();
         _closeRects.Clear();
+        _textRects.Clear();
 
         if (_tabs.Count == 0)
         {
@@ -69,9 +73,25 @@ public sealed class TabStrip : Control
         var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
         var padX = (int)Math.Round(6 * scale);
         var addSize = (int)Math.Round(26 * scale);
+        var chevronSize = (int)Math.Round(22 * scale);
         var minTabW = (int)Math.Round(100 * scale);
+        var floorTabW = (int)Math.Round(36 * scale);
         var maxTabW = (int)Math.Round(220 * scale);
-        var available = Math.Max(minTabW, Width - padX * 2 - addSize - (int)Math.Round(8 * scale));
+
+        // The New Tab button is pinned to the right edge so it stays reachable
+        // no matter how many tabs are open; when the last laid tab would reach
+        // it, an overflow chevron lists every tab instead.
+        _addRect = new Rectangle(Width - padX - addSize, (Height - addSize) / 2, addSize, addSize);
+        var chevronReserve = 0;
+        var overflowLimit = _addRect.Left - (int)Math.Round(8 * scale);
+        var fitting = CountFittingTabs(overflowLimit, floorTabW, padX);
+        if (fitting < _tabs.Count)
+        {
+            chevronReserve = chevronSize + (int)Math.Round(4 * scale);
+            overflowLimit -= chevronReserve;
+        }
+
+        var available = Math.Max(minTabW, Width - padX * 2 - addSize - chevronReserve - (int)Math.Round(8 * scale));
         var tabW = Math.Clamp(available / _tabs.Count, Math.Min(minTabW, available / Math.Max(1, _tabs.Count)), maxTabW);
         var tabTop = (int)Math.Round(3 * scale);
         var tabH = Height - tabTop;
@@ -84,7 +104,12 @@ public sealed class TabStrip : Control
         var x = padX;
         for (var i = 0; i < _tabs.Count; i++)
         {
-            var rect = new Rectangle(x, tabTop, tabW - (int)Math.Round(2 * scale), tabH);
+            var width = Math.Min(tabW, overflowLimit - x);
+            if (width < floorTabW)
+            {
+                break;
+            }
+            var rect = new Rectangle(x, tabTop, width - (int)Math.Round(2 * scale), tabH);
             _tabRects.Add(rect);
 
             var isActive = i == _activeIndex;
@@ -128,6 +153,7 @@ public sealed class TabStrip : Control
             var textX = docIconRect.Right + (int)Math.Round(6 * scale);
             var textW = Math.Max(10, closeRect.Left - textX - (int)Math.Round(4 * scale));
             var textRect = new Rectangle(textX, rect.Y, textW, rect.Height);
+            _textRects.Add(textRect);
             TextRenderer.DrawText(
                 g,
                 _tabs[i].Title,
@@ -139,19 +165,59 @@ public sealed class TabStrip : Control
             x += tabW;
         }
 
-        _addRect = new Rectangle(x + (int)Math.Round(4 * scale), (Height - addSize) / 2, addSize, addSize);
-        if (_addRect.Right <= Width - 2)
+        var overflowStart = CountFittingTabs(overflowLimit, floorTabW, padX);
+        if (overflowStart < _tabs.Count)
         {
-            if (_hoverAdd)
+            _chevronRect = new Rectangle(_addRect.Left - chevronReserve, (Height - chevronSize) / 2, chevronSize, chevronSize);
+            if (_hoverChevron)
             {
-                ThemePainter.FillRounded(g, _addRect, 5, Theme.Hover);
+                ThemePainter.FillRounded(g, _chevronRect, 5, Theme.Hover);
             }
-            var plusRect = Rectangle.Inflate(_addRect, -(int)Math.Round(5 * scale), -(int)Math.Round(5 * scale));
-            Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.45f);
+            Icons.Draw(g, IconKind.ChevronDown, Rectangle.Inflate(_chevronRect, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale)), _hoverChevron ? Theme.Text : Theme.TextMuted, 1.45f);
         }
         else
         {
-            _addRect = Rectangle.Empty;
+            _chevronRect = Rectangle.Empty;
+        }
+
+        if (_hoverAdd)
+        {
+            ThemePainter.FillRounded(g, _addRect, 5, Theme.Hover);
+        }
+        var plusRect = Rectangle.Inflate(_addRect, -(int)Math.Round(5 * scale), -(int)Math.Round(5 * scale));
+        Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.45f);
+    }
+
+    /// <summary>Number of tabs that fit before the overflow limit at the floor width.</summary>
+    private int CountFittingTabs(int limit, int floorTabW, int padX)
+    {
+        var x = padX;
+        var count = 0;
+        var step = Math.Max(floorTabW, limit / Math.Max(1, _tabs.Count));
+        while (count < _tabs.Count && x + floorTabW <= limit)
+        {
+            x += step;
+            count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Full title of the hovered tab when its caption is truncated, else null.
+    /// Used by the shared tooltip so a clipped tab title stays readable.
+    /// </summary>
+    public string? HoveredTruncatedTitle
+    {
+        get
+        {
+            if (_hoverTab < 0 || _hoverTab >= _tabs.Count || _hoverTab >= _textRects.Count)
+            {
+                return null;
+            }
+            var title = _tabs[_hoverTab].Title;
+            using var font = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
+            var size = TextRenderer.MeasureText(title, font, new Size(_textRects[_hoverTab].Width, int.MaxValue), TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            return size.Width > _textRects[_hoverTab].Width ? title : null;
         }
     }
 
@@ -173,13 +239,15 @@ public sealed class TabStrip : Control
             }
         }
         var hoverAdd = !_addRect.IsEmpty && _addRect.Contains(e.Location);
+        var hoverChevron = !_chevronRect.IsEmpty && _chevronRect.Contains(e.Location);
 
-        if (hoverTab != _hoverTab || hoverClose != _hoverClose || hoverAdd != _hoverAdd)
+        if (hoverTab != _hoverTab || hoverClose != _hoverClose || hoverAdd != _hoverAdd || hoverChevron != _hoverChevron)
         {
             _hoverTab = hoverTab;
             _hoverClose = hoverClose;
             _hoverAdd = hoverAdd;
-            Cursor = (hoverTab >= 0 || hoverAdd) ? Cursors.Hand : Cursors.Default;
+            _hoverChevron = hoverChevron;
+            Cursor = (hoverTab >= 0 || hoverAdd || hoverChevron) ? Cursors.Hand : Cursors.Default;
             Invalidate();
         }
     }
@@ -187,11 +255,12 @@ public sealed class TabStrip : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hoverTab != -1 || _hoverClose != -1 || _hoverAdd)
+        if (_hoverTab != -1 || _hoverClose != -1 || _hoverAdd || _hoverChevron)
         {
             _hoverTab = -1;
             _hoverClose = -1;
             _hoverAdd = false;
+            _hoverChevron = false;
             Cursor = Cursors.Default;
             Invalidate();
         }
@@ -204,6 +273,12 @@ public sealed class TabStrip : Control
         if (e.Button == MouseButtons.Left && !_addRect.IsEmpty && _addRect.Contains(e.Location))
         {
             NewTabRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (e.Button == MouseButtons.Left && !_chevronRect.IsEmpty && _chevronRect.Contains(e.Location))
+        {
+            ShowOverflowMenu();
             return;
         }
 
@@ -224,5 +299,16 @@ public sealed class TabStrip : Control
                 return;
             }
         }
+    }
+
+    private void ShowOverflowMenu()
+    {
+        var menu = ThemedContextMenu.Create(
+            _tabs.Select((tab, index) => new ContextMenuItem(
+                tab.Title,
+                () => TabSelected?.Invoke(this, index),
+                index == _activeIndex ? IconKind.Check : IconKind.None)).ToArray());
+        var anchor = PointToScreen(new Point(_chevronRect.Right, _chevronRect.Bottom));
+        menu.Show(anchor);
     }
 }
