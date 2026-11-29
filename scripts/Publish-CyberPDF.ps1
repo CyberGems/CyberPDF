@@ -69,6 +69,10 @@ if ($LASTEXITCODE -ne 0) {
 
 # The engine and its licenses must ship next to the executable.
 Copy-Item -Path $nativeDll -Destination (Join-Path $outputPath 'pdfium.dll') -Force
+# The empty marker turns the folder into a portable install: settings,
+# annotations and logs then live beside the executable instead of in
+# %LOCALAPPDATA%. The installer never ships this file.
+Set-Content -Path (Join-Path $outputPath 'portable.marker') -Value '' -NoNewline
 $licenseSource = Join-Path $repoRoot 'native/pdfium/licenses'
 if (Test-Path $licenseSource) {
     $licenseTarget = Join-Path $outputPath 'licenses/pdfium'

@@ -101,5 +101,4 @@ since then. Still missing, in rough order of value:
 - Document editing beyond highlights and personal bookmarks
 - Session restore of per-tab scroll positions across restarts (paths and
   window state restore already)
-- Portable settings beside the executable (the portable zip currently stores
-  settings under the user's local application data)
+

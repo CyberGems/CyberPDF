@@ -1,16 +1,39 @@
 namespace CyberPDF.Common.Settings;
 
 /// <summary>
-/// File-system locations used by the app. Everything lives under the user's
-/// local application data folder, so installing or updating never needs
-/// administrator rights and an uninstall can remove the whole tree.
+/// File-system locations used by the app. Installed builds keep everything
+/// under the user's local application data folder, so installing or updating
+/// never needs administrator rights and an uninstall can remove the whole tree.
+/// Portable builds (an empty <c>portable.marker</c> beside the executable,
+/// written by the publish script) keep the same data in the app folder instead,
+/// so the folder can travel on a USB drive.
 /// </summary>
 public static class AppPaths
 {
     public const string AppFolderName = "CyberPDF";
 
-    public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolderName);
+    public const string PortableMarkerName = "portable.marker";
+
+    public static string DataDirectory { get; }
+
+    public static bool IsPortable { get; }
+
+    static AppPaths()
+    {
+        (DataDirectory, IsPortable) = ResolveDataDirectory();
+    }
+
+    private static (string Directory, bool Portable) ResolveDataDirectory()
+    {
+        // The marker is checked on every resolve: the app folder is writable by
+        // construction for a portable build, and a marker there never exists for
+        // an installed build because the installer never ships one.
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, PortableMarkerName)))
+        {
+            return (AppContext.BaseDirectory, true);
+        }
+        return (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolderName), false);
+    }
 
     public static string SettingsFile => Path.Combine(DataDirectory, "settings.json");
 
