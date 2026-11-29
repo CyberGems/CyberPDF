@@ -610,7 +610,7 @@ public sealed class SidePanel : Control
 
     private string?[] _truncatedTabTitles = [null, null];
 
-    private string? MeasureTruncatedTabTitle(string text, Rectangle bounds, bool active)
+    private static string? MeasureTruncatedTabTitle(string text, Rectangle bounds, bool active)
     {
         using var font = new Font("Segoe UI", 9f, active ? FontStyle.Bold : FontStyle.Regular);
         var size = TextRenderer.MeasureText(text, font);
