@@ -173,24 +173,34 @@ public sealed class PdfEngine : IDisposable
 
     private void Pump()
     {
-        foreach (var item in _work.GetConsumingEnumerable())
+        try
         {
-            if (item.IsCanceled || _disposed)
+            foreach (var item in _work.GetConsumingEnumerable())
             {
-                item.Cancel();
-                continue;
+                if (item.IsCanceled || _disposed)
+                {
+                    item.Cancel();
+                    continue;
+                }
+                try
+                {
+                    item.Run(this);
+                }
+                catch (Exception ex)
+                {
+                    // A managed exception escaping here would kill the thread and
+                    // leave the UI waiting forever, so every failure is reported.
+                    AppLog.Error($"PDFium work item failed ({item.GetType().Name})", ex);
+                    item.Fail(ex);
+                }
             }
-            try
-            {
-                item.Run(this);
-            }
-            catch (Exception ex)
-            {
-                // A managed exception escaping here would kill the thread and
-                // leave the UI waiting forever, so every failure is reported.
-                AppLog.Error($"PDFium work item failed ({item.GetType().Name})", ex);
-                item.Fail(ex);
-            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Dispose() completes adding, waits two seconds for a long render to
+            // finish and then disposes the queue under this enumeration. The pump
+            // must not die from that: the process is exiting, pending callers
+            // already gave up, and an unhandled exception here would crash it.
         }
     }
 
