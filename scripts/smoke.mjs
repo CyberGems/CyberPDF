@@ -4,6 +4,9 @@
 // 2. `--diag --diag-out` must exit 0 and the report must show one page,
 //    a language and a theme (startup, engine, settings load and diagnostics).
 // 3. `--shot` must exit 0 and leave a non-empty PNG (self-painted UI path).
+// 4. With `--portable`, it additionally runs the full portable pipeline once:
+//    publish a Release folder, verify the marker ships, run the published exe
+//    and assert its settings land beside the executable.
 //
 // Tray, hotkeys and interactive dialogs need a real desktop session and are
 // covered by manual QA plus the screenshot probes; this script guards the
@@ -12,6 +15,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+const portable = process.argv.includes("--portable");
 
 const exe = resolve(import.meta.dirname, "../src/CyberPDF.UI/bin/Debug/net10.0-windows/CyberPDF.exe");
 if (!existsSync(exe)) {
@@ -89,6 +94,35 @@ try {
   check("shot leaves a non-empty PNG", existsSync(shotPath) && statSync(shotPath).size > 0);
 } finally {
   rmSync(dir, { recursive: true, force: true });
+}
+
+if (portable) {
+  const publishDir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-portable-"));
+  try {
+    // The portable pipeline is release-shaped and slow, so it only runs when
+    // requested; everything happens inside one temp folder and is removed.
+    const publish = spawnSync(
+      "powershell",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+       resolve(import.meta.dirname, "Publish-CyberPDF.ps1"), "-OutputDirectory", publishDir],
+      { timeout: 600_000 });
+    check("portable publish exits 0", publish.status === 0, `exit=${publish.status}`);
+    check("portable marker ships", existsSync(join(publishDir, "portable.marker")));
+    check("portable pdfium ships", existsSync(join(publishDir, "pdfium.dll")));
+
+    const portablePdf = join(publishDir, "smoke.pdf");
+    writeFileSync(portablePdf, buildMinimalPdf());
+    const portableReport = join(publishDir, "report.txt");
+    const portableRun = spawnSync(join(publishDir, "CyberPDF.exe"),
+      ["--diag", portablePdf, "--diag-out", portableReport], { timeout: 120_000 });
+    check("portable diag exits 0", portableRun.status === 0, `exit=${portableRun.status}`);
+    check("portable diag report exists", existsSync(portableReport) && readFileSync(portableReport, "utf8").includes("1 page(s)"));
+    // The marker makes the app store its settings beside the executable; the
+    // diag run proves the resolution actually happens at runtime.
+    check("portable settings stay beside the exe", existsSync(join(publishDir, "settings.json")));
+  } finally {
+    rmSync(publishDir, { recursive: true, force: true });
+  }
 }
 
 if (failures > 0) {
