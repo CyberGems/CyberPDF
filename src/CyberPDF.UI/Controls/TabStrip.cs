@@ -860,7 +860,7 @@ public sealed class TabStrip : Control
             new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed));
-        menu.Show(PointToScreen(new Point(rect.Left + Scaled(8), Height)));
+        menu.ShowClamped(PointToScreen(new Point(rect.Left + Scaled(8), Height)));
     }
 
     private void ShowBarContextMenu()
@@ -872,6 +872,6 @@ public sealed class TabStrip : Control
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed),
             new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close, enabled: _tabs.Count > 0));
-        menu.Show(PointToScreen(new Point(client.X, Height)));
+        menu.ShowClamped(PointToScreen(new Point(client.X, Height)));
     }
 }
