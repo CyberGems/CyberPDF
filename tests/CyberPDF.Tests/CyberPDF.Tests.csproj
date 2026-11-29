@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
@@ -12,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CyberPDF.Common\CyberPDF.Common.csproj" />
     <ProjectReference Include="..\..\src\CyberPDF.Core\CyberPDF.Core.csproj" />
+    <ProjectReference Include="..\..\src\CyberPDF.UI\CyberPDF.UI.csproj" />
   </ItemGroup>
 </Project>

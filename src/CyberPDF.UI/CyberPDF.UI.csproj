@@ -17,6 +17,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CyberPDF.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CyberPDF.Common\CyberPDF.Common.csproj" />
     <ProjectReference Include="..\CyberPDF.Core\CyberPDF.Core.csproj" />
   </ItemGroup>

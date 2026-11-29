@@ -199,7 +199,7 @@ internal static class PanCursors
         {
             var offset = (size - 32) / 2;
             hotspot = new Point(16 + offset, 16 + offset);
-            DrawSprite(bmp, closed ? Closed96 : Open96, (closed ? 10 : 8) + offset, (closed ? 11 : 8) + offset);
+            DrawSprite(bmp, closed ? Closed96 : Open96, (closed ? 11 : 8) + offset, (closed ? 11 : 8) + offset);
             return bmp;
         }
 
