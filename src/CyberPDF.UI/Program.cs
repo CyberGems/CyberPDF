@@ -58,10 +58,13 @@ internal static class Program
         // Opening from the command line (file association, "Open with", drag onto
         // the exe) must show the first page as soon as possible, so it is queued
         // before the message loop starts and the window appears over it.
+        window.TrayMenuProbeRequested = args.Any(a => a.Equals("--tray-menu", StringComparison.OrdinalIgnoreCase));
+        Console.Error.WriteLine($"PROBE flag={window.TrayMenuProbeRequested} args=[{string.Join(", ", args)}]");
+
         var diag = DiagnosticsProbe.IsRequested(args);
         var shotPath = ScreenshotProbe.OutputPath(args);
         var selfTest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
-        if (diag || shotPath is not null || selfTest)
+        if (diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested)
         {
             window.SuppressPersistenceOnClose();
         }

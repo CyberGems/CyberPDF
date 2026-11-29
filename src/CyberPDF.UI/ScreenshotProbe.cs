@@ -54,6 +54,31 @@ internal static class ScreenshotProbe
     {
         Theme.Apply(Theme.CurrentTheme);
 
+        if (window.TrayMenuProbeRequested)
+        {
+            Console.Error.WriteLine($"shot: tray branch entered requested={window.TrayMenuProbeRequested}");
+            window.ShowTrayMenuForTest();
+            await Task.Delay(900);
+            var menu = window.ActiveTrayMenuForTest;
+            if (menu is null)
+            {
+                Console.Error.WriteLine("shot: tray menu did not open");
+            }
+            else
+            {
+                using var menuBitmap = new Bitmap(Math.Max(1, menu.Width), Math.Max(1, menu.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                menu.DrawToBitmap(menuBitmap, new Rectangle(0, 0, menuBitmap.Width, menuBitmap.Height));
+                var outDir2 = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(outDir2))
+                {
+                    Directory.CreateDirectory(outDir2);
+                }
+                menuBitmap.Save(path, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(path)} ({menuBitmap.Width}x{menuBitmap.Height})");
+            }
+            return;
+        }
+
         if (settingsDialog || aboutDialog || closeDialog)
         {
             using Form modal = closeDialog
