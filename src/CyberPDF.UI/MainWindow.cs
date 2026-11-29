@@ -3513,6 +3513,9 @@ public sealed class MainWindow : Form
     {
         if (m.Msg == SingleInstance.WmCopyData && _singleInstance?.TryHandleCopyData(ref m) == true)
         {
+            // A nonzero result tells the sending process the payload was really
+            // received by a listener, not just delivered to any WinForms window.
+            m.Result = (IntPtr)1;
             Activate();
             return;
         }

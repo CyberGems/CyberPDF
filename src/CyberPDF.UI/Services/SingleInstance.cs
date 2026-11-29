@@ -27,15 +27,10 @@ public sealed class SingleInstance : IDisposable
 
     /// <summary>WM_COPYDATA: the documented way to pass data to another process.</summary>
     internal const int WmCopyData = 0x004A;
-    private const int MaxPathChars = 4096;
-
-    /// <summary>Broadcast target used when the sender has no window of its own.</summary>
-    private static readonly IntPtr HwndBroadcast = new(0xffff);
 
     private readonly Mutex _mutex;
     private readonly bool _owned;
     private IntPtr _hwnd;
-    private string? _pendingFile;
     private Action<string>? _onOpenRequested;
     private Action? _onActivationRequested;
 
@@ -76,14 +71,6 @@ public sealed class SingleInstance : IDisposable
         _onOpenRequested = onOpenRequested;
         _onActivationRequested = onActivationRequested;
         _hwnd = window.Handle;
-
-
-        // A file may have arrived while the window was still starting.
-        if (_pendingFile is { } pending)
-        {
-            _pendingFile = null;
-            onOpenRequested(pending);
-        }
     }
 
     /// <summary>
@@ -102,20 +89,45 @@ public sealed class SingleInstance : IDisposable
     /// </summary>
     public static void SendToRunningInstance(string? filePath)
     {
-        var destination = FindOwnerWindow();
+        // The first instance owns the mutex before it has a listening window:
+        // the listener is registered in Shown, so a double-clicked file launched
+        // in that gap must poll until the payload is actually accepted instead
+        // of dropping the handoff on the floor.
+        var delivered = false;
+        for (var attempt = 0; attempt < 25 && !delivered; attempt++)
+        {
+            var destination = FindOwnerWindow();
+            if (destination != IntPtr.Zero)
+            {
+                delivered = TryDeliver(destination, filePath);
+            }
+            if (!delivered)
+            {
+                Thread.Sleep(100);
+            }
+        }
+        if (!delivered)
+        {
+            Core.Diagnostics.AppLog.Error(
+                "SingleInstance: no running instance accepted the handoff within the poll window.", null);
+        }
         // A bare second launch has no file, but still has to bring the running
         // window back: an empty payload is a valid activation-only handoff.
         var hasFile = !string.IsNullOrWhiteSpace(filePath);
         Core.Diagnostics.AppLog.Info(hasFile
             ? $"SingleInstance: handing '{filePath}' to the running window."
             : "SingleInstance: activating the running window.");
-        if (destination == IntPtr.Zero)
-        {
-            return;
-        }
+    }
 
-        // WM_COPYDATA carries the bytes and is delivered to the target's window
-        // procedure by the OS, so no custom registration or hook is involved.
+    /// <summary>
+    /// Sends one WM_COPYDATA handoff. Returns true only when the target window
+    /// confirmed it processed our payload.
+    /// </summary>
+    private static bool TryDeliver(IntPtr destination, string? filePath)
+    {
+        // A bare second launch has no file, but still has to bring the running
+        // window back: an empty payload is a valid activation-only handoff.
+        var hasFile = !string.IsNullOrWhiteSpace(filePath);
         var bytes = System.Text.Encoding.Unicode.GetBytes(hasFile ? filePath! : string.Empty);
         var buffer = Marshal.AllocHGlobal(bytes.Length + sizeof(int));
         try
@@ -140,7 +152,8 @@ public sealed class SingleInstance : IDisposable
                     headerPtr,
                     SmtoAbortIfHung,
                     3000,
-                    out _);
+                    out var result);
+                return result != IntPtr.Zero;
             }
             finally
             {
@@ -184,6 +197,27 @@ public sealed class SingleInstance : IDisposable
             var threadId = GetWindowThreadProcessId(hwnd, out var pid);
             if (threadId == 0 || pid == 0)
             {
+                return true;
+            }
+
+            // The WinForms class prefix is shared by every WinForms app, so the
+            // owning process decides. Only the main window listens; a zero main
+            // window handle means a tray-hidden form, which still listens.
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+                if (!string.Equals(process.ProcessName, "CyberPDF", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (process.MainWindowHandle != IntPtr.Zero && process.MainWindowHandle != hwnd)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Gone before it could be inspected: not our owner.
                 return true;
             }
 
@@ -258,50 +292,6 @@ public sealed class SingleInstance : IDisposable
         _mutex.Dispose();
     }
 
-    private static IntPtr WriteSharedPath(string filePath)
-    {
-        try
-        {
-            var length = Math.Min(filePath.Length, MaxPathChars - 1);
-            var block = Marshal.AllocHGlobal((length + 1) * sizeof(char));
-            if (block == IntPtr.Zero)
-            {
-                return IntPtr.Zero;
-            }
-
-            var buffer = new char[length + 1];
-            filePath.CopyTo(0, buffer, 0, length);
-            buffer[length] = '\0';
-            Marshal.Copy(buffer, 0, block, buffer.Length);
-            return block;
-        }
-        catch (OutOfMemoryException)
-        {
-            return IntPtr.Zero;
-        }
-    }
-
-    private static string? ReadSharedPath(IntPtr block)
-    {
-        if (block == IntPtr.Zero)
-        {
-            return null;
-        }
-
-        try
-        {
-            var buffer = new char[MaxPathChars];
-            Marshal.Copy(block, buffer, 0, buffer.Length);
-            var length = Array.IndexOf(buffer, '\0');
-            return length <= 0 ? null : new string(buffer, 0, length);
-        }
-        finally
-        {
-            // The receiver owns the block: whatever the outcome, it is freed here.
-            Marshal.FreeHGlobal(block);
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct CopyDataStruct
     {
@@ -321,8 +311,4 @@ public sealed class SingleInstance : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessageTimeout(
         IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, int flags, int timeout, out IntPtr result);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 }
