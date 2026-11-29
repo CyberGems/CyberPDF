@@ -3024,6 +3024,7 @@ public sealed class MainWindow : Form
     // --- Window chrome ------------------------------------------------------
 
     private const int WmNcLeftButtonDown = 0x00A1;
+    private const int WmNcLButtonDblClk = 0x00A3;
     private const int WmEnterSizeMove = 0x0231;
     private const int WmExitSizeMove = 0x0232;
     private const int HtCaption = 2;
@@ -3539,6 +3540,16 @@ public sealed class MainWindow : Form
             // received by a listener, not just delivered to any WinForms window.
             m.Result = (IntPtr)1;
             Activate();
+            return;
+        }
+        if (m.Msg == WmNcLButtonDblClk && m.WParam.ToInt32() == HtCaption)
+        {
+            // The caption drag is started natively with ReleaseCapture and a
+            // WM_NCLBUTTONDOWN, so the second press arrives here as a
+            // non-client double click instead of reaching the MouseDoubleClick
+            // handlers. Maximize/restore must be answered in this message.
+            ToggleMaximize();
+            m.Result = IntPtr.Zero;
             return;
         }
         if (m.Msg == WmEnterSizeMove)
