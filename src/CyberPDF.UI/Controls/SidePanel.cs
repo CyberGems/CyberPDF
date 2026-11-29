@@ -193,10 +193,21 @@ public sealed class SidePanel : Control
                 {
                     return;
                 }
-                _bookmarks.Clear();
-                _bookmarks.AddRange(entries);
-                UpdateScrollBar();
-                Invalidate();
+
+                // The engine thread invokes this callback while the UI thread
+                // paints and reads _bookmarks, so the mutation is marshaled like
+                // every other engine callback.
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || document != _document)
+                    {
+                        return;
+                    }
+                    _bookmarks.Clear();
+                    _bookmarks.AddRange(entries);
+                    UpdateScrollBar();
+                    Invalidate();
+                });
             },
             error => Console.Error.WriteLine($"BOOKMARKS: {error.Message}"));
     }
