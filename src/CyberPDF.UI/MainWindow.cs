@@ -1027,6 +1027,7 @@ public sealed class MainWindow : Form
         // A clipped tab title only exists while it is hovered, so the text
         // function reads the strip's hover state and stays empty otherwise.
         _toolTip.Attach(_tabStrip, () => _tabStrip.HoveredTruncatedTitle);
+        _toolTip.Attach(_sidePanel, () => _sidePanel.HoveredTruncatedTabTitle);
         _toolTip.Attach(_openButton, () => Strings.Get("Open"), () => "Ctrl+O");
         _toolTip.Attach(_zoomOutButton, () => Strings.Get("ZoomOut"), () => "Ctrl+-");
         _toolTip.Attach(_zoomInButton, () => Strings.Get("ZoomIn"), () => "Ctrl++");

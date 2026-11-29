@@ -192,7 +192,7 @@ public sealed class AboutDialog : Form
             ForeColor = Theme.TextMuted,
             Font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point),
             TextAlign = ContentAlignment.MiddleCenter,
-            Text = Strings.Format("VersionLabel", FormatAppVersion()).ToUpperInvariant(),
+            Text = Strings.Format("VersionLabel", AppVersion.Format()).ToUpperInvariant(),
         };
         Controls.Add(verLabel);
         y += S(26);
@@ -446,7 +446,7 @@ public sealed class AboutDialog : Form
             }
 
             if (TryParseVersion(tagName, out var remoteVersion) &&
-                TryParseVersion(FormatAppVersion(), out var localVersion) &&
+                TryParseVersion(AppVersion.Format(), out var localVersion) &&
                 remoteVersion > localVersion)
             {
                 _availableReleaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? $"{RepoUrl}/releases/latest" : htmlUrl;
@@ -459,7 +459,7 @@ public sealed class AboutDialog : Form
                 _headlineLabel.Text = Strings.Get("UpToDateHeadline");
                 _headlineLabel.Visible = true;
                 _statusLabel.ForeColor = Theme.TextMuted;
-                _statusLabel.Text = Strings.Format("UpToDate", FormatAppVersion());
+                _statusLabel.Text = Strings.Format("UpToDate", AppVersion.Format());
             }
         }
         catch (OperationCanceledException)
@@ -492,7 +492,7 @@ public sealed class AboutDialog : Form
     {
         var lines = new[]
         {
-            $"CyberPDF {FormatAppVersion()}",
+            $"CyberPDF {AppVersion.Format()}",
             $".NET: {Environment.Version}",
             $"OS: {Environment.OSVersion.VersionString} ({RuntimeInformation.OSArchitecture})",
             $"Locale: {Strings.Current}",
@@ -526,13 +526,7 @@ public sealed class AboutDialog : Form
         return list;
     }
 
-    private static string FormatAppVersion()
-    {
-        var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        return ver is null
-            ? "0.3.1"
-            : string.Create(CultureInfo.InvariantCulture, $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
-    }
+
 
     private static bool TryParseVersion(string? raw, out Version parsed)
     {
@@ -587,7 +581,7 @@ public sealed class AboutDialog : Form
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"CyberPDF/{FormatAppVersion()}");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"CyberPDF/{AppVersion.Format()}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -623,8 +617,13 @@ public sealed class AboutDialog : Form
     {
         if (e.KeyCode is Keys.Escape or Keys.Enter)
         {
-            Close();
-            e.Handled = true;
+            // Enter on a focused control (Set as default, Check updates) must
+            // activate it; Escape always closes the dialog.
+            if (e.KeyCode == Keys.Escape || ActiveControl is not ToolButton)
+            {
+                Close();
+                e.Handled = true;
+            }
         }
         base.OnKeyDown(e);
     }

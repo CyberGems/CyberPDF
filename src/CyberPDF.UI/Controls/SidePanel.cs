@@ -268,7 +268,32 @@ public sealed class SidePanel : Control
         }
         _currentPage = pageIndex;
         EnsureThumbnail(pageIndex);
+        RevealThumbnail(pageIndex);
         Invalidate();
+    }
+
+    /// <summary>Scrolls the list so the current thumbnail is on screen.</summary>
+    private void RevealThumbnail(int pageIndex)
+    {
+        if (pageIndex < 0 || pageIndex >= _thumbnails.Count)
+        {
+            return;
+        }
+        var top = 0;
+        for (var i = 0; i < pageIndex; i++)
+        {
+            top += _thumbnails[i].Height + LabelHeight + ThumbMargin;
+        }
+        var visible = Math.Max(1, ClientSize.Height - TabHeight);
+        var slotHeight = _thumbnails[pageIndex].Height + LabelHeight + ThumbMargin;
+        if (top < _scroll.Value)
+        {
+            _scroll.Value = Math.Max(0, top);
+        }
+        else if (top + slotHeight > _scroll.Value + visible)
+        {
+            _scroll.Value = Math.Max(0, Math.Min(top, Math.Max(0, ContentHeight - visible)));
+        }
     }
 
     /// <summary>
@@ -452,7 +477,9 @@ public sealed class SidePanel : Control
         _scroll.LargeChange = Math.Max(1, ClientSize.Height - TabHeight);
         if (_scroll.Value > _scroll.Maximum)
         {
-            _scroll.Value = 0;
+            // Clamp instead of resetting: shrinking content (fewer bookmarks,
+            // smaller document) should not jump the list back to the top.
+            _scroll.Value = Math.Max(0, _scroll.Maximum);
         }
     }
 
@@ -556,6 +583,13 @@ public sealed class SidePanel : Control
     {
         using var font = new Font("Segoe UI", 9f, active ? FontStyle.Bold : FontStyle.Regular);
         ThemePainter.DrawCenteredText(g, text, font, active ? Theme.Text : Theme.TextMuted, bounds);
+    }
+
+    private string? MeasureTruncatedTabTitle(string text, Rectangle bounds, bool active)
+    {
+        using var font = new Font("Segoe UI", 9f, active ? FontStyle.Bold : FontStyle.Regular);
+        var size = TextRenderer.MeasureText(text, font);
+        return size.Width > bounds.Width ? text : null;
     }
 
     private void DrawThumbnails(Graphics g)

@@ -1485,7 +1485,17 @@ public sealed class PageViewer : Control
             return;
         }
 
-        if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && _activeTool == ViewerTool.Pan))
+        var now = Environment.TickCount64;
+        var withinDoubleClick = now - _lastClickTick <= SystemInformation.DoubleClickTime
+            && Math.Abs(e.X - _lastClickPoint.X) <= SystemInformation.DoubleClickSize.Width
+            && Math.Abs(e.Y - _lastClickPoint.Y) <= SystemInformation.DoubleClickSize.Height;
+        _clickCount = withinDoubleClick ? _clickCount + 1 : 1;
+        _lastClickTick = now;
+        _lastClickPoint = e.Location;
+
+        // A single click pans with the hand tool; a double or triple click
+        // falls through to word/line selection, which works in both tools.
+        if ((e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && _activeTool == ViewerTool.Pan)) && _clickCount == 1)
         {
             _panning = true;
             _panMoved = false;
@@ -1501,14 +1511,6 @@ public sealed class PageViewer : Control
         {
             return;
         }
-
-        var now = Environment.TickCount64;
-        var withinDoubleClick = now - _lastClickTick <= SystemInformation.DoubleClickTime
-            && Math.Abs(e.X - _lastClickPoint.X) <= SystemInformation.DoubleClickSize.Width
-            && Math.Abs(e.Y - _lastClickPoint.Y) <= SystemInformation.DoubleClickSize.Height;
-        _clickCount = withinDoubleClick ? _clickCount + 1 : 1;
-        _lastClickTick = now;
-        _lastClickPoint = e.Location;
 
         var hit = HitTestPdfPoint(e.Location);
         if (hit is not var (pageIndex, pdfX, pdfY))
@@ -1927,8 +1929,11 @@ public sealed class PageViewer : Control
         }
         if (_activeTool == ViewerTool.Pan)
         {
-            SetHoveredLink(HitTestLink(location));
-            Cursor = Cursors.Hand;
+            // A hand cursor over the whole page reads as "everything is
+            // clickable"; the page is not, so only links get the hand.
+            var panLink = HitTestLink(location);
+            SetHoveredLink(panLink);
+            Cursor = panLink is not null ? Cursors.Hand : Cursors.Default;
             return;
         }
         var link = HitTestLink(location);
@@ -1958,7 +1963,7 @@ public sealed class PageViewer : Control
 
     protected override bool IsInputKey(Keys keyData) => keyData switch
     {
-        Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Up or Keys.Down or Keys.Left or Keys.Right => true,
+        Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.Space => true,
         _ => base.IsInputKey(keyData),
     };
 
@@ -1966,26 +1971,28 @@ public sealed class PageViewer : Control
     {
         switch (e.KeyCode)
         {
+            case Keys.Space when e.Shift:
+                ScrollOrStepPage(-1);
+                e.Handled = true;
+                break;
+            case Keys.Space:
+                ScrollOrStepPage(1);
+                e.Handled = true;
+                break;
+            case Keys.Escape:
+                if (_documentSelection is not null)
+                {
+                    _selectionSequence++;
+                    ClearSelection();
+                    e.Handled = true;
+                }
+                break;
             case Keys.PageDown:
-                if (_layoutMode == PageLayoutMode.SinglePage)
-                {
-                    ScrollToPage(FirstVisiblePage + 1);
-                }
-                else
-                {
-                    ScrollBy(ClientSize.Height - 40);
-                }
+                ScrollOrStepPage(1);
                 e.Handled = true;
                 break;
             case Keys.PageUp:
-                if (_layoutMode == PageLayoutMode.SinglePage)
-                {
-                    ScrollToPage(FirstVisiblePage - 1);
-                }
-                else
-                {
-                    ScrollBy(-(ClientSize.Height - 40));
-                }
+                ScrollOrStepPage(-1);
                 e.Handled = true;
                 break;
             case Keys.Down:
@@ -2014,6 +2021,19 @@ public sealed class PageViewer : Control
                 break;
         }
         base.OnKeyDown(e);
+    }
+
+    /// <summary>One screenful forward or backward; single page mode steps a page.</summary>
+    private void ScrollOrStepPage(int direction)
+    {
+        if (_layoutMode == PageLayoutMode.SinglePage)
+        {
+            ScrollToPage(FirstVisiblePage + direction);
+        }
+        else
+        {
+            ScrollBy(direction * (ClientSize.Height - 40));
+        }
     }
 
     internal static ImageAttributes GetDarkImageAttributes()

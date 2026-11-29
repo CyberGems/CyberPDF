@@ -508,9 +508,7 @@ public sealed class SettingsDialog : Form
         _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _showDefaultPdfHint && !isDefaultPdf;
 
-        var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        var verText = ver is null ? "0.1.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
-        _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", verText)} · © CyberGems";
+        _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
         _footerLabel.ForeColor = Theme.TextMuted;
 
         foreach (Control control in Controls)
@@ -547,8 +545,12 @@ public sealed class SettingsDialog : Form
     {
         if (e.KeyCode is Keys.Escape or Keys.Enter)
         {
-            Close();
-            e.Handled = true;
+            // Enter on a focused control activates it; Escape always closes.
+            if (e.KeyCode == Keys.Escape || ActiveControl is not ToolButton)
+            {
+                Close();
+                e.Handled = true;
+            }
         }
         base.OnKeyDown(e);
     }

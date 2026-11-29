@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Shell;
@@ -178,7 +176,7 @@ public sealed class TrayController : IDisposable
 
         CloseActiveMenu(clearGuard: false);
 
-        var version = FormatAppVersion();
+        var version = AppVersion.Format();
         var visible = _isWindowVisible();
         var isSpanish = Strings.Current == Lang.Es;
 
@@ -333,13 +331,7 @@ public sealed class TrayController : IDisposable
         return rows;
     }
 
-    private static string FormatAppVersion()
-    {
-        var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        return ver is null
-            ? "0.3.1"
-            : string.Create(CultureInfo.InvariantCulture, $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
-    }
+
 
     private static async Task StarFromTrayAsync()
     {
