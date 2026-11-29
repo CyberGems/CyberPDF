@@ -34,6 +34,8 @@ public sealed class SidePanel : Control
     private readonly Dictionary<int, Bitmap> _thumbCache = new();
     private readonly List<int> _thumbOrder = new();
     private readonly ThinScrollBar _scroll;
+    private int _rotation;
+    private bool _darkPageMode;
     private readonly UndoableTextBox _renameBox;
     private const int SplitterWidth = 5;
     private const int DeleteButtonWidth = 22;
@@ -51,7 +53,6 @@ public sealed class SidePanel : Control
     private int _hoverBookmark = -1;
     private bool _hoverBookmarkDelete;
     private int _hoverTab = -1;
-    private int _requestedCount;
 
     public SidePanel(PdfEngine engine)
     {
@@ -232,6 +233,32 @@ public sealed class SidePanel : Control
         Invalidate();
     }
 
+    /// <summary>
+    /// Syncs thumbnails with the viewer rotation. Existing miniatures were
+    /// rendered unrotated, so the cache clears and the visible ones re-render.
+    /// </summary>
+    public void SetRotation(int degrees)
+    {
+        if (_rotation == degrees)
+        {
+            return;
+        }
+        _rotation = degrees;
+        ClearThumbnails();
+        Invalidate();
+    }
+
+    /// <summary>Syncs the dark page filter so thumbnails match the viewer pages.</summary>
+    public void SetDarkPageMode(bool enabled)
+    {
+        if (_darkPageMode == enabled)
+        {
+            return;
+        }
+        _darkPageMode = enabled;
+        Invalidate();
+    }
+
     /// <summary>Marks the page the viewport is on; the thumbnail list highlights it.</summary>
     public void SetCurrentPage(int pageIndex)
     {
@@ -269,14 +296,13 @@ public sealed class SidePanel : Control
         {
             return;
         }
-        if (_thumbCache.ContainsKey(pageIndex) || _requestedCount > CacheLimit * 2)
+        if (_thumbCache.ContainsKey(pageIndex))
         {
             return;
         }
         if (!_thumbnails[pageIndex].Requested)
         {
             _thumbnails[pageIndex].Requested = true;
-            _requestedCount++;
         }
         else
         {
@@ -287,7 +313,9 @@ public sealed class SidePanel : Control
         var slot = _thumbnails[pageIndex];
         var size = document.GetPageSize(pageIndex);
 
-        // Same aspect as the viewer's page, at thumbnail width.
+        // Same aspect as the viewer's page, at thumbnail width. The LRU in
+        // Store bounds the memory, so there is no request-count gate: every
+        // page of any document can render as the user scrolls the list.
         var width = ThumbWidth;
         var height = Math.Max(1, slot.Height);
         _engine.Render(
@@ -295,7 +323,7 @@ public sealed class SidePanel : Control
             pageIndex,
             width,
             height,
-            rotation: 0,
+            rotation: _rotation,
             onSuccess: result =>
             {
                 if (IsDisposed)
@@ -318,7 +346,7 @@ public sealed class SidePanel : Control
                     {
                         copy = new Bitmap(page.Width, page.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                         using var graphics = Graphics.FromImage(copy);
-                        graphics.Clear(Color.White);
+                        graphics.Clear(Theme.Paper);
                         graphics.DrawImageUnscaled(page.Bitmap, 0, 0);
                     }
                 }
@@ -353,7 +381,26 @@ public sealed class SidePanel : Control
                     copy.Dispose();
                 }
             },
-            onError: error => Console.Error.WriteLine($"THUMB {pageIndex}: {error.Message}"));
+            onError: error =>
+            {
+                // A failed miniature must be requestable again, or its slot
+                // stays blank until the document changes.
+                try
+                {
+                    BeginInvoke(() =>
+                    {
+                        if (!IsDisposed && pageIndex < _thumbnails.Count)
+                        {
+                            _thumbnails[pageIndex].Requested = false;
+                        }
+                    });
+                }
+                catch (InvalidOperationException)
+                {
+                    // The window closed before the retry could be queued.
+                }
+                Console.Error.WriteLine($"THUMB {pageIndex}: {error.Message}");
+            });
     }
 
     private void Store(int pageIndex, Bitmap copy)
@@ -376,6 +423,11 @@ public sealed class SidePanel : Control
             {
                 bitmap.Dispose();
             }
+            // Evicted pages are requestable again: scrolling back re-renders.
+            if (evicted >= 0 && evicted < _thumbnails.Count)
+            {
+                _thumbnails[evicted].Requested = false;
+            }
         }
         Invalidate();
     }
@@ -388,7 +440,6 @@ public sealed class SidePanel : Control
         }
         _thumbCache.Clear();
         _thumbOrder.Clear();
-        _requestedCount = 0;
         foreach (var slot in _thumbnails)
         {
             slot.Requested = false;
@@ -526,7 +577,15 @@ public sealed class SidePanel : Control
 
             if (_thumbCache.TryGetValue(slot.PageIndex, out var bitmap))
             {
-                g.DrawImage(bitmap, paper);
+                var attrs = _darkPageMode ? PageViewer.GetDarkImageAttributes() : null;
+                if (attrs is null)
+                {
+                    g.DrawImage(bitmap, paper);
+                }
+                else
+                {
+                    g.DrawImage(bitmap, paper, 0, 0, bitmap.Width, bitmap.Height, GraphicsUnit.Pixel, attrs);
+                }
             }
             else
             {

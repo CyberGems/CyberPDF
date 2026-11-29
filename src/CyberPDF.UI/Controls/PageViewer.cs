@@ -97,7 +97,8 @@ public sealed class PageViewer : Control
     private ViewerTool _activeTool = ViewerTool.Pan;
     private PageLayoutMode _layoutMode = PageLayoutMode.Continuous;
     private bool _darkPageMode;
-    private ImageAttributes? _darkImageAttributes;
+    /// <summary>Shared process-lifetime matrix for the dark page filter; used by thumbnails too.</summary>
+    private static ImageAttributes? _darkImageAttributes;
 
     /// <summary>
     /// Prepared search text per page, so a live search while typing does not
@@ -2015,7 +2016,7 @@ public sealed class PageViewer : Control
         base.OnKeyDown(e);
     }
 
-    private ImageAttributes GetDarkImageAttributes()
+    internal static ImageAttributes GetDarkImageAttributes()
     {
         if (_darkImageAttributes is not null)
         {
@@ -2041,8 +2042,8 @@ public sealed class PageViewer : Control
             _dragScrollTimer.Stop();
             _dragScrollTimer.Dispose();
             ResetTiles();
-            _darkImageAttributes?.Dispose();
-            _darkImageAttributes = null;
+            // The shared dark matrix outlives this viewer on purpose: it is
+            // cached for the process and reused by the side panel thumbnails.
         }
         base.Dispose(disposing);
     }

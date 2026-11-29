@@ -1469,6 +1469,7 @@ public sealed class MainWindow : Form
             target.ScrollY,
             target.LayoutMode,
             target.DarkPageMode);
+        _sidePanel.SetRotation(_rotation);
         _welcomeView.Visible = false;
         _viewer.Visible = true;
 
@@ -1729,6 +1730,7 @@ public sealed class MainWindow : Form
         _rotation = state.Rotation;
         _viewer.SetZoom(_zoom, keepCenter: false);
         _viewer.SetRotation(_rotation);
+        _sidePanel.SetRotation(_rotation);
         _viewer.ScrollTo(0);
         _viewer.ScrollToPage(state.Page);
         SyncScrollBar();
@@ -2371,6 +2373,7 @@ public sealed class MainWindow : Form
         }
         _rotation = ((_rotation + degrees) % 360 + 360) % 360;
         _viewer.SetRotation(_rotation);
+        _sidePanel.SetRotation(_rotation);
         if (_fitPageActive)
         {
             FitPage();
@@ -2620,6 +2623,7 @@ public sealed class MainWindow : Form
             return;
         }
         _viewer.SetDarkPageMode(!_viewer.DarkPageMode);
+        _sidePanel.SetDarkPageMode(_viewer.DarkPageMode);
         UpdateCommandStates();
     }
 
