@@ -2302,7 +2302,7 @@ public sealed class MainWindow : Form
 
         var menu = ThemedContextMenu.Create(items.ToArray());
         var anchor = _highlightButton.PointToScreen(new Point(0, _highlightButton.Height));
-        menu.Show(anchor);
+        menu.ShowClamped(anchor);
     }
 
     private void SelectHighlightColor(string color)
@@ -2631,7 +2631,7 @@ public sealed class MainWindow : Form
 
         var menu = ThemedContextMenu.Create(items.ToArray());
         var anchor = _zoomLabel.PointToScreen(new Point(0, 0));
-        menu.Show(anchor.X, anchor.Y - menu.PreferredSize.Height);
+        menu.ShowClamped(new Point(anchor.X, anchor.Y - menu.PreferredSize.Height));
     }
 
     private void PrintDocument()
@@ -2739,7 +2739,7 @@ public sealed class MainWindow : Form
             new ContextMenuItem(Strings.Get("ViewSinglePage"), () => SetViewMode(PageLayoutMode.SinglePage), mode == PageLayoutMode.SinglePage ? IconKind.Check : IconKind.SinglePage),
             new ContextMenuItem(Strings.Get("ViewTwoPages"), () => SetViewMode(PageLayoutMode.TwoPage), mode == PageLayoutMode.TwoPage ? IconKind.Check : IconKind.TwoPages));
         var anchor = _viewModeButton.PointToScreen(new Point(0, _viewModeButton.Height));
-        menu.Show(anchor);
+        menu.ShowClamped(anchor);
     }
 
     private void SetViewMode(PageLayoutMode mode)
@@ -2867,7 +2867,7 @@ public sealed class MainWindow : Form
             ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit));
 
         var anchor = _moreButton.PointToScreen(new Point(_moreButton.Width - menu.PreferredSize.Width, _moreButton.Height));
-        menu.Show(anchor);
+        menu.ShowClamped(anchor);
     }
 
     private static void OpenExternal(string target)
@@ -2903,7 +2903,7 @@ public sealed class MainWindow : Form
             ]));
 
         var anchor = _settingsButton.PointToScreen(new Point(_settingsButton.Width - menu.PreferredSize.Width, _settingsButton.Height));
-        menu.Show(anchor);
+        menu.ShowClamped(anchor);
     }
 
     private void ApplyLanguage(Lang lang)
@@ -3520,7 +3520,7 @@ public sealed class MainWindow : Form
 
         RescaleChrome();
 
-        if (!_suppressPersistenceOnClose && _trayController is null)
+        if (_trayController is null && (!_suppressPersistenceOnClose || TrayMenuProbeRequested))
         {
             InitializeTrayController();
         }
@@ -3744,6 +3744,13 @@ public sealed class MainWindow : Form
     }
 
     internal void SuppressPersistenceOnClose() => _suppressPersistenceOnClose = true;
+
+    /// <summary>Opens the tray flyout without a real click, for QA probes.</summary>
+    internal void ShowTrayMenuForTest() => _trayController?.ShowContextMenuForTest();
+
+    internal bool TrayMenuProbeRequested { get; set; }
+
+    internal Controls.ThemedContextMenu? ActiveTrayMenuForTest => _trayController?.ActiveMenuForTest;
 
     private void InitializeTrayController()
     {

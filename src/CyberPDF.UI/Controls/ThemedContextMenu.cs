@@ -1,6 +1,7 @@
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Shell;
 using CyberPDF.UI.Theming;
+using System.Windows.Forms;
 
 namespace CyberPDF.UI.Controls;
 
@@ -137,7 +138,29 @@ public sealed class ThemedContextMenu : ContextMenuStrip
     {
         var menu = new ThemedContextMenu(tray);
         PopulateItems(menu.Items, items, (ThemedRenderer)menu.Renderer, menu.Font, tray);
+        if (tray)
+        {
+            // AutoSize is off so the card width stays fixed, but nothing then
+            // sizes the height: without this the flyout opens as a 4px sliver.
+            var rowsHeight = menu.Items.Cast<ToolStripItem>().Sum(item => item.Height);
+            menu.Height = rowsHeight + menu.Padding.Top + menu.Padding.Bottom + 2;
+        }
         return menu;
+    }
+
+    /// <summary>
+    /// Shows the menu anchored at a screen point, clamped so the whole card
+    /// stays inside the anchor's monitor. Multi-monitor desktops otherwise let
+    /// near-edge menus spill onto the next screen.
+    /// </summary>
+    public void ShowClamped(Point anchor)
+    {
+        var area = Screen.FromPoint(anchor).WorkingArea;
+        var width = Math.Max(Width, PreferredSize.Width);
+        var height = Math.Max(Height, PreferredSize.Height);
+        var x = Math.Clamp(anchor.X, area.Left, Math.Max(area.Left, area.Right - width));
+        var y = Math.Clamp(anchor.Y, area.Top, Math.Max(area.Top, area.Bottom - height));
+        Show(new Point(x, y));
     }
 
     /// <summary>Re-applies the palette to an open tray flyout and its submenus.</summary>

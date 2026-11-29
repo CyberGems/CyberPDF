@@ -152,6 +152,12 @@ public sealed class TrayController : IDisposable
         }
     }
 
+    /// <summary>Shows the tray flyout, for the hidden --tray-menu probe.</summary>
+    public void ShowContextMenuForTest() => ShowContextMenu();
+
+    /// <summary>The open flyout, for the hidden --tray-menu probe.</summary>
+    public ThemedContextMenu? ActiveMenuForTest => _activeMenu;
+
     private void ShowContextMenu()
     {
         if (_disposed || _isClosing)
@@ -260,7 +266,18 @@ public sealed class TrayController : IDisposable
         var (left, top) = TrayMenuPosition.Clamp(
             cursor.X, cursor.Y, size.Width, size.Height,
             area.Left, area.Top, area.Right, area.Bottom);
-        menu.Show(new Point(left, top));
+        try
+        {
+            menu.Show(new Point(left, top));
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.AppLog.Error("Tray flyout failed to open", ex);
+            menu.Dispose();
+            _activeMenu = null;
+            return;
+        }
+        Core.Diagnostics.AppLog.Info($"Tray flyout open at {left},{top} size {menu.Width}x{menu.Height} rows={menu.Items.Count}");
     }
 
     private void CloseActiveMenu(bool clearGuard)
