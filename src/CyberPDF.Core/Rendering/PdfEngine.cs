@@ -127,6 +127,24 @@ public sealed class PdfEngine : IDisposable
         {
             return;
         }
+        if (_disposed)
+        {
+            // The pump drains the queue after CompleteAdding, so a close
+            // enqueued here still runs on the engine thread instead of racing
+            // a render that is finishing from the caller's thread. If adding
+            // fails outright the pump is gone and nothing can touch the
+            // document any more, which makes the direct dispose safe.
+            try
+            {
+                _work.Add(new CloseWorkItem(document));
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            document.Dispose();
+            return;
+        }
         if (!Enqueue(new CloseWorkItem(document)))
         {
             // Engine already stopped: nothing else touches the document now.
@@ -395,7 +413,13 @@ public sealed class PdfEngine : IDisposable
             }
         }
 
-        public override void Fail(Exception error) => _onError?.Invoke(error);
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _onError?.Invoke(error);
+            }
+        }
 
         private static int NormalizeRotation(int rotation)
         {
@@ -432,7 +456,13 @@ public sealed class PdfEngine : IDisposable
             }
         }
 
-        public override void Fail(Exception error) => _onError?.Invoke(error);
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _onError?.Invoke(error);
+            }
+        }
     }
 
     private sealed class BookmarkWorkItem : WorkItem
@@ -461,7 +491,13 @@ public sealed class PdfEngine : IDisposable
             }
         }
 
-        public override void Fail(Exception error) => _onError?.Invoke(error);
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _onError?.Invoke(error);
+            }
+        }
     }
 
     private sealed class LinkWorkItem : WorkItem
@@ -492,7 +528,13 @@ public sealed class PdfEngine : IDisposable
             }
         }
 
-        public override void Fail(Exception error) => _onError?.Invoke(error);
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _onError?.Invoke(error);
+            }
+        }
     }
 
     private sealed class MetadataWorkItem : WorkItem
@@ -521,7 +563,13 @@ public sealed class PdfEngine : IDisposable
             }
         }
 
-        public override void Fail(Exception error) => _onError?.Invoke(error);
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _onError?.Invoke(error);
+            }
+        }
     }
 
     private sealed class ClearCacheWorkItem : WorkItem

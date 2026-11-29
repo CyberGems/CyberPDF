@@ -134,6 +134,7 @@ public sealed class PdfDocument : IDisposable
             if (handle == IntPtr.Zero)
             {
                 var code = PdfiumNative.FPDF_GetLastError();
+                Marshal.FreeHGlobal(accessPtr);
                 return PdfOpenResult.Fail(MapError(code, password), code);
             }
 
@@ -142,6 +143,7 @@ public sealed class PdfDocument : IDisposable
             if (pageCount <= 0)
             {
                 safe.Dispose();
+                Marshal.FreeHGlobal(accessPtr);
                 return PdfOpenResult.Fail(PdfOpenError.InvalidFormat, PdfiumNative.ErrorPage);
             }
 
@@ -246,12 +248,24 @@ public sealed class PdfDocument : IDisposable
                     var rented = System.Buffers.ArrayPool<byte>.Shared.Rent((int)size);
                     try
                     {
-                        var read = _stream.Read(rented, 0, (int)size);
-                        if (read > 0)
+                        // A short read must not succeed: PDFium would consume the
+                        // uninitialized tail when the file shrinks concurrently.
+                        var total = 0;
+                        while (total < (int)size)
                         {
-                            Marshal.Copy(rented, 0, buffer, read);
+                            var read = _stream.Read(rented, total, (int)size - total);
+                            if (read <= 0)
+                            {
+                                break;
+                            }
+                            total += read;
                         }
-                        return read > 0 ? 1 : 0;
+
+                        if (total > 0)
+                        {
+                            Marshal.Copy(rented, 0, buffer, total);
+                        }
+                        return total == (int)size ? 1 : 0;
                     }
                     finally
                     {

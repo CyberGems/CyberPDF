@@ -563,8 +563,15 @@ public sealed class SidePanel : Control
             g.FillRectangle(hover, marks);
         }
 
-        DrawTabLabel(g, Strings.Get("Thumbnails"), thumbs, _mode == 0);
-        DrawTabLabel(g, Strings.Get("Bookmarks"), marks, _mode == 1);
+        var thumbsTitle = Strings.Get("Thumbnails");
+        var marksTitle = Strings.Get("Bookmarks");
+        _truncatedTabTitles =
+        [
+            MeasureTruncatedTabTitle(thumbsTitle, thumbs, _mode == 0),
+            MeasureTruncatedTabTitle(marksTitle, marks, _mode == 1),
+        ];
+        DrawTabLabel(g, thumbsTitle, thumbs, _mode == 0);
+        DrawTabLabel(g, marksTitle, marks, _mode == 1);
 
         using var border = new Pen(Theme.Border);
         g.DrawLine(border, 0, TabHeight - 1, Width, TabHeight - 1);
@@ -584,6 +591,24 @@ public sealed class SidePanel : Control
         using var font = new Font("Segoe UI", 9f, active ? FontStyle.Bold : FontStyle.Regular);
         ThemePainter.DrawCenteredText(g, text, font, active ? Theme.Text : Theme.TextMuted, bounds);
     }
+
+    /// <summary>
+    /// Label of the hovered panel tab when its caption is truncated, else null.
+    /// Used by the shared tooltip so a clipped tab title stays readable.
+    /// </summary>
+    public string? HoveredTruncatedTabTitle
+    {
+        get
+        {
+            if (_hoverTab is not (0 or 1) || _truncatedTabTitles is null)
+            {
+                return null;
+            }
+            return _truncatedTabTitles[_hoverTab];
+        }
+    }
+
+    private string?[] _truncatedTabTitles = [null, null];
 
     private string? MeasureTruncatedTabTitle(string text, Rectangle bounds, bool active)
     {
