@@ -105,6 +105,8 @@ public sealed class MainWindow : Form
     private bool _fitPageActive;
     private bool _forceExit;
     private bool _closePromptOpen;
+    private long _titleLastClickTick;
+    private Point _titleLastClickPoint;
     private string? _linkHoverPreview;
 
     public MainWindow(PdfEngine engine, AppSettings settings, SettingsStore store)
@@ -3158,7 +3160,6 @@ public sealed class MainWindow : Form
     // --- Window chrome ------------------------------------------------------
 
     private const int WmNcLeftButtonDown = 0x00A1;
-    private const int WmNcLButtonDblClk = 0x00A3;
     private const int WmEnterSizeMove = 0x0231;
     private const int WmExitSizeMove = 0x0232;
     private const int HtCaption = 2;
@@ -3195,6 +3196,23 @@ public sealed class MainWindow : Form
         {
             return;
         }
+
+        var now = Environment.TickCount64;
+        var isDoubleClick = now - _titleLastClickTick <= SystemInformation.DoubleClickTime
+            && Math.Abs(e.X - _titleLastClickPoint.X) <= SystemInformation.DoubleClickSize.Width
+            && Math.Abs(e.Y - _titleLastClickPoint.Y) <= SystemInformation.DoubleClickSize.Height;
+        _titleLastClickTick = now;
+        _titleLastClickPoint = e.Location;
+        if (isDoubleClick)
+        {
+            // Each press starts a native caption drag, so Windows never hands
+            // back a non-client double click to toggle on. The second press of
+            // the cycle maximizes/restores here instead of dragging again.
+            _titleLastClickTick = 0;
+            ToggleMaximize();
+            return;
+        }
+
         ReleaseCapture();
         SendMessage(Handle, WmNcLeftButtonDown, HtCaption, IntPtr.Zero);
     }
@@ -3678,16 +3696,6 @@ public sealed class MainWindow : Form
             // received by a listener, not just delivered to any WinForms window.
             m.Result = (IntPtr)1;
             Activate();
-            return;
-        }
-        if (m.Msg == WmNcLButtonDblClk && m.WParam.ToInt32() == HtCaption)
-        {
-            // The caption drag is started natively with ReleaseCapture and a
-            // WM_NCLBUTTONDOWN, so the second press arrives here as a
-            // non-client double click instead of reaching the MouseDoubleClick
-            // handlers. Maximize/restore must be answered in this message.
-            ToggleMaximize();
-            m.Result = IntPtr.Zero;
             return;
         }
         if (m.Msg == WmEnterSizeMove)
