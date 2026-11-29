@@ -146,6 +146,16 @@ public static class Theme
 
     public static Palette Current => Palettes[CurrentTheme];
 
+    /// <summary>
+    /// Palette of any theme, including the ones that are not active. Exists for
+    /// previews such as the theme cards in Settings; paint live UI from
+    /// <see cref="Current"/> so it follows the applied theme.
+    /// </summary>
+    public static Palette PaletteOf(AppTheme theme)
+    {
+        return Palettes.TryGetValue(theme, out var palette) ? palette : Palettes[AppTheme.Default];
+    }
+
     public static bool IsDark => CurrentTheme != AppTheme.Light;
 
     public static event Action? Changed;
@@ -234,7 +244,8 @@ public static class Theme
         };
     }
 
-    private static Color FromHex(string hex)
+    /// <summary>Parses a palette hex literal; public so previews can draw the palette of a theme that is not active.</summary>
+    public static Color FromHex(string hex)
     {
         var value = hex.TrimStart('#');
         if (value.Length == 8)

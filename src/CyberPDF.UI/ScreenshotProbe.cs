@@ -49,15 +49,22 @@ internal static class ScreenshotProbe
         string? searchTerm = null,
         int? panelTab = null,
         bool aboutDialog = false,
-        bool closeDialog = false)
+        bool closeDialog = false,
+        bool settingsDialog = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
-        if (aboutDialog || closeDialog)
+        if (settingsDialog || aboutDialog || closeDialog)
         {
             using Form modal = closeDialog
                 ? new Controls.CloseConfirmDialog()
-                : new Controls.AboutDialog(autoCheckUpdates: false);
+                : settingsDialog
+                    ? new Controls.SettingsDialog(
+                        new Common.Settings.AppSettings(),
+                        _ => { },
+                        _ => { },
+                        () => { })
+                    : new Controls.AboutDialog(autoCheckUpdates: false);
             modal.StartPosition = FormStartPosition.Manual;
             modal.Location = window.Location;
             modal.Show(window);

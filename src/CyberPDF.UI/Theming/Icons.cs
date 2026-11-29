@@ -254,6 +254,36 @@ public static class Icons
                 }
                 break;
 
+            case IconKind.Sliders:
+                g.DrawLine(pen, 2.5f, 4.5f, 13.5f, 4.5f);
+                g.FillEllipse(brush, 8.4f, 3.2f, 2.7f, 2.6f);
+                g.DrawLine(pen, 2.5f, 8f, 13.5f, 8f);
+                g.FillEllipse(brush, 4.9f, 6.7f, 2.7f, 2.6f);
+                g.DrawLine(pen, 2.5f, 11.5f, 13.5f, 11.5f);
+                g.FillEllipse(brush, 9.7f, 10.2f, 2.7f, 2.6f);
+                break;
+
+            case IconKind.Palette:
+                g.DrawEllipse(pen, 2.4f, 2.4f, 11.2f, 11.2f);
+                g.FillEllipse(brush, 5.1f, 5.3f, 1.8f, 1.8f);
+                g.FillEllipse(brush, 9.1f, 5.3f, 1.8f, 1.8f);
+                g.FillEllipse(brush, 7.1f, 9.2f, 1.8f, 1.8f);
+                break;
+
+            case IconKind.Gauge:
+                g.DrawArc(pen, 2.6f, 3.2f, 10.8f, 10.8f, 180, 180);
+                g.DrawLine(pen, 8f, 9.2f, 11.4f, 6.2f);
+                g.FillEllipse(brush, 7.2f, 8.4f, 1.7f, 1.7f);
+                break;
+
+            case IconKind.Shield:
+                g.DrawLine(pen, 8f, 2.3f, 13.1f, 4.2f);
+                g.DrawLine(pen, 8f, 2.3f, 2.9f, 4.2f);
+                g.DrawLine(pen, 2.9f, 4.2f, 2.9f, 8.2f);
+                g.DrawLine(pen, 13.1f, 4.2f, 13.1f, 8.2f);
+                g.DrawArc(pen, 2.9f, 4.6f, 10.2f, 8.4f, 0, 180);
+                break;
+
             case IconKind.Hand:
                 g.DrawLines(pen, new[]
                 {
@@ -567,6 +597,10 @@ public enum IconKind
     Delete,
     Print,
     Settings,
+    Sliders,
+    Palette,
+    Gauge,
+    Shield,
     Hand,
     TextCursor,
     Reload,

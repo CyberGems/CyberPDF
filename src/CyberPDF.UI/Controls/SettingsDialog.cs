@@ -8,45 +8,58 @@ using CyberPDF.UI.Theming;
 namespace CyberPDF.UI.Controls;
 
 /// <summary>
-/// Compact themed settings and about dialog. Theme and language changes apply
-/// immediately to the running window.
+/// Suite-style settings modal: header with title and close button, left
+/// navigation over four sections, described rows with instant-apply controls,
+/// an autosave pill and a brand footer that opens About. Theme and language
+/// changes apply immediately to the running window. Layout is authored at
+/// 96 DPI and WinForms scales it, exactly like MainWindow; the DPI scale
+/// factor is only read at paint time. Rows sit directly on the scrolling
+/// body (no nested panels) and carry their section index in <c>Tag</c>,
+/// because WinForms DPI scaling of hidden nested panels is unreliable.
 /// </summary>
 public sealed class SettingsDialog : Form
 {
+    private const int DesignWidth = 840;
+    private const int DesignHeight = 580;
+    private const int NavWidth = 178;
+    private const int BodyPaddingX = 24;
+    private const int SectionCount = 4;
+
     private readonly AppSettings _settings;
     private readonly Action<AppTheme> _onThemeChanged;
     private readonly Action<Lang> _onLanguageChanged;
     private readonly Action _onSettingsSaved;
     private readonly Action? _onAboutRequested;
 
-    private readonly Panel _titleBar = new();
+    private readonly Panel _header = new();
     private readonly Label _titleLabel = new();
+    private readonly Label _subtitleLabel = new();
     private readonly ToolButton _closeButton = new();
-    private readonly ToolButton _okButton = new();
 
-    private readonly Label _themeHeader = new();
-    private readonly ToolButton _themeDefaultBtn = new();
-    private readonly ToolButton _themeGrayBtn = new();
-    private readonly ToolButton _themeLightBtn = new();
+    private readonly Panel _navPanel = new();
+    private readonly List<ToolButton> _navButtons = new();
+    private readonly Panel _autosavePill = new();
+    private readonly ToolButton _closeNavButton = new();
 
-    private readonly Label _langHeader = new();
-    private readonly ToolButton _langEnBtn = new();
-    private readonly ToolButton _langEsBtn = new();
+    private readonly Panel _bodyPanel = new();
 
+    private readonly ToolButton _restoreSessionBtn = new();
     private readonly ToolButton _rememberPosBtn = new();
-    private readonly ToolButton _restoreWinBtn = new();
-
-    private readonly Label _cacheHeader = new();
+    private readonly List<ToolButton> _closeBehaviorButtons = new();
+    private readonly List<ThemeCard> _themeCards = new();
+    private readonly List<ToolButton> _langButtons = new();
     private readonly List<ToolButton> _cacheButtons = new();
-    private readonly Label _defaultPdfHeader = new();
     private readonly ToolButton _defaultPdfBtn = new();
     private readonly Label _defaultPdfHint = new();
-    private readonly Label _closeBehaviorHeader = new();
-    private readonly ToolButton _closeAskBtn = new();
-    private readonly ToolButton _closeTrayBtn = new();
-    private readonly ToolButton _closeQuitBtn = new();
-    private readonly Label _aboutLabel = new();
+    private readonly Label _footerLabel = new();
+
+    /// <summary>Row labels keyed by string id, so a language change relabels every section.</summary>
+    private readonly List<(Label Label, string Key)> _localizedLabels = new();
+
+    /// <summary>Section index per row control; Tag stays free for control-specific state.</summary>
+    private readonly Dictionary<Control, int> _sectionOf = new();
     private bool _showDefaultPdfHint;
+    private int _activeSection;
 
     public SettingsDialog(
         AppSettings settings,
@@ -69,155 +82,321 @@ public sealed class SettingsDialog : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96f, 96f);
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
-        Padding = new Padding(1);
         DoubleBuffered = true;
         KeyPreview = true;
 
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        ClientSize = new Size((int)Math.Round(460 * scale), (int)Math.Round(574 * scale));
+        ClientSize = new Size(DesignWidth, DesignHeight);
 
-        BuildControls(scale);
+        BuildHeader();
+        BuildNav();
+        BuildBody();
+        BuildFooter();
+
+        Controls.Add(_bodyPanel);
+        Controls.Add(_navPanel);
+        Controls.Add(_header);
+        Controls.Add(_footerLabel);
+
+        SelectSection(0);
         RefreshContent();
     }
 
-    private void BuildControls(float scale)
-    {
-        _titleBar.Dock = DockStyle.Top;
-        _titleBar.Height = (int)Math.Round(34 * scale);
-        _titleBar.MouseDown += TitleBarMouseDown;
+    // --- Construction -------------------------------------------------------
 
-        _titleLabel.Dock = DockStyle.Fill;
+    private void BuildHeader()
+    {
+        _header.Dock = DockStyle.Top;
+        _header.Height = 58;
+        _header.MouseDown += TitleBarMouseDown;
+        _header.Paint += (_, e) =>
+        {
+            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var iconSize = Math.Max(12, (int)Math.Round(18 * scale));
+            var bounds = new Rectangle(18, (_header.Height - iconSize) / 2, iconSize, iconSize);
+            Icons.Draw(e.Graphics, IconKind.Settings, bounds, Theme.Accent, 1.45f);
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+        };
+
+        _titleLabel.AutoSize = false;
         _titleLabel.BackColor = Color.Transparent;
         _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _titleLabel.Padding = new Padding((int)Math.Round(12 * scale), 0, 0, 0);
+        _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _titleLabel.Bounds = new Rectangle(46, 9, 620, 22);
         _titleLabel.MouseDown += TitleBarMouseDown;
+
+        _subtitleLabel.AutoSize = false;
+        _subtitleLabel.BackColor = Color.Transparent;
+        _subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _subtitleLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        _subtitleLabel.Bounds = new Rectangle(46, 32, 620, 18);
+        _subtitleLabel.MouseDown += TitleBarMouseDown;
 
         _closeButton.Icon = IconKind.Close;
         _closeButton.Dock = DockStyle.Right;
-        _closeButton.Width = (int)Math.Round(40 * scale);
+        _closeButton.Width = 42;
         _closeButton.IsWindowChrome = true;
         _closeButton.CornerRadius = 0;
         _closeButton.IsDanger = true;
         _closeButton.Click += (_, _) => Close();
 
-        _titleBar.Controls.Add(_titleLabel);
-        _titleBar.Controls.Add(_closeButton);
-        Controls.Add(_titleBar);
+        _header.Controls.Add(_titleLabel);
+        _header.Controls.Add(_subtitleLabel);
+        _header.Controls.Add(_closeButton);
+    }
 
-        var pad = (int)Math.Round(20 * scale);
-        var width = ClientSize.Width - pad * 2;
-        var y = _titleBar.Height + (int)Math.Round(16 * scale);
-        var btnH = (int)Math.Round(32 * scale);
-
-        _themeHeader.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
-        Controls.Add(_themeHeader);
-        y += (int)Math.Round(24 * scale);
-
-        var thirdW = (width - (int)Math.Round(12 * scale)) / 3;
-        ConfigureOptionButton(_themeDefaultBtn, IconKind.ThemeDefault, new Rectangle(pad, y, thirdW, btnH), () => SelectTheme(AppTheme.Default));
-        ConfigureOptionButton(_themeGrayBtn, IconKind.ThemeGray, new Rectangle(pad + thirdW + (int)Math.Round(6 * scale), y, thirdW, btnH), () => SelectTheme(AppTheme.Gray));
-        ConfigureOptionButton(_themeLightBtn, IconKind.ThemeLight, new Rectangle(pad + (thirdW + (int)Math.Round(6 * scale)) * 2, y, thirdW, btnH), () => SelectTheme(AppTheme.Light));
-
-        y += (int)Math.Round(46 * scale);
-        _langHeader.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
-        Controls.Add(_langHeader);
-        y += (int)Math.Round(24 * scale);
-
-        var halfW = (width - (int)Math.Round(8 * scale)) / 2;
-        ConfigureOptionButton(_langEnBtn, IconKind.None, new Rectangle(pad, y, halfW, btnH), () => SelectLanguage(Lang.En));
-        ConfigureOptionButton(_langEsBtn, IconKind.None, new Rectangle(pad + halfW + (int)Math.Round(8 * scale), y, halfW, btnH), () => SelectLanguage(Lang.Es));
-
-        y += (int)Math.Round(48 * scale);
-        ConfigureOptionButton(_rememberPosBtn, IconKind.Check, new Rectangle(pad, y, width, btnH), () =>
+    private void BuildNav()
+    {
+        _navPanel.Dock = DockStyle.Left;
+        _navPanel.Width = NavWidth;
+        _navPanel.Paint += (_, e) =>
         {
-            _settings.RememberPagePosition = !_settings.RememberPagePosition;
-            _onSettingsSaved();
-            RefreshContent();
-        });
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, _navPanel.Width - 1, 0, _navPanel.Width - 1, _navPanel.Height);
+        };
+        // The docked height is only known once layout runs, so the footer is
+        // positioned from the bottom on every resize instead of at build time.
+        _navPanel.Resize += (_, _) => PositionNavFooter();
 
-        y += (int)Math.Round(38 * scale);
-        ConfigureOptionButton(_restoreWinBtn, IconKind.Check, new Rectangle(pad, y, width, btnH), () =>
+        var kinds = new[] { IconKind.Sliders, IconKind.Palette, IconKind.Gauge, IconKind.Shield };
+        for (var i = 0; i < kinds.Length; i++)
+        {
+            var button = new ToolButton
+            {
+                Icon = kinds[i],
+                ShowBorder = false,
+                Bounds = new Rectangle(10, 12 + i * 40, NavWidth - 20, 34),
+            };
+            var index = i;
+            button.Click += (_, _) => SelectSection(index);
+            _navButtons.Add(button);
+            _navPanel.Controls.Add(button);
+        }
+
+        _autosavePill.Bounds = new Rectangle(10, 0, NavWidth - 20, 24);
+        _autosavePill.Paint += RenderAutosavePill;
+
+        _closeNavButton.ShowBorder = true;
+        _closeNavButton.Bounds = new Rectangle(10, 0, NavWidth - 20, 32);
+        _closeNavButton.Click += (_, _) => Close();
+
+        _navPanel.Controls.Add(_autosavePill);
+        _navPanel.Controls.Add(_closeNavButton);
+    }
+
+    private void PositionNavFooter()
+    {
+        _autosavePill.Top = _navPanel.Height - 78;
+        _closeNavButton.Top = _navPanel.Height - 44;
+    }
+
+    private void BuildBody()
+    {
+        _bodyPanel.Dock = DockStyle.Fill;
+        _bodyPanel.AutoScroll = true;
+        _bodyPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
+
+        var width = DesignWidth - NavWidth - BodyPaddingX * 2;
+        BuildGeneralSection(width);
+        BuildAppearanceSection(width);
+        BuildPerformanceSection(width);
+        BuildSystemSection(width);
+    }
+
+    private void AddToSection(Control control, int section)
+    {
+        _sectionOf[control] = section;
+        _bodyPanel.Controls.Add(control);
+    }
+
+    private void BuildGeneralSection(int width)
+    {
+        _restoreSessionBtn.Click += (_, _) =>
         {
             _settings.RestoreSession = !_settings.RestoreSession;
             _onSettingsSaved();
             RefreshContent();
-        });
+        };
+        AddToggleRow(_restoreSessionBtn, "TitleRestoreSession", "RestoreSessionDesc", width, 0, section: 0);
 
-        y += (int)Math.Round(48 * scale);
-        _cacheHeader.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
-        Controls.Add(_cacheHeader);
-        y += (int)Math.Round(24 * scale);
-
-        var budgets = new[] { 64, 128, 256, 512 };
-        var quarterW = (width - (int)Math.Round(18 * scale)) / 4;
-        for (var i = 0; i < budgets.Length; i++)
+        _rememberPosBtn.Click += (_, _) =>
         {
-            var mb = budgets[i];
-            var btn = new ToolButton { Tag = mb };
-            ConfigureOptionButton(
-                btn,
-                IconKind.None,
-                new Rectangle(pad + i * (quarterW + (int)Math.Round(6 * scale)), y, quarterW, btnH),
-                () =>
-                {
-                    _settings.RenderCacheBudgetMb = mb;
-                    _onSettingsSaved();
-                    RefreshContent();
-                });
-            _cacheButtons.Add(btn);
+            _settings.RememberPagePosition = !_settings.RememberPagePosition;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddToggleRow(_rememberPosBtn, "TitleRememberPage", "RememberPagePositionDesc", width, 58, section: 0);
+
+        BeginGroupRow();
+        var behaviors = new[] { CloseBehaviors.Ask, CloseBehaviors.Tray, CloseBehaviors.Quit };
+        foreach (var behavior in behaviors)
+        {
+            var button = new ToolButton { ShowBorder = true, Tag = behavior };
+            var current = behavior;
+            button.Click += (_, _) =>
+            {
+                _settings.CloseBehavior = CloseBehaviors.Normalize(current);
+                _onSettingsSaved();
+                RefreshContent();
+            };
+            AddGroupRowControl(button, 142, 116 + 44, section: 0);
+            _closeBehaviorButtons.Add(button);
+        }
+        AddRowLabels("CloseBehaviorLabel", "CloseBehaviorDesc", width, 116, section: 0);
+    }
+
+    private void BuildAppearanceSection(int width)
+    {
+        AddRowLabels("Theme", "ThemeDesc", width, 0, section: 1);
+        var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
+        for (var i = 0; i < themes.Length; i++)
+        {
+            var card = new ThemeCard(themes[i]);
+            var theme = themes[i];
+            card.Click += (_, _) => SelectTheme(theme);
+            card.Size = new Size(196, 64);
+            card.Location = new Point(i * (196 + 8), 44);
+            AddToSection(card, 1);
+            _themeCards.Add(card);
         }
 
-        y += (int)Math.Round(46 * scale);
-        _defaultPdfHeader.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
-        Controls.Add(_defaultPdfHeader);
-        y += (int)Math.Round(24 * scale);
+        AddRowLabels("Language", "LanguageDesc", width, 128, section: 1);
+        BeginGroupRow();
+        foreach (var lang in new[] { Lang.En, Lang.Es })
+        {
+            var button = new ToolButton { ShowBorder = true };
+            var current = lang;
+            button.Click += (_, _) => SelectLanguage(current);
+            AddGroupRowControl(button, 130, 128 + 44, section: 1);
+            _langButtons.Add(button);
+        }
+    }
 
-        ConfigureOptionButton(_defaultPdfBtn, IconKind.None, new Rectangle(pad, y, width, btnH), () =>
+    private void BuildPerformanceSection(int width)
+    {
+        AddRowLabels("RenderCacheBudget", "RenderCacheBudgetDesc", width, 0, section: 2);
+        BeginGroupRow();
+        var budgets = new[] { 64, 128, 256, 512 };
+        foreach (var mb in budgets)
+        {
+            var button = new ToolButton { ShowBorder = true, Tag = mb };
+            button.Click += (_, _) =>
+            {
+                _settings.RenderCacheBudgetMb = mb;
+                _onSettingsSaved();
+                RefreshContent();
+            };
+            AddGroupRowControl(button, 118, 44, section: 2);
+            _cacheButtons.Add(button);
+        }
+    }
+
+    private void BuildSystemSection(int width)
+    {
+        AddRowLabels("DefaultPdfApp", "DefaultPdfAppDesc", width, 0, section: 3);
+        BeginGroupRow();
+        _defaultPdfBtn.Click += (_, _) =>
         {
             var result = PdfAssociationService.SetAsDefaultPdfHandler();
             _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
             RefreshContent();
-        });
+        };
+        AddGroupRowControl(_defaultPdfBtn, 220, 44, section: 3);
 
-        y += (int)Math.Round(34 * scale);
-        _defaultPdfHint.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
+        _defaultPdfHint.AutoSize = false;
+        _defaultPdfHint.TextAlign = ContentAlignment.MiddleLeft;
         _defaultPdfHint.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        _defaultPdfHint.Bounds = new Rectangle(0, 80, width, 18);
         _defaultPdfHint.Visible = false;
-        Controls.Add(_defaultPdfHint);
-
-        y += (int)Math.Round(28 * scale);
-        _closeBehaviorHeader.Bounds = new Rectangle(pad, y, width, (int)Math.Round(20 * scale));
-        Controls.Add(_closeBehaviorHeader);
-        y += (int)Math.Round(24 * scale);
-
-        ConfigureOptionButton(_closeAskBtn, IconKind.None, new Rectangle(pad, y, thirdW, btnH), () => SelectCloseBehavior(CloseBehaviors.Ask));
-        ConfigureOptionButton(_closeTrayBtn, IconKind.None, new Rectangle(pad + thirdW + (int)Math.Round(6 * scale), y, thirdW, btnH), () => SelectCloseBehavior(CloseBehaviors.Tray));
-        ConfigureOptionButton(_closeQuitBtn, IconKind.None, new Rectangle(pad + (thirdW + (int)Math.Round(6 * scale)) * 2, y, thirdW, btnH), () => SelectCloseBehavior(CloseBehaviors.Quit));
-
-        _okButton.ShowBorder = true;
-        _okButton.IsActive = true;
-        _okButton.Size = new Size((int)Math.Round(96 * scale), (int)Math.Round(34 * scale));
-        _okButton.Location = new Point(ClientSize.Width - pad - _okButton.Width, ClientSize.Height - pad - _okButton.Height);
-        _okButton.Click += (_, _) => Close();
-        Controls.Add(_okButton);
-
-        _aboutLabel.Bounds = new Rectangle(pad, _okButton.Top, ClientSize.Width - pad * 3 - _okButton.Width, _okButton.Height);
-        _aboutLabel.TextAlign = ContentAlignment.MiddleLeft;
-        if (_onAboutRequested is not null)
-        {
-            _aboutLabel.Cursor = Cursors.Hand;
-            _aboutLabel.Click += (_, _) => _onAboutRequested();
-        }
-        Controls.Add(_aboutLabel);
+        AddToSection(_defaultPdfHint, 3);
     }
 
-    private void ConfigureOptionButton(ToolButton button, IconKind icon, Rectangle bounds, Action onClick)
+    private void BuildFooter()
     {
-        button.Icon = icon;
-        button.Bounds = bounds;
+        _footerLabel.Dock = DockStyle.Bottom;
+        _footerLabel.Height = 40;
+        _footerLabel.TextAlign = ContentAlignment.MiddleCenter;
+        _footerLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        _footerLabel.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, 0, 0, _footerLabel.Width, 0);
+        };
+        if (_onAboutRequested is not null)
+        {
+            _footerLabel.Cursor = Cursors.Hand;
+            _footerLabel.Click += (_, _) => _onAboutRequested();
+        }
+    }
+
+    // --- Row builders -------------------------------------------------------
+
+    /// <summary>A bold row title above a muted description; the pair is registered for relabeling.</summary>
+    private void AddRowLabels(string titleKey, string descKey, int width, int y, int section)
+    {
+        var title = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = Theme.Text,
+            Bounds = new Rectangle(0, y, width - 120, 20),
+        };
+        var desc = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = Theme.TextMuted,
+            Bounds = new Rectangle(0, y + 20, width, 18),
+        };
+        _localizedLabels.Add((title, titleKey));
+        _localizedLabels.Add((desc, descKey));
+        AddToSection(title, section);
+        AddToSection(desc, section);
+    }
+
+    /// <summary>A row with one compact toggle control on the right edge.</summary>
+    private void AddToggleRow(ToolButton button, string titleKey, string descKey, int width, int y, int section)
+    {
+        AddRowLabels(titleKey, descKey, width, y, section);
         button.ShowBorder = true;
-        button.Click += (_, _) => onClick();
-        Controls.Add(button);
+        button.Size = new Size(84, 30);
+        button.Location = new Point(width - button.Width, y + 12);
+        AddToSection(button, section);
+    }
+
+    /// <summary>One control of a horizontal group under a row description.</summary>
+    private void AddGroupRowControl(ToolButton control, int controlWidth, int y, int section)
+    {
+        control.Size = new Size(controlWidth, 32);
+        control.Location = new Point(_groupCursor, y);
+        AddToSection(control, section);
+        _groupCursor += controlWidth + 8;
+    }
+
+    /// <summary>X cursor for group rows; reset before each group via <see cref="BeginGroupRow"/>.</summary>
+    private int _groupCursor;
+
+    private void BeginGroupRow()
+    {
+        _groupCursor = 0;
+    }
+
+    // --- Interaction --------------------------------------------------------
+
+    private void SelectSection(int index)
+    {
+        _activeSection = Math.Clamp(index, 0, SectionCount - 1);
+        foreach (Control control in _bodyPanel.Controls)
+        {
+            control.Visible = _sectionOf.TryGetValue(control, out var section) && section == _activeSection;
+        }
+        RefreshContent();
     }
 
     private void SelectTheme(AppTheme theme)
@@ -232,89 +411,130 @@ public sealed class SettingsDialog : Form
         RefreshContent();
     }
 
-    private void SelectCloseBehavior(string behavior)
-    {
-        _settings.CloseBehavior = CloseBehaviors.Normalize(behavior);
-        _onSettingsSaved();
-        RefreshContent();
-    }
+    // --- Content refresh ----------------------------------------------------
 
     private void RefreshContent()
     {
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        _titleBar.BackColor = Theme.Surface;
-        _titleLabel.ForeColor = Theme.Text;
-        _themeHeader.ForeColor = Theme.TextMuted;
-        _langHeader.ForeColor = Theme.TextMuted;
-        _cacheHeader.ForeColor = Theme.TextMuted;
-        _defaultPdfHeader.ForeColor = Theme.TextMuted;
-        _defaultPdfHint.ForeColor = Theme.TextMuted;
-        _closeBehaviorHeader.ForeColor = Theme.TextMuted;
-        _aboutLabel.ForeColor = Theme.TextMuted;
+        _header.BackColor = Theme.Surface;
+        _navPanel.BackColor = Theme.Surface;
+        _bodyPanel.BackColor = Theme.Bg;
+        _footerLabel.BackColor = Theme.Surface;
 
         _titleLabel.Text = Strings.Get("Settings");
+        _titleLabel.ForeColor = Theme.Text;
+        _subtitleLabel.Text = Strings.Get("SettingsSubtitle");
+        _subtitleLabel.ForeColor = Theme.TextMuted;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
-        _themeHeader.Text = Strings.Get("Theme");
-        _themeDefaultBtn.Text = Strings.Get("ThemeDefault");
-        _themeGrayBtn.Text = Strings.Get("ThemeGray");
-        _themeLightBtn.Text = Strings.Get("ThemeLight");
-        _themeDefaultBtn.IsActive = Theme.CurrentTheme == AppTheme.Default;
-        _themeGrayBtn.IsActive = Theme.CurrentTheme == AppTheme.Gray;
-        _themeLightBtn.IsActive = Theme.CurrentTheme == AppTheme.Light;
 
-        _langHeader.Text = Strings.Get("Language");
-        _langEnBtn.Text = Strings.Get("LanguageEn");
-        _langEsBtn.Text = Strings.Get("LanguageEs");
-        _langEnBtn.IsActive = Strings.Current == Lang.En;
-        _langEsBtn.IsActive = Strings.Current == Lang.Es;
+        var navKeys = new[] { "SettingsNavGeneral", "SettingsNavAppearance", "SettingsNavPerformance", "SettingsNavSystem" };
+        for (var i = 0; i < _navButtons.Count; i++)
+        {
+            _navButtons[i].Text = Strings.Get(navKeys[i]);
+            _navButtons[i].IsActive = i == _activeSection;
+            _navButtons[i].AccessibleName = _navButtons[i].Text;
+            _navButtons[i].Invalidate();
+        }
 
-        _rememberPosBtn.Text = Strings.Get("RememberPagePosition");
+        _closeNavButton.Text = Strings.Get("SettingsClose");
+        _closeNavButton.AccessibleName = Strings.Get("SettingsClose");
+        _autosavePill.Invalidate();
+
+        foreach (var (label, key) in _localizedLabels)
+        {
+            label.Text = Strings.Get(key);
+            label.ForeColor = label.Font.Bold ? Theme.Text : Theme.TextMuted;
+        }
+
+        _restoreSessionBtn.Text = Strings.Get(_settings.RestoreSession ? "ToggleOn" : "ToggleOff");
+        _restoreSessionBtn.Icon = _settings.RestoreSession ? IconKind.Check : IconKind.None;
+        _restoreSessionBtn.IsActive = _settings.RestoreSession;
+        _restoreSessionBtn.AccessibleName = Strings.Get("TitleRestoreSession");
+
+        _rememberPosBtn.Text = Strings.Get(_settings.RememberPagePosition ? "ToggleOn" : "ToggleOff");
         _rememberPosBtn.Icon = _settings.RememberPagePosition ? IconKind.Check : IconKind.None;
         _rememberPosBtn.IsActive = _settings.RememberPagePosition;
+        _rememberPosBtn.AccessibleName = Strings.Get("TitleRememberPage");
 
-        _restoreWinBtn.Text = Strings.Get("RestoreSession");
-        _restoreWinBtn.Icon = _settings.RestoreSession ? IconKind.Check : IconKind.None;
-        _restoreWinBtn.IsActive = _settings.RestoreSession;
-
-        _cacheHeader.Text = Strings.Get("RenderCacheBudget");
-        foreach (var btn in _cacheButtons)
+        var closeBehavior = CloseBehaviors.Normalize(_settings.CloseBehavior);
+        var closeKeys = new[] { "CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit" };
+        for (var i = 0; i < _closeBehaviorButtons.Count; i++)
         {
-            if (btn.Tag is int mb)
+            _closeBehaviorButtons[i].Text = Strings.Get(closeKeys[i]);
+            _closeBehaviorButtons[i].IsActive = (string)_closeBehaviorButtons[i].Tag! == closeBehavior;
+            _closeBehaviorButtons[i].AccessibleName = _closeBehaviorButtons[i].Text;
+            _closeBehaviorButtons[i].Invalidate();
+        }
+
+        var themeKeys = new[] { "ThemeDefault", "ThemeGray", "ThemeLight" };
+        var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
+        for (var i = 0; i < _themeCards.Count; i++)
+        {
+            _themeCards[i].CardText = Strings.Get(themeKeys[i]);
+            _themeCards[i].IsActive = Theme.CurrentTheme == themes[i];
+            _themeCards[i].AccessibleName = _themeCards[i].CardText;
+        }
+
+        var langKeys = new[] { "LanguageEn", "LanguageEs" };
+        var langs = new[] { Lang.En, Lang.Es };
+        for (var i = 0; i < _langButtons.Count; i++)
+        {
+            _langButtons[i].Text = Strings.Get(langKeys[i]);
+            _langButtons[i].IsActive = Strings.Current == langs[i];
+            _langButtons[i].AccessibleName = _langButtons[i].Text;
+            _langButtons[i].Invalidate();
+        }
+
+        foreach (var button in _cacheButtons)
+        {
+            if (button.Tag is int mb)
             {
-                btn.Text = Strings.Format("CacheMbFormat", mb);
-                btn.IsActive = _settings.RenderCacheBudgetMb == mb;
+                button.Text = Strings.Format("CacheMbFormat", mb);
+                button.IsActive = _settings.RenderCacheBudgetMb == mb;
             }
-            btn.Invalidate();
+            button.AccessibleName = button.Text;
+            button.Invalidate();
         }
 
         var isDefaultPdf = PdfAssociationService.IsDefaultPdfHandler();
-        _defaultPdfHeader.Text = Strings.Get("DefaultPdfApp");
         _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
+        _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
+        var dpiScale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        _defaultPdfBtn.Width = Math.Min(_defaultPdfBtn.MeasurePreferredSize(dpiScale).Width, (int)Math.Round(420 * dpiScale));
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
+        _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _showDefaultPdfHint && !isDefaultPdf;
-
-        var closeBehavior = CloseBehaviors.Normalize(_settings.CloseBehavior);
-        _closeBehaviorHeader.Text = Strings.Get("CloseBehaviorLabel");
-        _closeAskBtn.Text = Strings.Get("CloseBehaviorAsk");
-        _closeTrayBtn.Text = Strings.Get("CloseBehaviorTray");
-        _closeQuitBtn.Text = Strings.Get("CloseBehaviorQuit");
-        _closeAskBtn.IsActive = closeBehavior == CloseBehaviors.Ask;
-        _closeTrayBtn.IsActive = closeBehavior == CloseBehaviors.Tray;
-        _closeQuitBtn.IsActive = closeBehavior == CloseBehaviors.Quit;
 
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
         var verText = ver is null ? "0.1.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
-        _aboutLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", verText)} · PDFium";
-        _okButton.Text = Strings.Get("Accept");
+        _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", verText)} · © CyberGems";
+        _footerLabel.ForeColor = Theme.TextMuted;
 
         foreach (Control control in Controls)
         {
             control.Invalidate();
         }
         Invalidate();
+    }
+
+    private void RenderAutosavePill(object? sender, PaintEventArgs e)
+    {
+        var rect = _autosavePill.ClientRectangle;
+        ThemePainter.FillRounded(e.Graphics, rect, rect.Height / 2, Theme.Hover);
+        ThemePainter.DrawRounded(e.Graphics, rect, rect.Height / 2, Theme.Border);
+
+        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        var dot = Math.Max(5, (int)Math.Round(7 * scale));
+        var dotRect = new Rectangle(10, (rect.Height - dot) / 2, dot, dot);
+        using (var brush = new SolidBrush(Theme.Accent))
+        {
+            e.Graphics.FillEllipse(brush, dotRect);
+        }
+        var textRect = new Rectangle(dotRect.Right + 6, 0, rect.Width - dotRect.Right - 10, rect.Height);
+        TextRenderer.DrawText(e.Graphics, Strings.Get("AutosavePill"), _autosavePill.Font, textRect, Theme.TextMuted, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
     }
 
     protected override void OnActivated(EventArgs e)
@@ -355,4 +575,68 @@ public sealed class SettingsDialog : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>A selectable preview card for one theme, drawn from that theme's own palette.</summary>
+    private sealed class ThemeCard : Control
+    {
+        private bool _hovered;
+        private bool _active;
+
+        public ThemeCard(AppTheme theme)
+        {
+            CardTheme = theme;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
+            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
+        }
+
+        public AppTheme CardTheme { get; }
+
+        public string CardText { get; set; } = string.Empty;
+
+        public bool IsActive
+        {
+            get => _active;
+            set
+            {
+                if (_active == value)
+                {
+                    return;
+                }
+                _active = value;
+                Invalidate();
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var rect = ClientRectangle;
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var back = _active ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
+            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
+            ThemePainter.DrawRounded(e.Graphics, rect, 8, _active ? Theme.Accent : Theme.Border, _active ? 1.6f : 1f);
+
+            const int previewSize = 40;
+            var previewRect = new Rectangle(10, (rect.Height - previewSize) / 2, previewSize, previewSize);
+            var palette = Theme.PaletteOf(CardTheme);
+            ThemePainter.FillRounded(e.Graphics, previewRect, 5, Theme.FromHex(palette.Bg));
+            using (var bandBrush = new SolidBrush(Theme.FromHex(palette.SurfaceAlt)))
+            {
+                e.Graphics.FillRectangle(bandBrush, previewRect.X + 5, previewRect.Y + 7, previewSize - 10, 10);
+            }
+            using (var accentBrush = new SolidBrush(Theme.FromHex(palette.Accent)))
+            {
+                e.Graphics.FillRectangle(accentBrush, previewRect.X + 5, previewRect.Y + 23, previewSize - 10, 6);
+            }
+            ThemePainter.DrawRounded(e.Graphics, previewRect, 5, Theme.FromHex(palette.PageBorder));
+
+            var textRect = new Rectangle(previewRect.Right + 8, 0, rect.Width - previewRect.Right - (_active ? 26 : 12), rect.Height);
+            TextRenderer.DrawText(e.Graphics, CardText, Font, textRect, _active ? Theme.Accent : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            if (_active)
+            {
+                Icons.Draw(e.Graphics, IconKind.Check, new Rectangle(rect.Width - 22, (rect.Height - 14) / 2, 14, 14), Theme.Accent);
+            }
+        }
+    }
 }
