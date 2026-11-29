@@ -92,10 +92,14 @@ them, the single-file bundle was dropped.
 
 ## What is not implemented yet
 
-Phase 0 is a working reader. Missing, in rough order of value:
+Phase 0 is a working reader; tabs, password entry, clickable links,
+printing and the suite-standard More menu and settings modal all shipped
+since then. Still missing, in rough order of value:
 
-- Tabs
-- Password entry for protected documents (detection already maps the error)
-- Links
-- Printing
-- Updater
+- Updater (the About dialog checks GitHub releases, but installs stay manual)
+- Form filling and signature verification
+- Document editing beyond highlights and personal bookmarks
+- Session restore of per-tab scroll positions across restarts (paths and
+  window state restore already)
+- Portable settings beside the executable (the portable zip currently stores
+  settings under the user's local application data)

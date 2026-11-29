@@ -115,7 +115,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 
 - Download `CyberPDF-<version>-Portable-win-x64.zip` from the [latest release](https://github.com/CyberGems/CyberPDF/releases/latest).
 - Extract it to any folder and run `CyberPDF.exe`.
-- Settings stay beside the executable, so the folder can travel on a USB drive.
+- The app is fully self-contained; settings and highlights are stored per user in `%LOCALAPPDATA%\CyberPDF`.
 
 ### 🛡️ Windows SmartScreen
 
