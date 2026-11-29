@@ -17,9 +17,16 @@ public sealed class AnnotationStoreTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_tempDir))
+        try
         {
-            Directory.Delete(_tempDir, recursive: true);
+            if (Directory.Exists(_tempDir))
+            {
+                Directory.Delete(_tempDir, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // A leftover lock must not fail the whole suite run.
         }
     }
 
@@ -113,5 +120,53 @@ public sealed class AnnotationStoreTests : IDisposable
         var loaded = store.Load();
 
         Assert.Empty(loaded.Documents);
+    }
+
+    [Fact]
+    public void Load_WithPascalCaseFile_KeepsEntries()
+    {
+        File.WriteAllText(
+            _filePath,
+            """
+            {
+              "Documents": {
+                "C:\\docs\\sample.pdf": {
+                  "Highlights": [
+                    { "Id": "hl-1", "PageIndex": 1, "Start": 3, "Length": 5, "Color": "blue", "Snippet": "hello" }
+                  ],
+                  "Bookmarks": [
+                    { "PageIndex": 2, "Label": "Intro", "CreatedUtcTicks": 42 }
+                  ]
+                }
+              }
+            }
+            """);
+        var store = new AnnotationStore(_filePath);
+
+        var loaded = store.Load();
+
+        var entry = Assert.Single(loaded.Documents.Values);
+        _ = Assert.Single(entry.Highlights);
+        _ = Assert.Single(entry.Bookmarks);
+    }
+
+    [Fact]
+    public void Save_WhenTargetLocked_DoesNotThrowAndLeavesNoTemp()
+    {
+        var store = new AnnotationStore(_filePath);
+        File.WriteAllText(_filePath, "{}");
+        var collection = new AnnotationSet();
+        var entry = new DocumentAnnotations();
+        entry.Bookmarks.Add(new PersonalBookmark { PageIndex = 0, Label = "Page 1" });
+        AnnotationStore.SetForDocument(collection, Path.Combine(_tempDir, "a.pdf"), entry);
+
+        using (File.Open(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            store.Save(collection);
+        }
+
+        // The original file stays intact and no temp write leaked.
+        Assert.Equal("{}", File.ReadAllText(_filePath));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
     }
 }

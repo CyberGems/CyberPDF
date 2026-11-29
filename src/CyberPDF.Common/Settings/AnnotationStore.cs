@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace CyberPDF.Common.Settings;
 
@@ -88,6 +90,30 @@ public sealed class AnnotationSet
 /// </summary>
 public sealed class AnnotationStore
 {
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        // Keep accents readable in the file instead of escaping them.
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = AnnotationJsonContext.Default,
+    };
+
+    private static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        // Hand-edited or PascalCase files must not silently lose the user's
+        // highlights, so deserialization mirrors SettingsStore.
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        TypeInfoResolver = AnnotationJsonContext.Default,
+    };
+
+    private static readonly JsonTypeInfo<AnnotationSet> WriteInfo =
+        (JsonTypeInfo<AnnotationSet>)WriteOptions.GetTypeInfo(typeof(AnnotationSet));
+
+    private static readonly JsonTypeInfo<AnnotationSet> ReadInfo =
+        (JsonTypeInfo<AnnotationSet>)ReadOptions.GetTypeInfo(typeof(AnnotationSet));
+
     private readonly string _path;
 
     public AnnotationStore()
@@ -112,7 +138,7 @@ public sealed class AnnotationStore
         try
         {
             var json = File.ReadAllText(_path);
-            var loaded = JsonSerializer.Deserialize(json, AnnotationJsonContext.Default.AnnotationSet);
+            var loaded = JsonSerializer.Deserialize(json, ReadInfo);
             if (loaded is null)
             {
                 return new AnnotationSet();
@@ -154,10 +180,27 @@ public sealed class AnnotationStore
             Directory.CreateDirectory(directory);
         }
 
-        var json = JsonSerializer.Serialize(collection, AnnotationJsonContext.Default.AnnotationSet);
-        var tempPath = _path + ".tmp";
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, _path, overwrite: true);
+        var json = JsonSerializer.Serialize(collection, WriteInfo);
+        var tempPath = $"{_path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A locked or read-only annotations file (antivirus, cloud sync) must
+            // never take the app down: annotations are a side file and the
+            // session keeps its in-memory copy. Matches SettingsStore policy.
+            try
+            {
+                File.Delete(tempPath);
+            }
+            catch (IOException)
+            {
+                // Best-effort cleanup only; the next save retries.
+            }
+        }
     }
 
     public static string NormalizeDocumentKey(string path)
