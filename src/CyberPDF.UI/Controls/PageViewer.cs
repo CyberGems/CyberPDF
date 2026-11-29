@@ -1150,6 +1150,18 @@ public sealed class PageViewer : Control
             ResetTiles();
             Invalidate();
             RequestVisibleRenders();
+            if (_panning)
+            {
+                Cursor = PanCursors.GetClosedHand(DeviceDpi);
+            }
+            else
+            {
+                var clientPoint = PointToClient(Cursor.Position);
+                if (ClientRectangle.Contains(clientPoint))
+                {
+                    UpdateHoverCursor(clientPoint);
+                }
+            }
         }
     }
 
@@ -1503,7 +1515,7 @@ public sealed class PageViewer : Control
             _panStartScrollX = _scrollX;
             _panStartScrollY = _scrollY;
             Capture = true;
-            Cursor = PanCursors.ClosedHand;
+            Cursor = PanCursors.GetClosedHand(DeviceDpi);
             return;
         }
 
@@ -1933,7 +1945,7 @@ public sealed class PageViewer : Control
             // over links, like the CSS grab/grabbing pair in the web apps.
             var panLink = HitTestLink(location);
             SetHoveredLink(panLink);
-            Cursor = panLink is not null ? Cursors.Hand : PanCursors.OpenHand;
+            Cursor = panLink is not null ? Cursors.Hand : PanCursors.GetOpenHand(DeviceDpi);
             return;
         }
         var link = HitTestLink(location);
