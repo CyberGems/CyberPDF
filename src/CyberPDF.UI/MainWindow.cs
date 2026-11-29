@@ -1201,6 +1201,7 @@ public sealed class MainWindow : Form
         _tabStrip.CloseRightRequested += (_, index) => CloseTabsToTheRight(index);
         _tabStrip.CloseAllRequested += (_, _) => CloseAllTabs();
         _tabStrip.ReopenClosedRequested += (_, _) => ReopenClosedTab();
+        _tabStrip.CloseDuplicatesRequested += (_, _) => CloseDuplicateTabs();
         _tabStrip.OpenDocumentRequested += (_, _) => OpenFile();
         _tabStrip.SwitcherRequested += (_, _) => ShowTabSwitcher();
         _tabStrip.FilesDroppedAt += (_, drop) => InsertDocumentsAt(drop.Paths, drop.Index);
@@ -1222,6 +1223,7 @@ public sealed class MainWindow : Form
         };
         _welcomeView.DragEnter += ViewerDragEnter;
         _welcomeView.DragDrop += ViewerDragDrop;
+        DragLeave += (_, _) => _tabStrip.HideFileDropPreview();
 
         _viewer.ViewStateChanged += (_, _) =>
         {
@@ -1759,6 +1761,7 @@ public sealed class MainWindow : Form
         };
         popup.TabCloseRequested += (_, index) => CloseTab(index);
         popup.CloseAllRequested += (_, _) => CloseAllTabs();
+        popup.CloseDuplicatesRequested += (_, _) => CloseDuplicateTabs();
         popup.UpdateTabs(items, activeIdx);
 
         var anchor = _tabStrip.SwitcherAnchor;
@@ -1803,6 +1806,26 @@ public sealed class MainWindow : Form
         for (var toClose = _sessions.Count - 1; toClose > index && toClose >= 0; toClose--)
         {
             CloseTab(toClose);
+        }
+    }
+
+    /// <summary>
+    /// Closes every tab whose document path is open more than once, keeping
+    /// the first occurrence of each path.
+    /// </summary>
+    private void CloseDuplicateTabs()
+    {
+        var duplicateIndexes = _sessions
+            .Select((session, index) => (session.FilePath, index))
+            .GroupBy(pair => pair.FilePath, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .SelectMany(group => group.Skip(1))
+            .Select(pair => pair.index)
+            .OrderByDescending(index => index)
+            .ToList();
+        foreach (var index in duplicateIndexes)
+        {
+            CloseTab(index);
         }
     }
 
@@ -3228,6 +3251,7 @@ public sealed class MainWindow : Form
     // --- Window chrome ------------------------------------------------------
 
     private const int WmNcLeftButtonDown = 0x00A1;
+    private const int WmGetMinMaxInfo = 0x0024;
     private const int WmEnterSizeMove = 0x0231;
     private const int WmExitSizeMove = 0x0232;
     private const int HtCaption = 2;
@@ -3365,9 +3389,14 @@ public sealed class MainWindow : Form
         if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
         {
             var files = (string[]?)e.Data.GetData(DataFormats.FileDrop);
-            e.Effect = files?.Any(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) == true
-                ? DragDropEffects.Copy
-                : DragDropEffects.None;
+            var hasPdf = files?.Any(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) == true;
+            e.Effect = hasPdf ? DragDropEffects.Copy : DragDropEffects.None;
+            // With no tabs the strip is hidden; reveal it as the landing zone
+            // so the drop position is visible before the file is released.
+            if (hasPdf && _sessions.Count == 0 && !_showingStartTab)
+            {
+                _tabStrip.ShowFileDropPreview();
+            }
         }
     }
 
@@ -3766,6 +3795,15 @@ public sealed class MainWindow : Form
             Activate();
             return;
         }
+        if (m.Msg == WmGetMinMaxInfo)
+        {
+            // A borderless form maximizes over the whole monitor unless the
+            // MAXINFO is rewritten to the monitor's working area, which is how
+            // the taskbar stays visible when the window is maximized.
+            base.WndProc(ref m);
+            AdjustMaximizedBounds(m.LParam);
+            return;
+        }
         if (m.Msg == WmEnterSizeMove)
         {
             _moveLoopEntries++;
@@ -3776,6 +3814,59 @@ public sealed class MainWindow : Form
         }
         base.WndProc(ref m);
     }
+
+    private void AdjustMaximizedBounds(IntPtr lParam)
+    {
+        var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+        var monitor = MonitorFromWindow(Handle, MonitorDefaultToNearest);
+        var monitorInfo = new MonitorInfo { CbSize = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref monitorInfo))
+        {
+            return;
+        }
+        var work = monitorInfo.RcWork;
+        info.PtMaxPosition = new Point(work.Left, work.Top);
+        info.PtMaxSize = new Point(work.Right - work.Left, work.Bottom - work.Top);
+        info.PtMaxTrackSize = info.PtMaxSize;
+        Marshal.StructureToPtr(info, lParam, false);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public Point PtReserved;
+        public Point PtMaxSize;
+        public Point PtMaxPosition;
+        public Point PtMinTrackSize;
+        public Point PtMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorRectangle
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int CbSize;
+        public MonitorRectangle RcMonitor;
+        public MonitorRectangle RcWork;
+        public uint DwFlags;
+    }
+
+    private const int MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr handle, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
     private SingleInstance? _singleInstance;
 
@@ -3825,6 +3916,12 @@ public sealed class MainWindow : Form
     internal void ShowTrayMenuForTest() => _trayController?.ShowContextMenuForTest();
 
     internal bool TrayMenuProbeRequested { get; set; }
+
+    internal bool TabMenuProbeRequested { get; set; }
+
+    internal void ShowTabMenuForTest() => _tabStrip.ShowTabContextMenuForTest();
+
+    internal Controls.ThemedContextMenu? ActiveStripMenuForTest => _tabStrip.LastMenuForTest;
 
     internal Controls.ThemedContextMenu? ActiveTrayMenuForTest => _trayController?.ActiveMenuForTest;
 

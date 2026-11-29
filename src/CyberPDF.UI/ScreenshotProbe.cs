@@ -54,6 +54,50 @@ internal static class ScreenshotProbe
     {
         Theme.Apply(Theme.CurrentTheme);
 
+        if (window.TabMenuProbeRequested)
+        {
+            Console.Error.WriteLine("shot: tab branch entered");
+            // The strip only knows its tab rectangles after the first paint,
+            // which needs the window visible and the document opening first.
+            for (var i = 0; i < 60 && !window.HasDocument; i++)
+            {
+                await Task.Delay(100);
+            }
+            await Task.Delay(1500);
+            try
+            {
+                window.ShowTabMenuForTest();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("shot: tab menu probe failed: " + ex);
+                return;
+            }
+            Console.Error.WriteLine("shot: tab probe menu shown");
+            await Task.Delay(900);
+            var tabMenu = window.ActiveStripMenuForTest;
+            if (tabMenu is null)
+            {
+                Console.Error.WriteLine("shot: tab menu did not open");
+            }
+            else
+            {
+                var area = Screen.FromControl(window).WorkingArea;
+                Console.Error.WriteLine(
+                    $"shot: tab menu bounds={tabMenu.Bounds} visible={tabMenu.Visible} items={tabMenu.Items.Count} screen={area} overflowRight={tabMenu.Right > area.Right} overflowBottom={tabMenu.Bottom > area.Bottom}");
+                using var tabMenuBitmap = new Bitmap(Math.Max(1, tabMenu.Width), Math.Max(1, tabMenu.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                tabMenu.DrawToBitmap(tabMenuBitmap, new Rectangle(0, 0, tabMenuBitmap.Width, tabMenuBitmap.Height));
+                var tabMenuDir = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(tabMenuDir))
+                {
+                    Directory.CreateDirectory(tabMenuDir);
+                }
+                tabMenuBitmap.Save(path, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(path)} ({tabMenuBitmap.Width}x{tabMenuBitmap.Height})");
+            }
+            return;
+        }
+
         if (window.TrayMenuProbeRequested)
         {
             Console.Error.WriteLine($"shot: tray branch entered requested={window.TrayMenuProbeRequested}");

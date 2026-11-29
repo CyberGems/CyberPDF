@@ -63,6 +63,7 @@ public static class Strings
         ["TabsCloseRight"] = ("Close tabs to the right", "Cerrar las pestañas a la derecha"),
         ["TabsCloseAll"] = ("Close all", "Cerrar todas"),
         ["TabsReopen"] = ("Reopen closed tab", "Reabrir la pestaña cerrada"),
+        ["TabsCloseDuplicates"] = ("Close duplicate tabs", "Cerrar pestañas duplicadas"),
         ["TabsList"] = ("View open tabs ({0})", "Ver pestañas abiertas ({0})"),
         ["TabsScrollPrev"] = ("Scroll tabs left", "Desplazar pestañas a la izquierda"),
         ["TabsScrollNext"] = ("Scroll tabs right", "Desplazar pestañas a la derecha"),

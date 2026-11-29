@@ -149,18 +149,30 @@ public sealed class ThemedContextMenu : ContextMenuStrip
     }
 
     /// <summary>
-    /// Shows the menu anchored at a screen point, clamped so the whole card
-    /// stays inside the anchor's monitor. Multi-monitor desktops otherwise let
-    /// near-edge menus spill onto the next screen.
+    /// Shows the menu anchored at a screen point and keeps the whole card
+    /// inside the anchor's monitor. The size is corrected after the menu is
+    /// realized: a not-yet-shown ContextMenuStrip reports a bogus 4px height,
+    /// so pre-Show clamping alone would still let near-edge menus spill onto
+    /// the next monitor.
     /// </summary>
     public void ShowClamped(Point anchor)
     {
+        Show(anchor);
         var area = Screen.FromPoint(anchor).WorkingArea;
-        var width = Math.Max(Width, PreferredSize.Width);
-        var height = Math.Max(Height, PreferredSize.Height);
-        var x = Math.Clamp(anchor.X, area.Left, Math.Max(area.Left, area.Right - width));
-        var y = Math.Clamp(anchor.Y, area.Top, Math.Max(area.Top, area.Bottom - height));
-        Show(new Point(x, y));
+        var x = Math.Clamp(Location.X, area.Left, Math.Max(area.Left, area.Right - Width));
+        var y = Math.Clamp(Location.Y, area.Top, Math.Max(area.Top, area.Bottom - Height));
+        if (x != Location.X || y != Location.Y)
+        {
+            // Repositioning an open drop-down synchronously inside the handler
+            // that opened it deadlocks the message loop, so the move is queued.
+            BeginInvoke(new Action(() =>
+            {
+                if (!IsDisposed && Visible)
+                {
+                    Location = new Point(x, y);
+                }
+            }));
+        }
     }
 
     /// <summary>Re-applies the palette to an open tray flyout and its submenus.</summary>

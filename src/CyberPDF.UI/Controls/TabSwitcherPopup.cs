@@ -19,6 +19,7 @@ public sealed class TabSwitcherPopup : Form
     private readonly UndoableTextBox _searchBox = new();
     private readonly Panel _listPanel = new();
     private readonly Button _closeAllButton = new();
+    private readonly Button _closeDuplicatesButton = new();
     private readonly Label _confirmLabel = new();
     private readonly Button _cancelButton = new();
     private readonly Button _confirmButton = new();
@@ -69,12 +70,27 @@ public sealed class TabSwitcherPopup : Form
         _listPanel.AutoScroll = true;
         _listPanel.BorderStyle = BorderStyle.None;
 
+        var footerWidth = ClientSize.Width - (int)Math.Round(20 * scale);
+        var buttonWidth = (footerWidth - (int)Math.Round(8 * scale)) / 2;
+        _closeDuplicatesButton.FlatStyle = FlatStyle.Flat;
+        _closeDuplicatesButton.FlatAppearance.BorderSize = 0;
+        _closeDuplicatesButton.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            buttonWidth,
+            (int)Math.Round(30 * scale));
+        _closeDuplicatesButton.Click += (_, _) =>
+        {
+            CloseDuplicatesRequested?.Invoke(this, EventArgs.Empty);
+            Close();
+        };
+
         _closeAllButton.FlatStyle = FlatStyle.Flat;
         _closeAllButton.FlatAppearance.BorderSize = 0;
         _closeAllButton.Bounds = new Rectangle(
-            (int)Math.Round(10 * scale),
+            (int)Math.Round(10 * scale) + buttonWidth + (int)Math.Round(8 * scale),
             ClientSize.Height - (int)Math.Round(40 * scale),
-            ClientSize.Width - (int)Math.Round(20 * scale),
+            buttonWidth,
             (int)Math.Round(30 * scale));
         _closeAllButton.Click += (_, _) => SetConfirming(true);
 
@@ -124,6 +140,8 @@ public sealed class TabSwitcherPopup : Form
 
     public event EventHandler? CloseAllRequested;
 
+    public event EventHandler? CloseDuplicatesRequested;
+
     /// <summary>Replaces the tab list, keeping the current search filter.</summary>
     public void UpdateTabs(IReadOnlyList<DocumentTabItem> tabs, int activeIndex)
     {
@@ -134,10 +152,17 @@ public sealed class TabSwitcherPopup : Form
             ? Strings.Get("TabsCloseConfirmOne")
             : Strings.Format("TabsCloseConfirmMany", tabs.Count);
         _closeAllButton.Text = Strings.Get("TabsCloseAll");
+        var hasDuplicates = _tabs
+            .GroupBy(tab => tab.FullPath, StringComparer.OrdinalIgnoreCase)
+            .Any(group => group.Count() > 1);
+        _closeDuplicatesButton.Text = Strings.Get("TabsCloseDuplicates");
+        _closeDuplicatesButton.Enabled = hasDuplicates;
+        _closeDuplicatesButton.ForeColor = hasDuplicates ? Theme.TextMuted : Theme.TextMuted;
+        _closeDuplicatesButton.BackColor = Theme.SurfaceAlt;
         _cancelButton.Text = Strings.Get("TabsCancel");
         _confirmButton.Text = Strings.Get("TabsClose");
         _titleLabel.Text = Strings.Get("TabsSwitcherTitle");
-        _countLabel.Text = tabs.Count.ToString();
+        _countLabel.Text = tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _countLabel.ForeColor = Theme.Accent;
         _searchBox.CueText = Strings.Get("TabsSwitcherSearch");
         _confirmLabel.ForeColor = Theme.Text;
@@ -162,6 +187,7 @@ public sealed class TabSwitcherPopup : Form
         _confirmLabel.Visible = _confirming;
         _cancelButton.Visible = _confirming;
         _confirmButton.Visible = _confirming;
+        _closeDuplicatesButton.Visible = !_confirming;
         if (_confirming)
         {
             _cancelButton.Focus();

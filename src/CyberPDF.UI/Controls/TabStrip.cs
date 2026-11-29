@@ -101,9 +101,18 @@ public sealed class TabStrip : Control
 
     private bool _fileDragActive;
     private int _fileDropIndex = -1;
+    private readonly HashSet<int> _duplicateTabs = new();
 
     /// <summary>Whether the closed-tab stack has entries, so Reopen is offered.</summary>
     public bool CanReopenClosed { get; set; }
+
+    /// <summary>Raised to close every tab whose path is open more than once, keeping the first.</summary>
+    public event EventHandler? CloseDuplicatesRequested;
+
+    /// <summary>True when at least one document path is open in two tabs.</summary>
+    public bool HasDuplicateTabs => _tabs
+        .GroupBy(tab => tab.FullPath, StringComparer.OrdinalIgnoreCase)
+        .Any(group => group.Count() > 1);
 
     /// <summary>Screen-space anchor for the switcher popup, below the count button.</summary>
     public Point SwitcherAnchor => PointToScreen(new Point(_listRect.Left, _listRect.Bottom + 2));
@@ -234,7 +243,7 @@ public sealed class TabStrip : Control
             _textRects.Add(Rectangle.Empty);
         }
 
-        if (_tabs.Count == 0)
+        if (_tabs.Count == 0 && !_fileDragActive)
         {
             _addRect = Rectangle.Empty;
             _listRect = Rectangle.Empty;
@@ -254,6 +263,18 @@ public sealed class TabStrip : Control
 
         var slideProgress = SlideProgress();
         var dragging = _drag is not null;
+        var paintFills = 0;
+        _duplicateTabs.Clear();
+        foreach (var group in _tabs
+            .Select((tab, index) => (tab.FullPath, index))
+            .GroupBy(pair => pair.FullPath, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1))
+        {
+            foreach (var (_, index) in group)
+            {
+                _duplicateTabs.Add(index);
+            }
+        }
 
         // Clip the tab band so tabs slide under the chevrons, not over them.
         var state = g.Save();
@@ -278,6 +299,11 @@ public sealed class TabStrip : Control
             if (!rect.IsEmpty && rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
             {
                 _tabRects[tabIndex] = rect;
+                paintFills++;
+            }
+            else
+            {
+                Console.Error.WriteLine($"paint: skip tab={tabIndex} rect={rect} viewport={_viewport}");
             }
 
             var isActive = tabIndex == _activeIndex;
@@ -308,6 +334,17 @@ public sealed class TabStrip : Control
                 iconSize,
                 iconSize);
             Icons.Draw(g, IconKind.Document, docIconRect, isActive ? Theme.Accent : Theme.TextMuted, 1.4f);
+
+            if (_duplicateTabs.Contains(tabIndex))
+            {
+                var dupSize = Scaled(11);
+                var dupRect = new Rectangle(
+                    docIconRect.Right + Scaled(4),
+                    docIconRect.Y + (iconSize - dupSize) / 2,
+                    dupSize,
+                    dupSize);
+                Icons.Draw(g, IconKind.Copy, dupRect, Theme.Accent, 1.5f);
+            }
 
             var closeRect = new Rectangle(
                 rect.Right - closeSize - Scaled(6),
@@ -392,6 +429,7 @@ public sealed class TabStrip : Control
         }
 
         g.Restore(state);
+        Console.Error.WriteLine($"paint: fills={paintFills} preview={_previewOrder.Count} tabs={_tabs.Count}");
 
         DrawChevron(g, _chevronLeftRect, IconKind.ChevronLeft, _hoverChevronLeft, canScroll: _scrollOffset > 1);
         DrawChevron(g, _chevronRightRect, IconKind.ChevronRight, _hoverChevronRight, canScroll: _scrollOffset < MaxScroll - 1);
@@ -412,7 +450,7 @@ public sealed class TabStrip : Control
         Icons.Draw(g, IconKind.ChevronDown, iconRect, _hoverList ? Theme.Text : Theme.TextMuted, 1.6f);
         TextRenderer.DrawText(
             g,
-            _tabs.Count.ToString(),
+            _tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
             countFont,
             new Rectangle(_listRect.Left + Scaled(8), 0, iconRect.Left - _listRect.Left - Scaled(12), _listRect.Height),
             Theme.Text,
@@ -722,6 +760,27 @@ public sealed class TabStrip : Control
 
     // --- File drop into a slot ----------------------------------------------
 
+    /// <summary>
+    /// Makes the strip visible as a landing zone while a file drag is over the
+    /// window and no tabs exist, so the drop position is visible up front.
+    /// </summary>
+    public void ShowFileDropPreview()
+    {
+        _fileDragActive = true;
+        _fileDropIndex = _tabs.Count;
+        Visible = true;
+        Invalidate();
+    }
+
+    /// <summary>Hides the landing preview and restores normal visibility.</summary>
+    public void HideFileDropPreview()
+    {
+        _fileDragActive = false;
+        _fileDropIndex = -1;
+        Visible = _tabs.Count > 0;
+        Invalidate();
+    }
+
     /// <summary>Accepts PDF files dropped over the strip and marks the slot line.</summary>
     private void HandleFileDrag(DragEventArgs e, bool committing)
     {
@@ -742,7 +801,7 @@ public sealed class TabStrip : Control
 
         e.Effect = DragDropEffects.Copy;
         _fileDragActive = true;
-        UpdateFileDropIndex(e.X);
+        UpdateFileDropIndex(PointToClient(new Point(e.X, e.Y)).X);
         if (committing && _fileDropIndex >= 0)
         {
             var paths = files!.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -851,9 +910,9 @@ public sealed class TabStrip : Control
         Invalidate();
     }
 
-    protected override void OnResize(EventArgs eventargs)
+    protected override void OnResize(EventArgs e)
     {
-        base.OnResize(eventargs);
+        base.OnResize(e);
         if (_drag is null)
         {
             RevealActiveTab();
@@ -1005,8 +1064,30 @@ public sealed class TabStrip : Control
 
     // --- Context menus ------------------------------------------------------
 
+    internal ThemedContextMenu? LastMenuForTest { get; private set; }
+
+    internal void ShowTabContextMenuForTest()
+    {
+        // The probe can run before the strip has painted; force a synchronous
+        // paint so the hit rectangles exist for the context menu anchor.
+        if (_tabRects.All(rect => rect.IsEmpty))
+        {
+            // A covered window never receives WM_PAINT, so the probe realizes
+            // the strip through DrawToBitmap before anchoring the menu.
+            using var scratch = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            DrawToBitmap(scratch, new Rectangle(0, 0, Width, Height));
+        }
+        if (_tabRects.All(rect => rect.IsEmpty))
+        {
+            Console.Error.WriteLine("probe: strip rects still empty, skipping menu");
+            return;
+        }
+        ShowTabContextMenu(0);
+    }
+
     private void ShowTabContextMenu(int tabIndex)
     {
+        Console.Error.WriteLine("probe: ctx enter");
         var rect = !_tabRects[tabIndex].IsEmpty
             ? _tabRects[tabIndex]
             : new Rectangle(SlotX(tabIndex) - _scrollOffset, 0, TabWidth, Height);
@@ -1017,6 +1098,8 @@ public sealed class TabStrip : Control
             new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed));
+        Console.Error.WriteLine("probe: ctx created items=" + menu.Items.Count);
+        LastMenuForTest = menu;
         menu.ShowClamped(PointToScreen(new Point(rect.Left + Scaled(8), Height)));
     }
 
