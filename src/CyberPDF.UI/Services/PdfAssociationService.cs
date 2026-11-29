@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CyberPDF.Common.I18n;
 using CyberPDF.Common.Shell;
 using Microsoft.Win32;
 
@@ -73,15 +74,15 @@ public static class PdfAssociationService
 
         using (var progIdKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgId}"))
         {
-            progIdKey?.SetValue(string.Empty, "PDF document");
-            progIdKey?.SetValue("FriendlyTypeName", "PDF document");
+            progIdKey?.SetValue(string.Empty, Strings.Get("DefaultPdfTypeName"));
+            progIdKey?.SetValue("FriendlyTypeName", Strings.Get("DefaultPdfTypeName"));
 
             using var defaultIcon = progIdKey?.CreateSubKey("DefaultIcon");
             defaultIcon?.SetValue(string.Empty, defaultIconValue);
 
             using var appMeta = progIdKey?.CreateSubKey("Application");
             appMeta?.SetValue("ApplicationName", "CyberPDF");
-            appMeta?.SetValue("ApplicationDescription", "Fast, lightweight PDF reader");
+            appMeta?.SetValue("ApplicationDescription", Strings.Get("DefaultPdfDescription"));
 
             using var cmd = progIdKey?.CreateSubKey(@"shell\open\command");
             cmd?.SetValue(string.Empty, openCommand);
@@ -109,7 +110,7 @@ public static class PdfAssociationService
         using (var capKey = Registry.CurrentUser.CreateSubKey(CapabilitiesSubkey))
         {
             capKey?.SetValue("ApplicationName", "CyberPDF");
-            capKey?.SetValue("ApplicationDescription", "Fast, lightweight PDF reader");
+            capKey?.SetValue("ApplicationDescription", Strings.Get("DefaultPdfDescription"));
             using var assocs = capKey?.CreateSubKey("FileAssociations");
             assocs?.SetValue(".pdf", ProgId);
         }

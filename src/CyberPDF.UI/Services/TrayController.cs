@@ -199,7 +199,7 @@ public sealed class TrayController : IDisposable
 
         var helpItems = new List<ContextMenuItem>
         {
-            new(Strings.Get("GitHubStar"), () => _ = GitHubStarService.StarAsync(), IconKind.Star),
+            new(Strings.Get("GitHubStar"), () => StarFromTrayAsync(), IconKind.Star),
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayPinIcon"), () => OpenExternal("ms-settings:taskbar"), IconKind.Pin),
             ContextMenuItem.Separator(),
@@ -339,6 +339,19 @@ public sealed class TrayController : IDisposable
         return ver is null
             ? "0.3.1"
             : string.Create(CultureInfo.InvariantCulture, $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
+    }
+
+    private static async Task StarFromTrayAsync()
+    {
+        var result = await GitHubStarService.StarAsync();
+        if (result == GitHubStarResult.Failed)
+        {
+            MessageBox.Show(
+                Strings.Get("GitHubStarFailed"),
+                Strings.Get("AppTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
     }
 
     private static void OpenExternal(string target)

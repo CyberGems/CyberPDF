@@ -1213,7 +1213,7 @@ public sealed class MainWindow : Form
         using var dialog = new OpenFileDialog
         {
             Title = Strings.Get("OpenFile"),
-            Filter = "PDF (*.pdf)|*.pdf|All files (*.*)|*.*",
+            Filter = $"{Strings.Get("PdfFilter")}|{Strings.Get("AllFilesFilter")}",
             CheckFileExists = true,
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
@@ -2691,6 +2691,20 @@ public sealed class MainWindow : Form
         dialog.ShowDialog(this);
     }
 
+    private async Task StarFromMenuAsync()
+    {
+        var result = await GitHubStarService.StarAsync();
+        if (result == GitHubStarResult.Failed && !IsDisposed)
+        {
+            MessageBox.Show(
+                this,
+                Strings.Get("GitHubStarFailed"),
+                Strings.Get("AppTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+    }
+
     /// <summary>
     /// The suite-standard titlebar More menu: Donate first, app actions, the
     /// Help submenu (GitHub star, docs, FAQ, changelog, website, About) and
@@ -2705,7 +2719,7 @@ public sealed class MainWindow : Form
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
-                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = GitHubStarService.StarAsync(), IconKind.Star),
+                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
                 ContextMenuItem.Separator(),
                 new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(spanish ? TrayController.WikiEsUrl : TrayController.WikiUrl), IconKind.BookOpen),
                 new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(spanish ? TrayController.FaqEsUrl : TrayController.FaqUrl), IconKind.Help),
@@ -2748,7 +2762,7 @@ public sealed class MainWindow : Form
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
-                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = GitHubStarService.StarAsync(), IconKind.Star),
+                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
                 ContextMenuItem.Separator(),
                 new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Gem)
             ]));
@@ -3805,10 +3819,16 @@ public sealed class MainWindow : Form
         var pngName = names.FirstOrDefault(n => n.EndsWith("CyberPDF.png", StringComparison.OrdinalIgnoreCase));
         if (pngName is not null)
         {
-            using var stream = assembly.GetManifestResourceStream(pngName);
+            var stream = assembly.GetManifestResourceStream(pngName);
             if (stream is not null)
             {
-                titleBitmap = Image.FromStream(stream);
+                // GDI+ requires the stream to stay open for the image's whole
+                // lifetime, so the bytes are copied into a stream that outlives
+                // this method instead of disposing the manifest stream here.
+                using var read = new MemoryStream();
+                stream.CopyTo(read);
+                read.Position = 0;
+                titleBitmap = Image.FromStream(read);
             }
         }
     }

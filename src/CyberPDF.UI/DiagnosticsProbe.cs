@@ -36,7 +36,17 @@ internal static class DiagnosticsProbe
         var index = Array.FindIndex(args, a => a.Equals("--diag", StringComparison.OrdinalIgnoreCase));
         for (var i = index + 1; i < args.Length; i++)
         {
-            if (File.Exists(args[i]))
+            // Skip flags and the report path after --diag-out: reordering the
+            // documented invocation must not open the report file as a document.
+            if (args[i].StartsWith('-'))
+            {
+                if (args[i].Equals("--diag-out", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    i++;
+                }
+                continue;
+            }
+            if (args[i].EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(args[i]))
             {
                 return args[i];
             }
