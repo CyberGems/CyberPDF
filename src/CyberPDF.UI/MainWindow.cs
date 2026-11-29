@@ -89,6 +89,9 @@ public sealed class MainWindow : Form
 
     /// <summary>Files whose engine open is in flight, normalized, so repeated requests do not create duplicate tabs.</summary>
     private readonly HashSet<string> _pendingOpens = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Closed document paths, most recent first, for Ctrl+Shift+T reopen.</summary>
+    private readonly List<string> _closedPaths = new();
     private int _activeSessionIndex = -1;
     private bool _showingStartTab;
     private PdfDocument? _document;
@@ -1115,6 +1118,37 @@ public sealed class MainWindow : Form
             CloseTab(index);
         };
         _tabStrip.NewTabRequested += (_, _) => OpenStartTab();
+        _tabStrip.TabReorderRequested += (_, move) =>
+        {
+            var (origin, target) = move;
+            if (origin < 0 || origin >= _sessions.Count || target < 0 || target >= _sessions.Count || origin == target)
+            {
+                return;
+            }
+            var moved = _sessions[origin];
+            _sessions.RemoveAt(origin);
+            _sessions.Insert(target, moved);
+            if (_activeSessionIndex == origin)
+            {
+                _activeSessionIndex = target;
+            }
+            else if (origin < _activeSessionIndex && target >= _activeSessionIndex)
+            {
+                _activeSessionIndex--;
+            }
+            else if (origin > _activeSessionIndex && target <= _activeSessionIndex)
+            {
+                _activeSessionIndex++;
+            }
+            PersistSession();
+            SyncTabStrip();
+        };
+        _tabStrip.CloseOthersRequested += (_, index) => CloseAllTabsExcept(index);
+        _tabStrip.CloseRightRequested += (_, index) => CloseTabsToTheRight(index);
+        _tabStrip.CloseAllRequested += (_, _) => CloseAllTabs();
+        _tabStrip.ReopenClosedRequested += (_, _) => ReopenClosedTab();
+        _tabStrip.OpenDocumentRequested += (_, _) => OpenFile();
+        _tabStrip.SwitcherRequested += (_, _) => ShowTabSwitcher();
 
         _welcomeView.OpenRequested += (_, _) => OpenFile();
         _welcomeView.FileRequested += (_, path) => OpenDocument(path);
@@ -1564,6 +1598,11 @@ public sealed class MainWindow : Form
 
         var closing = _sessions[index];
         _sessions.RemoveAt(index);
+        _closedPaths.Insert(0, closing.FilePath);
+        while (_closedPaths.Count > 10)
+        {
+            _closedPaths.RemoveAt(_closedPaths.Count - 1);
+        }
         _engine.CloseDocument(closing.Document);
 
         if (_sessions.Count == 0)
@@ -1616,6 +1655,101 @@ public sealed class MainWindow : Form
             activeIdx = items.Count - 1;
         }
         _tabStrip.SetTabs(items, activeIdx);
+        _tabStrip.CanReopenClosed = _closedPaths.Count > 0;
+        if (_tabSwitcher is { IsDisposed: false } switcher && switcher.Visible)
+        {
+            switcher.UpdateTabs(items, activeIdx);
+        }
+    }
+
+    private TabSwitcherPopup? _tabSwitcher;
+
+    /// <summary>Opens the tab switcher popup under the strip's count button.</summary>
+    private void ShowTabSwitcher()
+    {
+        if (_tabSwitcher is { IsDisposed: false } existing)
+        {
+            existing.Close();
+            _tabSwitcher = null;
+            return;
+        }
+
+        var items = _sessions
+            .Select(s => new DocumentTabItem(s.FilePath, Path.GetFileName(s.FilePath), s.FilePath))
+            .ToList();
+        var activeIdx = _activeSessionIndex;
+
+        var popup = new TabSwitcherPopup();
+        popup.TabSelected += (_, index) =>
+        {
+            if (index >= 0 && index < _sessions.Count)
+            {
+                ActivateSession(index);
+            }
+        };
+        popup.TabCloseRequested += (_, index) => CloseTab(index);
+        popup.CloseAllRequested += (_, _) => CloseAllTabs();
+        popup.UpdateTabs(items, activeIdx);
+
+        var anchor = _tabStrip.SwitcherAnchor;
+        var area = Screen.FromControl(this).WorkingArea;
+        popup.StartPosition = FormStartPosition.Manual;
+        popup.Location = new Point(
+            Math.Min(anchor.X, area.Right - popup.Width - 8),
+            Math.Min(anchor.Y, Math.Max(area.Top, area.Bottom - popup.Height - 8)));
+        popup.Show(this);
+        popup.FocusSearch();
+        _tabSwitcher = popup;
+    }
+
+    /// <summary>Closes every open tab, ending on the start tab.</summary>
+    private void CloseAllTabs()
+    {
+        for (var index = _sessions.Count - 1; index >= 0; index--)
+        {
+            CloseTab(index);
+        }
+    }
+
+    /// <summary>Closes every tab except the one at the index.</summary>
+    private void CloseAllTabsExcept(int keepIndex)
+    {
+        for (var index = _sessions.Count - 1; index >= 0; index--)
+        {
+            if (index != keepIndex)
+            {
+                CloseTab(index);
+            }
+        }
+        if (keepIndex >= 0 && keepIndex < _sessions.Count && _activeSessionIndex != keepIndex)
+        {
+            ActivateSession(keepIndex);
+        }
+    }
+
+    /// <summary>Closes every tab to the right of the index.</summary>
+    private void CloseTabsToTheRight(int index)
+    {
+        for (var toClose = _sessions.Count - 1; toClose > index && toClose >= 0; toClose--)
+        {
+            CloseTab(toClose);
+        }
+    }
+
+    /// <summary>Reopens the most recently closed document, if any.</summary>
+    private void ReopenClosedTab()
+    {
+        if (_closedPaths.Count == 0)
+        {
+            return;
+        }
+        var path = _closedPaths[0];
+        _closedPaths.RemoveAt(0);
+        if (File.Exists(path))
+        {
+            OpenDocument(path);
+        }
+        SyncTabStrip();
     }
 
     /// <summary>Fits the page width on the first view, clamped to a 100% maximum.</summary>
@@ -3290,6 +3424,10 @@ public sealed class MainWindow : Form
                 break;
             case Keys.F3:
                 _viewer.GoToNextMatch();
+                e.Handled = true;
+                break;
+            case Keys.T when e.Control && e.Shift:
+                ReopenClosedTab();
                 e.Handled = true;
                 break;
             case Keys.T when e.Control:

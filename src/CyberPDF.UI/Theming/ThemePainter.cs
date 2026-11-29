@@ -46,6 +46,39 @@ public static class ThemePainter
         g.DrawPath(pen, path);
     }
 
+    /// <summary>Fills a rectangle with only the top corners rounded, for tabs that sit on the strip line.</summary>
+    public static void FillRoundedTop(Graphics g, Rectangle bounds, int radius, Color color)
+    {
+        using var path = RoundedTopRect(bounds, radius);
+        using var brush = new SolidBrush(color);
+        g.FillPath(brush, path);
+    }
+
+    public static void DrawRoundedTop(Graphics g, Rectangle bounds, int radius, Color color, float thickness = 1f)
+    {
+        using var path = RoundedTopRect(bounds, radius);
+        using var pen = new Pen(color, thickness);
+        g.DrawPath(pen, path);
+    }
+
+    private static System.Drawing.Drawing2D.GraphicsPath RoundedTopRect(Rectangle bounds, int radius)
+    {
+        var path = new System.Drawing.Drawing2D.GraphicsPath();
+        radius = Math.Max(0, Math.Min(radius, Math.Min(bounds.Width, bounds.Height)));
+        if (radius <= 0)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+
+        var diameter = radius * 2;
+        path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+        path.AddLine(bounds.Right, bounds.Bottom, bounds.Left, bounds.Bottom);
+        path.CloseFigure();
+        return path;
+    }
+
     /// <summary>Enables high quality smoothing for text and shapes on a control.</summary>
     public static void PrepareHighQuality(Graphics g)
     {

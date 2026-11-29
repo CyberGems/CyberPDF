@@ -1,0 +1,380 @@
+using CyberPDF.Common.I18n;
+using CyberPDF.UI.Theming;
+
+namespace CyberPDF.UI.Controls;
+
+/// <summary>
+/// Tab switcher popup, the suite's web pattern: a themed panel below the tab
+/// strip with a search box, one row per open tab (title, path and a hover
+/// close button), a live count, and Close all guarded by an inline
+/// confirmation. Opens from the count button on the strip.
+/// </summary>
+public sealed class TabSwitcherPopup : Form
+{
+    private IReadOnlyList<DocumentTabItem> _tabs = Array.Empty<DocumentTabItem>();
+    private int _activeIndex = -1;
+
+    private readonly Label _titleLabel = new();
+    private readonly Label _countLabel = new();
+    private readonly UndoableTextBox _searchBox = new();
+    private readonly Panel _listPanel = new();
+    private readonly Button _closeAllButton = new();
+    private readonly Label _confirmLabel = new();
+    private readonly Button _cancelButton = new();
+    private readonly Button _confirmButton = new();
+    private readonly List<SwitcherRow> _rows = new();
+
+    private bool _confirming;
+    private int _focusedRow;
+
+    public TabSwitcherPopup()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        KeyPreview = true;
+        DoubleBuffered = true;
+        Padding = new Padding(1);
+
+        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        ClientSize = new Size((int)Math.Round(440 * scale), (int)Math.Round(330 * scale));
+
+        _titleLabel.AutoSize = false;
+        _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _titleLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _titleLabel.Bounds = new Rectangle((int)Math.Round(10 * scale), (int)Math.Round(9 * scale), (int)Math.Round(280 * scale), (int)Math.Round(18 * scale));
+
+        _countLabel.AutoSize = false;
+        _countLabel.TextAlign = ContentAlignment.MiddleRight;
+        _countLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _countLabel.Bounds = new Rectangle(ClientSize.Width - (int)Math.Round(60 * scale), (int)Math.Round(9 * scale), (int)Math.Round(50 * scale), (int)Math.Round(18 * scale));
+
+        _searchBox.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale),
+            (int)Math.Round(32 * scale),
+            ClientSize.Width - (int)Math.Round(20 * scale),
+            (int)Math.Round(30 * scale));
+        _searchBox.TextChanged += (_, _) => RebuildRows();
+
+        _listPanel.Bounds = new Rectangle(
+            (int)Math.Round(6 * scale),
+            (int)Math.Round(68 * scale),
+            ClientSize.Width - (int)Math.Round(12 * scale),
+            ClientSize.Height - (int)Math.Round(68 * scale) - (int)Math.Round(46 * scale));
+        _listPanel.AutoScroll = true;
+        _listPanel.BorderStyle = BorderStyle.None;
+
+        _closeAllButton.FlatStyle = FlatStyle.Flat;
+        _closeAllButton.FlatAppearance.BorderSize = 0;
+        _closeAllButton.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            ClientSize.Width - (int)Math.Round(20 * scale),
+            (int)Math.Round(30 * scale));
+        _closeAllButton.Click += (_, _) => SetConfirming(true);
+
+        _confirmLabel.AutoSize = false;
+        _confirmLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _confirmLabel.Bounds = _closeAllButton.Bounds;
+        _confirmLabel.Visible = false;
+
+        _cancelButton.FlatStyle = FlatStyle.Flat;
+        _cancelButton.FlatAppearance.BorderColor = Theme.Border;
+        _cancelButton.Bounds = new Rectangle(
+            ClientSize.Width - (int)Math.Round(190 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            (int)Math.Round(85 * scale),
+            (int)Math.Round(30 * scale));
+        _cancelButton.Visible = false;
+        _cancelButton.Click += (_, _) => SetConfirming(false);
+
+        _confirmButton.FlatStyle = FlatStyle.Flat;
+        _confirmButton.FlatAppearance.BorderColor = Theme.Accent;
+        _confirmButton.Bounds = new Rectangle(
+            ClientSize.Width - (int)Math.Round(100 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            (int)Math.Round(90 * scale),
+            (int)Math.Round(30 * scale));
+        _confirmButton.Visible = false;
+        _confirmButton.Click += (_, _) =>
+        {
+            SetConfirming(false);
+            CloseAllRequested?.Invoke(this, EventArgs.Empty);
+            Close();
+        };
+
+        Controls.AddRange([_searchBox, _listPanel, _titleLabel, _countLabel, _closeAllButton, _confirmLabel, _cancelButton, _confirmButton]);
+
+        Paint += (_, e) =>
+        {
+            using var border = new Pen(Theme.BorderStrong);
+            e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        };
+        Deactivate += (_, _) => Close();
+    }
+
+    public event EventHandler<int>? TabSelected;
+
+    public event EventHandler<int>? TabCloseRequested;
+
+    public event EventHandler? CloseAllRequested;
+
+    /// <summary>Replaces the tab list, keeping the current search filter.</summary>
+    public void UpdateTabs(IReadOnlyList<DocumentTabItem> tabs, int activeIndex)
+    {
+        _tabs = tabs;
+        _activeIndex = tabs.Count == 0 ? -1 : Math.Clamp(activeIndex, 0, tabs.Count - 1);
+        _focusedRow = Math.Clamp(_focusedRow, 0, Math.Max(0, tabs.Count - 1));
+        _confirmLabel.Text = tabs.Count == 1
+            ? Strings.Get("TabsCloseConfirmOne")
+            : Strings.Format("TabsCloseConfirmMany", tabs.Count);
+        _closeAllButton.Text = Strings.Get("TabsCloseAll");
+        _cancelButton.Text = Strings.Get("TabsCancel");
+        _confirmButton.Text = Strings.Get("TabsClose");
+        _titleLabel.Text = Strings.Get("TabsSwitcherTitle");
+        _countLabel.Text = tabs.Count.ToString();
+        _countLabel.ForeColor = Theme.Accent;
+        _searchBox.CueText = Strings.Get("TabsSwitcherSearch");
+        _confirmLabel.ForeColor = Theme.Text;
+        _closeAllButton.ForeColor = Theme.TextMuted;
+        _cancelButton.ForeColor = Theme.Text;
+        _confirmButton.ForeColor = Theme.Accent;
+        _listPanel.BackColor = Theme.Surface;
+        BackColor = Theme.TraySurface;
+        _titleLabel.ForeColor = Theme.Text;
+        _searchBox.BackColor = Theme.Canvas;
+        RebuildRows();
+        Invalidate();
+    }
+
+    /// <summary>Puts keyboard focus on the search box, like the web switcher.</summary>
+    public void FocusSearch() => _searchBox.Focus();
+
+    private void SetConfirming(bool confirming)
+    {
+        _confirming = confirming && _tabs.Count > 0;
+        _closeAllButton.Visible = !_confirming;
+        _confirmLabel.Visible = _confirming;
+        _cancelButton.Visible = _confirming;
+        _confirmButton.Visible = _confirming;
+        if (_confirming)
+        {
+            _cancelButton.Focus();
+        }
+        else
+        {
+            _searchBox.Focus();
+        }
+        Invalidate();
+    }
+
+    private void RebuildRows()
+    {
+        foreach (Control row in _listPanel.Controls)
+        {
+            row.Dispose();
+        }
+        _listPanel.Controls.Clear();
+        _rows.Clear();
+
+        var query = _searchBox.Text.Trim();
+        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        var rowHeight = (int)Math.Round(44 * scale);
+        var width = _listPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+        var y = 0;
+        var visible = 0;
+
+        for (var index = 0; index < _tabs.Count; index++)
+        {
+            var tab = _tabs[index];
+            if (query.Length > 0
+                && !(tab.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                     || tab.FullPath.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var row = new SwitcherRow(tab, index, index == _activeIndex)
+            {
+                Bounds = new Rectangle(0, y, Math.Max(1, width), rowHeight),
+                Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right,
+            };
+            row.ActivateRequested += i =>
+            {
+                TabSelected?.Invoke(this, i);
+                Close();
+            };
+            row.CloseRequested += i => TabCloseRequested?.Invoke(this, i);
+            row.FocusRequested += () => _focusedRow = visible;
+            _rows.Add(row);
+            _listPanel.Controls.Add(row);
+            y += rowHeight;
+            visible++;
+        }
+
+        if (visible == 0)
+        {
+            var empty = new Label
+            {
+                Text = Strings.Get("TabsSwitcherEmpty"),
+                ForeColor = Theme.TextMuted,
+                BackColor = Color.Transparent,
+                Bounds = new Rectangle(
+                    (int)Math.Round(10 * scale),
+                    (int)Math.Round(12 * scale),
+                    Math.Max(1, width - (int)Math.Round(20 * scale)),
+                    rowHeight),
+            };
+            _listPanel.Controls.Add(empty);
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape)
+        {
+            if (_confirming)
+            {
+                SetConfirming(false);
+            }
+            else
+            {
+                Close();
+            }
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyCode is Keys.Down or Keys.Up && _rows.Count > 0)
+        {
+            _focusedRow = Math.Clamp(_focusedRow + (e.KeyCode == Keys.Down ? 1 : -1), 0, _rows.Count - 1);
+            _rows[_focusedRow].Focus();
+            _listPanel.ScrollControlIntoView(_rows[_focusedRow]);
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    /// <summary>One row: icon, title, muted path, and a close button revealed on hover.</summary>
+    private sealed class SwitcherRow : Control
+    {
+        private readonly DocumentTabItem _tab;
+        private readonly bool _active;
+        private bool _hovered;
+        private bool _hoverClose;
+        private Rectangle _closeRect;
+
+        public SwitcherRow(DocumentTabItem tab, int index, bool active)
+        {
+            _tab = tab;
+            Index = index;
+            _active = active;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor,
+                true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
+            MouseLeave += (_, _) => { _hovered = false; _hoverClose = false; Invalidate(); };
+            MouseMove += (_, e) =>
+            {
+                var overClose = !_closeRect.IsEmpty && _closeRect.Contains(e.Location);
+                if (overClose != _hoverClose)
+                {
+                    _hoverClose = overClose;
+                    Cursor = overClose ? Cursors.Hand : Cursors.Hand;
+                    Invalidate();
+                }
+            };
+        }
+
+        public int Index { get; }
+
+        public event Action<int>? ActivateRequested;
+
+        public event Action<int>? CloseRequested;
+
+        public event Action? FocusRequested;
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            FocusRequested?.Invoke();
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            Focus();
+            if (e.Button == MouseButtons.Left)
+            {
+                if (!_closeRect.IsEmpty && _closeRect.Contains(e.Location))
+                {
+                    CloseRequested?.Invoke(Index);
+                    return;
+                }
+                ActivateRequested?.Invoke(Index);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var back = _hovered ? Theme.Hover : _active ? Theme.Selection : Color.Transparent;
+            if (back != Color.Transparent)
+            {
+                ThemePainter.FillRounded(g, ClientRectangle, 4, back);
+            }
+
+            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var iconSize = (int)Math.Round(14 * scale);
+            var iconRect = new Rectangle(
+                (int)Math.Round(9 * scale),
+                (Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            Icons.Draw(g, IconKind.Document, iconRect, _active ? Theme.Accent : Theme.TextMuted, 1.4f);
+
+            var textX = iconRect.Right + (int)Math.Round(7 * scale);
+            var titleFont = new Font("Segoe UI", 8.75f, _active ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+            using (titleFont)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    _tab.Title,
+                    titleFont,
+                    new Rectangle(textX, 0, Width - textX - (int)Math.Round(40 * scale), Height / 2),
+                    _active ? Theme.Text : Theme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            }
+
+            using var pathFont = new Font("Segoe UI", 7.75f, FontStyle.Regular, GraphicsUnit.Point);
+            TextRenderer.DrawText(
+                g,
+                _tab.FullPath,
+                pathFont,
+                new Rectangle(textX, Height / 2, Width - textX - (int)Math.Round(40 * scale), Height / 2),
+                Theme.TextMuted,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+
+            _closeRect = new Rectangle(Width - (int)Math.Round(30 * scale), (Height - (int)Math.Round(24 * scale)) / 2, (int)Math.Round(24 * scale), (int)Math.Round(24 * scale));
+            if (_hovered)
+            {
+                ThemePainter.FillRounded(g, _closeRect, 4, Theme.Pressed);
+                Icons.Draw(g, IconKind.Close, Rectangle.Inflate(_closeRect, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale)), Theme.Text, 1.35f);
+            }
+        }
+    }
+}

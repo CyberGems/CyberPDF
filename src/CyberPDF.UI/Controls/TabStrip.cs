@@ -1,3 +1,4 @@
+using CyberPDF.Common.I18n;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
@@ -6,22 +7,51 @@ namespace CyberPDF.UI.Controls;
 public sealed record DocumentTabItem(string Key, string Title, string FullPath);
 
 /// <summary>
-/// Compact themed document tab strip supporting multi-PDF sessions, close
-/// buttons, middle-click close, and a quick New Tab (+) button.
+/// Document tab strip modeled on the suite's tab bars (CyberViewer): fixed
+/// width tabs inside a smoothly scrolling viewport, edge chevrons that appear
+/// only while the strip overflows, pointer drag reorder with a previewed
+/// insertion, per-tab and empty-strip context menus, wheel and keyboard
+/// navigation, and a count button that opens the tab switcher.
 /// </summary>
 public sealed class TabStrip : Control
 {
+    private const int TabWidthNominal = 182;
+    private const int TabWidthMin = 110;
+    private const int TabWidthMax = 230;
+    private const int DragThreshold = 6;
+    private const int SlideAnimationMs = 130;
+
     private readonly List<DocumentTabItem> _tabs = new();
     private readonly List<Rectangle> _tabRects = new();
     private readonly List<Rectangle> _closeRects = new();
     private readonly List<Rectangle> _textRects = new();
+    private readonly List<float> _visualX = new();
+    private readonly List<int> _previewOrder = new();
+    private readonly List<int> _slideStartX = new();
+
+    private readonly System.Windows.Forms.Timer _animationTimer;
+
+    private Rectangle _viewport;
+    private Rectangle _chevronLeftRect;
+    private Rectangle _chevronRightRect;
     private Rectangle _addRect;
-    private Rectangle _chevronRect;
+    private Rectangle _listRect;
+    private int _scrollOffset;
+    private int _scrollTarget;
+    private bool _overflowing;
     private int _activeIndex = -1;
+
     private int _hoverTab = -1;
     private int _hoverClose = -1;
     private bool _hoverAdd;
-    private bool _hoverChevron;
+    private bool _hoverList;
+    private bool _hoverChevronLeft;
+    private bool _hoverChevronRight;
+
+    private (int Index, Point Point)? _dragPending;
+    private (int Index, int GrabOffset, int MouseX)? _drag;
+    private int _dropIndex = -1;
+    private long _slideStartTick;
 
     public TabStrip()
     {
@@ -34,6 +64,10 @@ public sealed class TabStrip : Control
         BackColor = Theme.Bg;
         Height = 32;
         Visible = false;
+        TabStop = true;
+
+        _animationTimer = new System.Windows.Forms.Timer { Interval = 16 };
+        _animationTimer.Tick += (_, _) => StepAnimation();
     }
 
     public event EventHandler<int>? TabSelected;
@@ -42,14 +76,128 @@ public sealed class TabStrip : Control
 
     public event EventHandler? NewTabRequested;
 
+    /// <summary>Raised with (fromIndex, toIndex) after a drag reorder preview is dropped.</summary>
+    public event EventHandler<(int From, int To)>? TabReorderRequested;
+
+    public event EventHandler<int>? CloseOthersRequested;
+
+    public event EventHandler<int>? CloseRightRequested;
+
+    public event EventHandler? ReopenClosedRequested;
+
+    public event EventHandler? OpenDocumentRequested;
+
+    public event EventHandler? CloseAllRequested;
+
+    public event EventHandler? SwitcherRequested;
+
+    /// <summary>Whether the closed-tab stack has entries, so Reopen is offered.</summary>
+    public bool CanReopenClosed { get; set; }
+
+    /// <summary>Screen-space anchor for the switcher popup, below the count button.</summary>
+    public Point SwitcherAnchor => PointToScreen(new Point(_listRect.Left, _listRect.Bottom + 2));
+
     public void SetTabs(IReadOnlyList<DocumentTabItem> tabs, int activeIndex)
     {
         _tabs.Clear();
         _tabs.AddRange(tabs);
         _activeIndex = tabs.Count == 0 ? -1 : Math.Clamp(activeIndex, 0, tabs.Count - 1);
+        EndDrag(commit: false);
+        _dragPending = null;
+        _previewOrder.Clear();
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            _previewOrder.Add(i);
+        }
+        _visualX.Clear();
+        _slideStartX.Clear();
+        while (_visualX.Count < _tabs.Count)
+        {
+            _visualX.Add(SlotX(_visualX.Count));
+        }
+        while (_slideStartX.Count < _tabs.Count)
+        {
+            _slideStartX.Add(SlotX(_slideStartX.Count));
+        }
         Visible = _tabs.Count > 0;
+        RevealActiveTab();
         Invalidate();
     }
+
+    // --- Layout -------------------------------------------------------------
+
+    private float Scale => DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+
+    private int Scaled(int value) => (int)Math.Round(value * Scale);
+
+    private int TabWidth => Math.Clamp(Scaled(TabWidthNominal), Scaled(TabWidthMin), Scaled(TabWidthMax));
+
+    private int ContentWidth => Scaled(6) + _tabs.Count * TabWidth + Scaled(4);
+
+    private int MaxScroll => Math.Max(0, ContentWidth - _viewport.Width);
+
+    /// <summary>
+    /// Computes the strip layout: the right-side buttons always exist, the
+    /// edge chevrons only reserve space while the strip overflows, and the
+    /// viewport is what remains of the band.
+    /// </summary>
+    private void LayoutRegions()
+    {
+        var padX = Scaled(6);
+        var addSize = Scaled(26);
+        var chevronSize = Scaled(22);
+        using var countFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        var listW = Scaled(34) + TextRenderer.MeasureText(_tabs.Count.ToString(), countFont).Width;
+
+        _addRect = new Rectangle(Width - padX - addSize, (Height - addSize) / 2, addSize, addSize);
+        _listRect = new Rectangle(_addRect.Left - Scaled(4) - listW, (Height - Scaled(28)) / 2, listW, Scaled(28));
+
+        var viewportLeft = padX;
+        var viewportRight = _listRect.Left - Scaled(6);
+
+        // First pass decides whether the chevrons are needed; reserving their
+        // space shrinks the viewport, exactly like the web bar when the edge
+        // buttons appear.
+        _overflowing = ContentWidth > viewportRight - viewportLeft;
+        if (_overflowing)
+        {
+            viewportLeft += chevronSize + Scaled(2);
+            viewportRight -= chevronSize + Scaled(2);
+        }
+
+        _viewport = new Rectangle(viewportLeft, 0, Math.Max(1, viewportRight - viewportLeft), Height);
+        var chevronY = (Height - Scaled(28)) / 2;
+        _chevronLeftRect = new Rectangle(Math.Max(0, _viewport.Left - chevronSize - Scaled(1)), chevronY, chevronSize, Scaled(28));
+        _chevronRightRect = new Rectangle(_viewport.Right + Scaled(1), chevronY, chevronSize, Scaled(28));
+
+        _scrollOffset = Math.Clamp(_scrollOffset, 0, MaxScroll);
+        _scrollTarget = Math.Clamp(_scrollTarget, 0, MaxScroll);
+    }
+
+    /// <summary>Layout x (content coordinates) of the tab at a preview position.</summary>
+    private int SlotX(int previewPosition) => Scaled(6) + previewPosition * TabWidth;
+
+    private void BeginSlides()
+    {
+        // Current visual positions become the start of a 130 ms slide, like the
+        // web bar's transition when slots change during a drag.
+        while (_visualX.Count < _tabs.Count)
+        {
+            _visualX.Add(SlotX(_visualX.Count));
+        }
+        while (_slideStartX.Count < _tabs.Count)
+        {
+            _slideStartX.Add(SlotX(_slideStartX.Count));
+        }
+        for (var tabIndex = 0; tabIndex < _tabs.Count; tabIndex++)
+        {
+            _slideStartX[tabIndex] = (int)_visualX[tabIndex];
+        }
+        _slideStartTick = Environment.TickCount64;
+        StartAnimation();
+    }
+
+    // --- Painting -----------------------------------------------------------
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -59,158 +207,635 @@ public sealed class TabStrip : Control
 
         using var borderPen = new Pen(Theme.Border);
         g.DrawLine(borderPen, 0, Height - 1, Width, Height - 1);
-
         _tabRects.Clear();
+        while (_tabRects.Count < _tabs.Count)
+        {
+            _tabRects.Add(Rectangle.Empty);
+        }
         _closeRects.Clear();
+        while (_closeRects.Count < _tabs.Count)
+        {
+            _closeRects.Add(Rectangle.Empty);
+        }
         _textRects.Clear();
+        while (_textRects.Count < _tabs.Count)
+        {
+            _textRects.Add(Rectangle.Empty);
+        }
 
         if (_tabs.Count == 0)
         {
             _addRect = Rectangle.Empty;
+            _listRect = Rectangle.Empty;
+            _chevronLeftRect = Rectangle.Empty;
+            _chevronRightRect = Rectangle.Empty;
             return;
         }
 
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        var padX = (int)Math.Round(6 * scale);
-        var addSize = (int)Math.Round(26 * scale);
-        var chevronSize = (int)Math.Round(22 * scale);
-        var minTabW = (int)Math.Round(100 * scale);
-        var floorTabW = (int)Math.Round(36 * scale);
-        var maxTabW = (int)Math.Round(220 * scale);
+        LayoutRegions();
 
-        // The New Tab button is pinned to the right edge so it stays reachable
-        // no matter how many tabs are open; when the last laid tab would reach
-        // it, an overflow chevron lists every tab instead.
-        _addRect = new Rectangle(Width - padX - addSize, (Height - addSize) / 2, addSize, addSize);
-        var chevronReserve = 0;
-        var overflowLimit = _addRect.Left - (int)Math.Round(8 * scale);
-        var fitting = CountFittingTabs(overflowLimit, floorTabW, padX);
-        if (fitting < _tabs.Count)
-        {
-            chevronReserve = chevronSize + (int)Math.Round(4 * scale);
-            overflowLimit -= chevronReserve;
-        }
-
-        var available = Math.Max(minTabW, Width - padX * 2 - addSize - chevronReserve - (int)Math.Round(8 * scale));
-        var tabW = Math.Clamp(available / _tabs.Count, Math.Min(minTabW, available / Math.Max(1, _tabs.Count)), maxTabW);
-        var tabTop = (int)Math.Round(3 * scale);
-        var tabH = Height - tabTop;
-        var iconSize = (int)Math.Round(13 * scale);
-        var closeSize = (int)Math.Round(16 * scale);
+        var tabH = Height - Scaled(3);
+        var iconSize = Scaled(13);
+        var closeSize = Scaled(16);
 
         using var activeFont = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
         using var normalFont = new Font("Segoe UI", 8.75f, FontStyle.Regular, GraphicsUnit.Point);
 
-        var x = padX;
-        for (var i = 0; i < _tabs.Count; i++)
-        {
-            var width = Math.Min(tabW, overflowLimit - x);
-            if (width < floorTabW)
-            {
-                break;
-            }
-            var rect = new Rectangle(x, tabTop, width - (int)Math.Round(2 * scale), tabH);
-            _tabRects.Add(rect);
+        var slideProgress = SlideProgress();
+        var dragging = _drag is not null;
 
-            var isActive = i == _activeIndex;
-            var isHovered = i == _hoverTab;
+        // Clip the tab band so tabs slide under the chevrons, not over them.
+        var state = g.Save();
+        g.SetClip(new Rectangle(_viewport.Left, 0, _viewport.Width, Height));
+
+        for (var position = 0; position < _previewOrder.Count; position++)
+        {
+            var tabIndex = _previewOrder[position];
+            var targetX = SlotX(position);
+            var startX = _slideStartX[tabIndex];
+            var visualX = startX + ((targetX - startX) * slideProgress);
+            _visualX[tabIndex] = visualX;
+
+            var rect = new Rectangle(
+                (int)Math.Round(visualX) - _scrollOffset,
+                Scaled(3),
+                TabWidth - Scaled(2),
+                tabH);
+            if (rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
+            {
+                _tabRects[tabIndex] = rect;
+            }
+
+            var isActive = tabIndex == _activeIndex;
+            var isHovered = tabIndex == _hoverTab && !dragging;
+            var isDragSource = dragging && tabIndex == _drag!.Value.Index;
+
             if (isActive)
             {
-                using var fill = new SolidBrush(Theme.Surface);
-                g.FillRectangle(fill, rect);
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.Surface);
                 using var accent = new SolidBrush(Theme.Accent);
-                g.FillRectangle(accent, rect.X, rect.Y, rect.Width, 2);
-                g.DrawLine(borderPen, rect.X, rect.Y, rect.X, rect.Bottom);
-                g.DrawLine(borderPen, rect.Right - 1, rect.Y, rect.Right - 1, rect.Bottom);
+                g.FillRectangle(accent, rect.X + Scaled(1), rect.Y, rect.Width - Scaled(2), Scaled(2));
+                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Color.FromArgb(70, Theme.Accent));
+            }
+            else if (isDragSource)
+            {
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.Hover);
+                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.BorderStrong);
             }
             else if (isHovered)
             {
-                using var hover = new SolidBrush(Theme.Hover);
-                g.FillRectangle(hover, rect);
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.Hover);
+            }
+            else
+            {
+                // Inactive tabs carry the elegant outline: a quiet fill plus a
+                // hairline that keeps every tab defined against the strip.
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.SurfaceAlt);
+                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.Border);
             }
 
             var docIconRect = new Rectangle(
-                rect.X + (int)Math.Round(8 * scale),
+                rect.X + Scaled(8),
                 rect.Y + (rect.Height - iconSize) / 2,
                 iconSize,
                 iconSize);
             Icons.Draw(g, IconKind.Document, docIconRect, isActive ? Theme.Accent : Theme.TextMuted, 1.4f);
 
             var closeRect = new Rectangle(
-                rect.Right - closeSize - (int)Math.Round(6 * scale),
+                rect.Right - closeSize - Scaled(6),
                 rect.Y + (rect.Height - closeSize) / 2,
                 closeSize,
                 closeSize);
-            _closeRects.Add(closeRect);
-
-            if (i == _hoverClose)
+            _closeRects[tabIndex] = closeRect;
+            if (tabIndex == _hoverClose)
             {
-                ThemePainter.FillRounded(g, closeRect, 4, Theme.Hover);
+                ThemePainter.FillRounded(g, closeRect, 4, Theme.Pressed);
             }
-            var closeGlyphRect = Rectangle.Inflate(closeRect, -(int)Math.Round(3 * scale), -(int)Math.Round(3 * scale));
-            Icons.Draw(g, IconKind.Close, closeGlyphRect, i == _hoverClose ? Theme.Text : Theme.TextMuted, 1.35f);
+            var closeGlyphRect = Rectangle.Inflate(closeRect, -Scaled(3), -Scaled(3));
+            Icons.Draw(g, IconKind.Close, closeGlyphRect, tabIndex == _hoverClose ? Theme.Text : Theme.TextMuted, 1.35f);
 
-            var textX = docIconRect.Right + (int)Math.Round(6 * scale);
-            var textW = Math.Max(10, closeRect.Left - textX - (int)Math.Round(4 * scale));
+            var textX = docIconRect.Right + Scaled(6);
+            var textW = Math.Max(Scaled(10), closeRect.Left - textX - Scaled(4));
             var textRect = new Rectangle(textX, rect.Y, textW, rect.Height);
-            _textRects.Add(textRect);
+            _textRects[tabIndex] = textRect;
             TextRenderer.DrawText(
                 g,
-                _tabs[i].Title,
+                _tabs[tabIndex].Title,
                 isActive ? activeFont : normalFont,
                 textRect,
                 isActive ? Theme.Text : Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
-            x += tabW;
+            if (isDragSource)
+            {
+                // The dragged tab dims in place while its ghost follows the
+                // pointer, like the web bar's tab-drag-source state.
+                using var dim = new SolidBrush(Color.FromArgb(110, Theme.Bg));
+                g.FillRectangle(dim, rect);
+            }
         }
 
-        var overflowStart = CountFittingTabs(overflowLimit, floorTabW, padX);
-        if (overflowStart < _tabs.Count)
+        if (dragging && _dropIndex >= 0)
         {
-            _chevronRect = new Rectangle(_addRect.Left - chevronReserve, (Height - chevronSize) / 2, chevronSize, chevronSize);
-            if (_hoverChevron)
-            {
-                ThemePainter.FillRounded(g, _chevronRect, 5, Theme.Hover);
-            }
-            Icons.Draw(g, IconKind.ChevronDown, Rectangle.Inflate(_chevronRect, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale)), _hoverChevron ? Theme.Text : Theme.TextMuted, 1.45f);
+            // Insertion boundary: an accent line on the left edge of the slot
+            // the tab would land in.
+            var boundaryX = SlotX(Math.Min(_dropIndex, _tabs.Count)) - _scrollOffset + Scaled(1);
+            using var dropPen = new Pen(Theme.Accent, Scaled(2));
+            g.DrawLine(dropPen, boundaryX, Scaled(3), boundaryX, Height - 2);
         }
-        else
-        {
-            _chevronRect = Rectangle.Empty;
-        }
+
+        g.Restore(state);
+
+        DrawChevron(g, _chevronLeftRect, IconKind.ChevronLeft, _hoverChevronLeft, canScroll: _scrollOffset > 1);
+        DrawChevron(g, _chevronRightRect, IconKind.ChevronRight, _hoverChevronRight, canScroll: _scrollOffset < MaxScroll - 1);
 
         if (_hoverAdd)
         {
-            ThemePainter.FillRounded(g, _addRect, 5, Theme.Hover);
+            ThemePainter.FillRounded(g, _addRect, Scaled(6), Theme.Hover);
         }
-        var plusRect = Rectangle.Inflate(_addRect, -(int)Math.Round(5 * scale), -(int)Math.Round(5 * scale));
+        var plusRect = Rectangle.Inflate(_addRect, -Scaled(5), -Scaled(5));
         Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.45f);
+
+        var listBack = _hoverList ? Theme.Hover : Theme.SurfaceAlt;
+        ThemePainter.FillRounded(g, _listRect, Scaled(6), listBack);
+        ThemePainter.DrawRounded(g, _listRect, Scaled(6), Theme.Border);
+        using var countFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        var iconSize12 = Scaled(12);
+        var iconRect = new Rectangle(_listRect.Right - iconSize12 - Scaled(8), (_listRect.Height - iconSize12) / 2, iconSize12, iconSize12);
+        Icons.Draw(g, IconKind.ChevronDown, iconRect, _hoverList ? Theme.Text : Theme.TextMuted, 1.6f);
+        TextRenderer.DrawText(
+            g,
+            _tabs.Count.ToString(),
+            countFont,
+            new Rectangle(_listRect.Left + Scaled(8), 0, iconRect.Left - _listRect.Left - Scaled(12), _listRect.Height),
+            Theme.Text,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
-    /// <summary>Number of tabs that fit before the overflow limit at the floor width.</summary>
-    private int CountFittingTabs(int limit, int floorTabW, int padX)
+    private void DrawChevron(Graphics g, Rectangle rect, IconKind kind, bool hovered, bool canScroll)
     {
-        var x = padX;
-        var count = 0;
-        var step = Math.Max(floorTabW, limit / Math.Max(1, _tabs.Count));
-        while (count < _tabs.Count && x + floorTabW <= limit)
+        if (rect.IsEmpty || !_overflowing)
         {
-            x += step;
-            count++;
+            return;
         }
-        return count;
+        var ink = !canScroll ? Color.FromArgb(80, Theme.TextMuted) : hovered ? Theme.Text : Theme.TextMuted;
+        if (hovered && canScroll)
+        {
+            ThemePainter.FillRounded(g, rect, 4, Theme.Hover);
+        }
+        Icons.Draw(g, kind, Rectangle.Inflate(rect, -Scaled(4), -Scaled(4)), ink, 1.45f);
     }
 
-    /// <summary>
-    /// Full title of the hovered tab when its caption is truncated, else null.
-    /// Used by the shared tooltip so a clipped tab title stays readable.
-    /// </summary>
+    private float SlideProgress()
+    {
+        var elapsed = Environment.TickCount64 - _slideStartTick;
+        var t = Math.Clamp(elapsed / (float)SlideAnimationMs, 0f, 1f);
+        // Ease-out quad, matching the web bar's 130 ms ease transition.
+        return 1f - (1f - t) * (1f - t);
+    }
+
+    // --- Animation ----------------------------------------------------------
+
+    private void StartAnimation()
+    {
+        if (!_animationTimer.Enabled)
+        {
+            _animationTimer.Start();
+        }
+    }
+
+    private void StepAnimation()
+    {
+        var invalidate = false;
+
+        if (_scrollOffset != _scrollTarget)
+        {
+            var distance = _scrollTarget - _scrollOffset;
+            var step = Math.Abs(distance) < 0.5 ? distance : (int)Math.Round(distance * 0.22);
+            if (step == 0)
+            {
+                step = Math.Sign(distance);
+            }
+            _scrollOffset = Math.Clamp(_scrollOffset + step, 0, MaxScroll);
+            invalidate = true;
+        }
+
+        if (_drag is { } drag)
+        {
+            // Edge auto-scroll while dragging: faster the closer to the edge,
+            // scaled like the web bar's 10 px per frame ramp.
+            var edge = Math.Max(1, Scaled(28));
+            if (drag.MouseX < _viewport.Left + edge)
+            {
+                var closeness = 1f - ((drag.MouseX - _viewport.Left) / edge);
+                ShiftScroll(-1 * (int)Math.Ceiling(10 * closeness));
+                invalidate = true;
+            }
+            else if (drag.MouseX > _viewport.Right - edge)
+            {
+                var closeness = 1f - ((_viewport.Right - drag.MouseX) / edge);
+                ShiftScroll((int)Math.Ceiling(10 * closeness));
+                invalidate = true;
+            }
+        }
+
+        var slideProgress = SlideProgress();
+        for (var position = 0; position < _previewOrder.Count; position++)
+        {
+            var tabIndex = _previewOrder[position];
+            var targetX = SlotX(position);
+            var startX = _slideStartX[tabIndex];
+            var visualX = startX + ((targetX - startX) * slideProgress);
+            if (Math.Abs(_visualX[tabIndex] - targetX) > 0.5f)
+            {
+                _visualX[tabIndex] = visualX;
+                invalidate = true;
+            }
+        }
+
+        if (invalidate)
+        {
+            Invalidate();
+        }
+
+        var scrollSettled = _scrollOffset == _scrollTarget;
+        var slidesSettled = _drag is not null
+            || _previewOrder.All(position => Math.Abs(_visualX[_previewOrder[position]] - SlotX(position)) <= 0.5f);
+        if (scrollSettled && slidesSettled)
+        {
+            _animationTimer.Stop();
+        }
+    }
+
+    private void ShiftScroll(int amount)
+    {
+        _scrollTarget = Math.Clamp(_scrollTarget + amount, 0, MaxScroll);
+        _scrollOffset = Math.Clamp(_scrollOffset + amount, 0, MaxScroll);
+    }
+
+    // --- Hit testing --------------------------------------------------------
+
+    private int TabAt(Point location)
+    {
+        for (var i = 0; i < _tabRects.Count; i++)
+        {
+            if (!_tabRects[i].IsEmpty && _tabRects[i].Contains(location))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int CloseAt(Point location)
+    {
+        for (var i = 0; i < _closeRects.Count; i++)
+        {
+            if (!_closeRects[i].IsEmpty && _closeRects[i].Contains(location))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private bool InViewport(Point location) => location.X >= _viewport.Left && location.X <= _viewport.Right;
+
+    // --- Mouse and keyboard -------------------------------------------------
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        if (_drag is { } drag)
+        {
+            _drag = (drag.Index, drag.GrabOffset, e.X);
+            UpdateDropPreview();
+            StartAnimation();
+            return;
+        }
+
+        if (_dragPending is { } pending)
+        {
+            var moved = Math.Abs(e.X - pending.Point.X) > Scaled(DragThreshold)
+                || Math.Abs(e.Y - pending.Point.Y) > Scaled(DragThreshold);
+            if (moved)
+            {
+                BeginDrag(pending.Index, e.Location);
+            }
+            return;
+        }
+
+        var hoverTab = TabAt(e.Location);
+        var hoverClose = CloseAt(e.Location);
+        var hoverAdd = !_addRect.IsEmpty && _addRect.Contains(e.Location);
+        var hoverList = !_listRect.IsEmpty && _listRect.Contains(e.Location);
+        var hoverChevronLeft = _overflowing && _chevronLeftRect.Contains(e.Location);
+        var hoverChevronRight = _overflowing && _chevronRightRect.Contains(e.Location);
+
+        if (hoverTab != _hoverTab || hoverClose != _hoverClose || hoverAdd != _hoverAdd
+            || hoverList != _hoverList || hoverChevronLeft != _hoverChevronLeft || hoverChevronRight != _hoverChevronRight)
+        {
+            _hoverTab = hoverTab;
+            _hoverClose = hoverClose;
+            _hoverAdd = hoverAdd;
+            _hoverList = hoverList;
+            _hoverChevronLeft = hoverChevronLeft;
+            _hoverChevronRight = hoverChevronRight;
+            Cursor = hoverTab >= 0 || hoverAdd || hoverList || hoverChevronLeft || hoverChevronRight
+                ? Cursors.Hand
+                : Cursors.Default;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hoverTab = -1;
+        _hoverClose = -1;
+        _hoverAdd = false;
+        _hoverList = false;
+        _hoverChevronLeft = false;
+        _hoverChevronRight = false;
+        Cursor = Cursors.Default;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Focus();
+
+        var tabIndex = TabAt(e.Location);
+        if (e.Button == MouseButtons.Middle && tabIndex >= 0)
+        {
+            TabCloseRequested?.Invoke(this, tabIndex);
+            return;
+        }
+
+        if (e.Button == MouseButtons.Right)
+        {
+            if (tabIndex >= 0)
+            {
+                ShowTabContextMenu(tabIndex);
+            }
+            else if (InViewport(e.Location))
+            {
+                ShowBarContextMenu();
+            }
+            return;
+        }
+
+        if (e.Button == MouseButtons.Left)
+        {
+            if (!_addRect.IsEmpty && _addRect.Contains(e.Location))
+            {
+                NewTabRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            if (!_listRect.IsEmpty && _listRect.Contains(e.Location))
+            {
+                SwitcherRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            if (_overflowing && _chevronLeftRect.Contains(e.Location) && _scrollOffset > 1)
+            {
+                ScrollByViewport(-1);
+                return;
+            }
+            if (_overflowing && _chevronRightRect.Contains(e.Location) && _scrollOffset < MaxScroll - 1)
+            {
+                ScrollByViewport(1);
+                return;
+            }
+            if (tabIndex >= 0 && !_closeRects[tabIndex].IsEmpty && _closeRects[tabIndex].Contains(e.Location))
+            {
+                TabCloseRequested?.Invoke(this, tabIndex);
+                return;
+            }
+            if (tabIndex >= 0)
+            {
+                // Drag stays pending until the pointer moves past the
+                // threshold, so a plain press remains a click.
+                _dragPending = (tabIndex, e.Location);
+            }
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+
+        if (_drag is { } drag)
+        {
+            // Releasing over the strip commits the previewed order; anywhere
+            // else hands the tab back to its original slot.
+            var overStrip = e.Y >= -Scaled(10) && e.Y <= Height + Scaled(10);
+            var from = drag.Index;
+            var to = overStrip ? _previewOrder.IndexOf(from) : from;
+            EndDrag(commit: false);
+            if (to != from)
+            {
+                TabReorderRequested?.Invoke(this, (from, to));
+            }
+            return;
+        }
+
+        if (_dragPending is { } pending && e.Button == MouseButtons.Left)
+        {
+            _dragPending = null;
+            if (TabAt(e.Location) == pending.Index && !_closeRects[pending.Index].Contains(e.Location))
+            {
+                TabSelected?.Invoke(this, pending.Index);
+            }
+        }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (_tabs.Count == 0 || MaxScroll <= 0)
+        {
+            return;
+        }
+        // The strip is horizontal: the wheel scrolls it, and Ctrl+Wheel stays
+        // free so page zoom keeps working over the strip's edge.
+        if (ModifierKeys.HasFlag(Keys.Control))
+        {
+            return;
+        }
+        _scrollTarget = Math.Clamp(_scrollTarget + e.Delta, 0, MaxScroll);
+        StartAnimation();
+    }
+
+    protected override bool IsInputKey(Keys keyData) => keyData switch
+    {
+        Keys.Left or Keys.Right or Keys.Home or Keys.End or Keys.Delete => true,
+        _ => base.IsInputKey(keyData),
+    };
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (_tabs.Count > 0 && _activeIndex >= 0)
+        {
+            switch (e.KeyCode)
+            {
+                case Keys.Left:
+                    ActivateClamped(_activeIndex - 1);
+                    e.Handled = true;
+                    break;
+                case Keys.Right:
+                    ActivateClamped(_activeIndex + 1);
+                    e.Handled = true;
+                    break;
+                case Keys.Home:
+                    ActivateClamped(0);
+                    e.Handled = true;
+                    break;
+                case Keys.End:
+                    ActivateClamped(_tabs.Count - 1);
+                    e.Handled = true;
+                    break;
+                case Keys.Delete:
+                    TabCloseRequested?.Invoke(this, _activeIndex);
+                    e.Handled = true;
+                    break;
+            }
+        }
+        base.OnKeyDown(e);
+    }
+
+    private void ActivateClamped(int index)
+    {
+        var clamped = Math.Clamp(index, 0, _tabs.Count - 1);
+        if (clamped != _activeIndex)
+        {
+            _activeIndex = clamped;
+            TabSelected?.Invoke(this, clamped);
+        }
+        RevealActiveTab();
+        Invalidate();
+    }
+
+    protected override void OnResize(EventArgs eventargs)
+    {
+        base.OnResize(eventargs);
+        if (_drag is null)
+        {
+            RevealActiveTab();
+        }
+        Invalidate();
+    }
+
+    /// <summary>One 3/4 viewport step per click, animated like the web bar.</summary>
+    private void ScrollByViewport(int direction)
+    {
+        _scrollTarget = Math.Clamp(_scrollTarget + (int)(direction * _viewport.Width * 0.75), 0, MaxScroll);
+        StartAnimation();
+    }
+
+    // --- Drag reorder -------------------------------------------------------
+
+    private void BeginDrag(int index, Point location)
+    {
+        var rect = !_tabRects[index].IsEmpty
+            ? _tabRects[index]
+            : new Rectangle(SlotX(index) - _scrollOffset, 0, TabWidth, Height);
+        _drag = (index, Math.Max(0, location.X - rect.Left), location.X);
+        _dragPending = null;
+        Capture = true;
+        Cursor = Cursors.Hand;
+        UpdateDropPreview();
+        StartAnimation();
+    }
+
+    private void UpdateDropPreview()
+    {
+        if (_drag is not { } drag)
+        {
+            return;
+        }
+
+        // Ghost center in content coordinates drives the insertion preview.
+        var ghostLeft = drag.MouseX - drag.GrabOffset;
+        var ghostCenter = ghostLeft + TabWidth / 2 + _scrollOffset;
+
+        var orderWithoutDrag = _previewOrder.Where(i => i != drag.Index).ToList();
+        var dropPosition = orderWithoutDrag.Count;
+        for (var position = 0; position < orderWithoutDrag.Count; position++)
+        {
+            var slotCenter = SlotX(position) + TabWidth / 2;
+            if (ghostCenter < slotCenter)
+            {
+                dropPosition = position;
+                break;
+            }
+        }
+
+        var newOrder = new List<int>(orderWithoutDrag);
+        newOrder.Insert(Math.Min(dropPosition, newOrder.Count), drag.Index);
+
+        if (!newOrder.SequenceEqual(_previewOrder))
+        {
+            // Current visuals become the slide start, then the previewed order
+            // moves the other tabs into their new slots with the transition.
+            BeginSlides();
+            _previewOrder.Clear();
+            _previewOrder.AddRange(newOrder);
+            Invalidate();
+        }
+
+        // The indicator sits on the landing slot of the dragged tab.
+        _dropIndex = _previewOrder.IndexOf(drag.Index);
+    }
+
+    private void EndDrag(bool commit)
+    {
+        if (!commit && _previewOrder.Where((tab, position) => tab != position).Any())
+        {
+            // Hand the tabs back to their original slots.
+            BeginSlides();
+            _previewOrder.Clear();
+            _previewOrder.AddRange(Enumerable.Range(0, _tabs.Count));
+        }
+        _drag = null;
+        _dragPending = null;
+        _dropIndex = -1;
+        Capture = false;
+        Cursor = Cursors.Default;
+        BeginSlides();
+        Invalidate();
+    }
+
+    /// <summary>Reveals the active tab instantly, like revealActiveTab.</summary>
+    private void RevealActiveTab()
+    {
+        if (_activeIndex < 0 || _tabs.Count == 0 || Width <= 0)
+        {
+            return;
+        }
+        LayoutRegions();
+        var left = SlotX(_activeIndex);
+        var right = left + TabWidth;
+        if (left - Scaled(6) < _scrollOffset)
+        {
+            _scrollOffset = Math.Max(0, left - Scaled(6));
+            _scrollTarget = _scrollOffset;
+        }
+        else if (right > _scrollOffset + _viewport.Width)
+        {
+            _scrollOffset = Math.Min(MaxScroll, right - _viewport.Width + Scaled(2));
+            _scrollTarget = _scrollOffset;
+        }
+    }
+
+    /// <summary>Full title of the hovered tab when its caption is truncated, else null.</summary>
     public string? HoveredTruncatedTitle
     {
         get
         {
-            if (_hoverTab < 0 || _hoverTab >= _tabs.Count || _hoverTab >= _textRects.Count)
+            if (_hoverTab < 0 || _hoverTab >= _tabs.Count || _hoverTab >= _textRects.Count || _textRects[_hoverTab].IsEmpty)
             {
                 return null;
             }
@@ -221,94 +846,32 @@ public sealed class TabStrip : Control
         }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    // --- Context menus ------------------------------------------------------
+
+    private void ShowTabContextMenu(int tabIndex)
     {
-        base.OnMouseMove(e);
-        var hoverTab = -1;
-        var hoverClose = -1;
-        for (var i = 0; i < _tabRects.Count; i++)
-        {
-            if (_tabRects[i].Contains(e.Location))
-            {
-                hoverTab = i;
-                if (i < _closeRects.Count && _closeRects[i].Contains(e.Location))
-                {
-                    hoverClose = i;
-                }
-                break;
-            }
-        }
-        var hoverAdd = !_addRect.IsEmpty && _addRect.Contains(e.Location);
-        var hoverChevron = !_chevronRect.IsEmpty && _chevronRect.Contains(e.Location);
-
-        if (hoverTab != _hoverTab || hoverClose != _hoverClose || hoverAdd != _hoverAdd || hoverChevron != _hoverChevron)
-        {
-            _hoverTab = hoverTab;
-            _hoverClose = hoverClose;
-            _hoverAdd = hoverAdd;
-            _hoverChevron = hoverChevron;
-            Cursor = (hoverTab >= 0 || hoverAdd || hoverChevron) ? Cursors.Hand : Cursors.Default;
-            Invalidate();
-        }
-    }
-
-    protected override void OnMouseLeave(EventArgs e)
-    {
-        base.OnMouseLeave(e);
-        if (_hoverTab != -1 || _hoverClose != -1 || _hoverAdd || _hoverChevron)
-        {
-            _hoverTab = -1;
-            _hoverClose = -1;
-            _hoverAdd = false;
-            _hoverChevron = false;
-            Cursor = Cursors.Default;
-            Invalidate();
-        }
-    }
-
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        base.OnMouseUp(e);
-
-        if (e.Button == MouseButtons.Left && !_addRect.IsEmpty && _addRect.Contains(e.Location))
-        {
-            NewTabRequested?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        if (e.Button == MouseButtons.Left && !_chevronRect.IsEmpty && _chevronRect.Contains(e.Location))
-        {
-            ShowOverflowMenu();
-            return;
-        }
-
-        for (var i = 0; i < _tabRects.Count; i++)
-        {
-            if (!_tabRects[i].Contains(e.Location))
-            {
-                continue;
-            }
-            if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && i < _closeRects.Count && _closeRects[i].Contains(e.Location)))
-            {
-                TabCloseRequested?.Invoke(this, i);
-                return;
-            }
-            if (e.Button == MouseButtons.Left)
-            {
-                TabSelected?.Invoke(this, i);
-                return;
-            }
-        }
-    }
-
-    private void ShowOverflowMenu()
-    {
+        var rect = !_tabRects[tabIndex].IsEmpty
+            ? _tabRects[tabIndex]
+            : new Rectangle(SlotX(tabIndex) - _scrollOffset, 0, TabWidth, Height);
         var menu = ThemedContextMenu.Create(
-            _tabs.Select((tab, index) => new ContextMenuItem(
-                tab.Title,
-                () => TabSelected?.Invoke(this, index),
-                index == _activeIndex ? IconKind.Check : IconKind.None)).ToArray());
-        var anchor = PointToScreen(new Point(_chevronRect.Right, _chevronRect.Bottom));
-        menu.Show(anchor);
+            new ContextMenuItem(Strings.Get("TabsClose"), () => TabCloseRequested?.Invoke(this, tabIndex), IconKind.Close),
+            new ContextMenuItem(Strings.Get("TabsCloseOthers"), () => CloseOthersRequested?.Invoke(this, tabIndex), IconKind.Close, enabled: _tabs.Count > 1),
+            new ContextMenuItem(Strings.Get("TabsCloseRight"), () => CloseRightRequested?.Invoke(this, tabIndex), IconKind.Close, enabled: tabIndex < _tabs.Count - 1),
+            new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed));
+        menu.Show(PointToScreen(new Point(rect.Left + Scaled(8), Height)));
+    }
+
+    private void ShowBarContextMenu()
+    {
+        var client = PointToClient(Cursor.Position);
+        var menu = ThemedContextMenu.Create(
+            new ContextMenuItem(Strings.Get("Open"), () => OpenDocumentRequested?.Invoke(this, EventArgs.Empty), IconKind.Open),
+            new ContextMenuItem(Strings.Get("NewTab"), () => NewTabRequested?.Invoke(this, EventArgs.Empty), IconKind.Plus),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed),
+            new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close, enabled: _tabs.Count > 0));
+        menu.Show(PointToScreen(new Point(client.X, Height)));
     }
 }

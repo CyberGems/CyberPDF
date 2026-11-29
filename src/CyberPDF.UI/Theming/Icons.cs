@@ -260,6 +260,14 @@ public static class Icons
                 g.FillEllipse(brush, 11.2f, 6.9f, 2.2f, 2.2f);
                 break;
 
+            case IconKind.ChevronLeft:
+                g.DrawLines(pen, new[] { new PointF(10f, 3.5f), new PointF(5.5f, 8f), new PointF(10f, 12.5f) });
+                break;
+
+            case IconKind.ChevronRight:
+                g.DrawLines(pen, new[] { new PointF(6f, 3.5f), new PointF(10.5f, 8f), new PointF(6f, 12.5f) });
+                break;
+
             case IconKind.Sliders:
                 g.DrawLine(pen, 2.5f, 4.5f, 13.5f, 4.5f);
                 g.FillEllipse(brush, 8.4f, 3.2f, 2.7f, 2.6f);
@@ -589,6 +597,8 @@ public enum IconKind
     NextPage,
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Search,
     SidePanel,
     Copy,
