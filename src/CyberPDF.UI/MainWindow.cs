@@ -85,6 +85,9 @@ public sealed class MainWindow : Form
     private TrayController? _trayController;
 
     private readonly List<DocumentSession> _sessions = new();
+
+    /// <summary>Files whose engine open is in flight, normalized, so repeated requests do not create duplicate tabs.</summary>
+    private readonly HashSet<string> _pendingOpens = new(StringComparer.OrdinalIgnoreCase);
     private int _activeSessionIndex = -1;
     private bool _showingStartTab;
     private PdfDocument? _document;
@@ -1221,6 +1224,16 @@ public sealed class MainWindow : Form
                 ActivateSession(existing);
                 return;
             }
+
+            // An open of the same file may still be in flight (double click,
+            // restore plus command line): the dedup check above only sees
+            // sessions that already exist. Dropping the repeat request is safe
+            // because the landing open activates the new tab itself, and a
+            // later request finds the session and activates it.
+            if (!_pendingOpens.Add(normalized))
+            {
+                return;
+            }
         }
 
         UpdateStatus(Strings.Get("Loading"));
@@ -1236,6 +1249,9 @@ public sealed class MainWindow : Form
 
     private void OnDocumentOpened(string path, PdfOpenResult result, bool replaceActive)
     {
+        var normalizedPath = NormalizePath(path);
+        _pendingOpens.Remove(normalizedPath);
+
         if (!result.Success)
         {
             if (result.Error is PdfOpenError.PasswordRequired or PdfOpenError.WrongPassword)
@@ -1337,6 +1353,7 @@ public sealed class MainWindow : Form
         UpdateCommandStates();
         UpdateStatus();
         _viewer.Focus();
+        PersistSession();
     }
 
     private void SaveCurrentSessionToMemory()
@@ -1356,6 +1373,62 @@ public sealed class MainWindow : Form
         s.SidePanelTab = _sidePanel.Mode;
         s.LayoutMode = _viewer.LayoutMode;
         s.DarkPageMode = _viewer.DarkPageMode;
+    }
+
+    /// <summary>
+    /// Writes the open tabs and the active document into settings so the next
+    /// launch can restore them. With RestoreSession off the stored list is
+    /// cleared, so re-enabling the option never resurrects a stale tab set.
+    /// Per-document view state still comes from ViewStates on open.
+    /// </summary>
+    private void PersistSession()
+    {
+        if (_suppressPersistenceOnClose)
+        {
+            return;
+        }
+        if (!_settings.RestoreSession)
+        {
+            _settings.SessionDocuments.Clear();
+            _settings.SessionActiveDocument = null;
+        }
+        else
+        {
+            _settings.SessionDocuments = _sessions.Select(s => s.FilePath).ToList();
+            _settings.SessionActiveDocument = !_showingStartTab
+                && _activeSessionIndex >= 0
+                && _activeSessionIndex < _sessions.Count
+                    ? _sessions[_activeSessionIndex].FilePath
+                    : null;
+        }
+        _store.Save(_settings);
+    }
+
+    /// <summary>
+    /// Reopens the documents that were open when the app last exited. Files
+    /// that no longer exist are skipped silently; the saved active document is
+    /// opened last so it ends up in front. Runs before any command-line file
+    /// so a double-clicked document wins activation.
+    /// </summary>
+    public void RestoreSavedSession()
+    {
+        if (_suppressPersistenceOnClose || !_settings.RestoreSession)
+        {
+            return;
+        }
+        var active = _settings.SessionActiveDocument;
+        foreach (var path in _settings.SessionDocuments)
+        {
+            if (string.Equals(path, active, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            {
+                continue;
+            }
+            OpenDocument(path);
+        }
+        if (active is not null && File.Exists(active))
+        {
+            OpenDocument(active);
+        }
     }
 
     private void ActivateSession(int index)
@@ -1411,6 +1484,7 @@ public sealed class MainWindow : Form
         UpdateCommandStates();
         UpdateStatus();
         _viewer.Focus();
+        PersistSession();
     }
 
     private void OpenStartTab()
@@ -1440,6 +1514,7 @@ public sealed class MainWindow : Form
         SyncTabStrip();
         UpdateCommandStates();
         UpdateStatus();
+        PersistSession();
     }
 
     private void CloseStartTab()
@@ -1498,6 +1573,7 @@ public sealed class MainWindow : Form
             SyncScrollBar();
             UpdateCommandStates();
             UpdateStatus();
+            PersistSession();
             return;
         }
 
@@ -1508,6 +1584,7 @@ public sealed class MainWindow : Form
                 _activeSessionIndex = _sessions.Count - 1;
             }
             SyncTabStrip();
+            PersistSession();
             return;
         }
 
@@ -3602,6 +3679,7 @@ public sealed class MainWindow : Form
         {
             SaveViewState();
             PersistWindowBounds();
+            PersistSession();
         }
         foreach (var session in _sessions)
         {

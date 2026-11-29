@@ -58,6 +58,15 @@ public sealed class AppSettings
     /// <summary>Paths of recently opened documents, most recent first.</summary>
     public List<string> RecentFiles { get; set; } = new();
 
+    /// <summary>
+    /// Documents open when the app last ran, normalized full paths in tab
+    /// order. Only restored when <see cref="RestoreSession"/> is set.
+    /// </summary>
+    public List<string> SessionDocuments { get; set; } = new();
+
+    /// <summary>Document that was active when the app last ran, or null for the start tab.</summary>
+    public string? SessionActiveDocument { get; set; }
+
     /// <summary>Per-document view state, keyed by normalized full path.</summary>
     public Dictionary<string, DocumentViewState> ViewStates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

@@ -84,6 +84,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 
 - Start tab and new document tabs (`+` or `Ctrl+T`) with recent files and drag-and-drop support
 - Multiple PDFs open at once (`Ctrl+Tab` to switch, `Ctrl+W` to close a tab)
+- Session restore on startup (optional, on by default): window size and open tabs come back when the app relaunches
 - Open by dialog, drag and drop or command line, with a themed password prompt for protected files
 - Continuous, single-page and two-page layouts, plus an optional dark page filter (`Alt+N`)
 - Vertical and horizontal scrolling with themed scrollbars, mouse wheel (`Ctrl+Wheel` to zoom, `Shift+Wheel` horizontally), middle-drag and default hand tool (`Alt+H`)

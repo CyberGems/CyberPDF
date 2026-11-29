@@ -91,6 +91,9 @@ internal static class Program
         // a screenshot taken before the document exists shows an empty window.
         window.Shown += (_, _) =>
         {
+            // Restored tabs open first so a file passed on the command line is
+            // opened last and wins activation.
+            window.RestoreSavedSession();
             if (initial is not null)
             {
                 window.OpenDocument(initial);

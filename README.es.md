@@ -84,6 +84,7 @@ Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usa
 
 - Pestaña de inicio y pestañas de documentos (`+` o `Ctrl+T`) con archivos recientes y arrastrar y soltar
 - Varios PDF abiertos a la vez (`Ctrl+Tab` para cambiar, `Ctrl+W` para cerrar una pestaña)
+- Restauración de sesión al iniciar (opcional, activada por defecto): el tamaño de la ventana y las pestañas abiertas vuelven al reiniciar la app
 - Abre desde el diálogo, arrastrando o por línea de comandos, con diálogo de contraseña temático para archivos protegidos
 - Modos continuo, página única y dos páginas, más un filtro nocturno opcional (`Alt+N`)
 - Desplazamiento vertical y horizontal con barras temáticas, rueda del ratón (`Ctrl+Rueda` para zoom, `Shift+Rueda` en horizontal), botón central y herramienta mano predeterminada (`Alt+H`)

@@ -95,7 +95,7 @@ public static class Strings
         ["LanguageEn"] = ("English", "Inglés"),
         ["LanguageEs"] = ("Spanish", "Español"),
         ["RememberPagePosition"] = ("Remember last page, zoom and rotation per document", "Recordar última página, zoom y rotación por documento"),
-        ["RestoreSession"] = ("Restore window size and position on startup", "Restaurar tamaño y posición de ventana al iniciar"),
+        ["RestoreSession"] = ("Restore window size and open documents on startup", "Restaurar ventana y documentos abiertos al iniciar"),
         ["RenderCacheBudget"] = ("Render cache budget", "Memoria de caché de renderizado"),
         ["CacheMbFormat"] = ("{0} MB", "{0} MB"),
         ["Print"] = ("Print...", "Imprimir..."),
