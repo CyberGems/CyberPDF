@@ -30,6 +30,8 @@ public sealed class TabStrip : Control
     private readonly List<int> _slideStartX = new();
 
     private readonly System.Windows.Forms.Timer _animationTimer;
+    private readonly System.Windows.Forms.Timer _holdScrollTimer;
+    private int _holdScrollDirection;
 
     private Rectangle _viewport;
     private Rectangle _chevronLeftRect;
@@ -65,9 +67,12 @@ public sealed class TabStrip : Control
         Height = 32;
         Visible = false;
         TabStop = true;
+        AllowDrop = true;
 
         _animationTimer = new System.Windows.Forms.Timer { Interval = 16 };
         _animationTimer.Tick += (_, _) => StepAnimation();
+        _holdScrollTimer = new System.Windows.Forms.Timer { Interval = 40 };
+        _holdScrollTimer.Tick += (_, _) => StepHoldScroll();
     }
 
     public event EventHandler<int>? TabSelected;
@@ -90,6 +95,12 @@ public sealed class TabStrip : Control
     public event EventHandler? CloseAllRequested;
 
     public event EventHandler? SwitcherRequested;
+
+    /// <summary>Raised with the dropped PDF paths and the insertion index.</summary>
+    public event EventHandler<(string[] Paths, int Index)>? FilesDroppedAt;
+
+    private bool _fileDragActive;
+    private int _fileDropIndex = -1;
 
     /// <summary>Whether the closed-tab stack has entries, so Reopen is offered.</summary>
     public bool CanReopenClosed { get; set; }
@@ -256,19 +267,21 @@ public sealed class TabStrip : Control
             var visualX = startX + ((targetX - startX) * slideProgress);
             _visualX[tabIndex] = visualX;
 
-            var rect = new Rectangle(
-                (int)Math.Round(visualX) - _scrollOffset,
-                Scaled(3),
-                TabWidth - Scaled(2),
-                tabH);
-            if (rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
+            var isDragSource = dragging && tabIndex == _drag!.Value.Index;
+            var rect = isDragSource
+                ? Rectangle.Empty
+                : new Rectangle(
+                    (int)Math.Round(visualX) - _scrollOffset,
+                    Scaled(3),
+                    TabWidth - Scaled(2),
+                    tabH);
+            if (!rect.IsEmpty && rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
             {
                 _tabRects[tabIndex] = rect;
             }
 
             var isActive = tabIndex == _activeIndex;
             var isHovered = tabIndex == _hoverTab && !dragging;
-            var isDragSource = dragging && tabIndex == _drag!.Value.Index;
 
             if (isActive)
             {
@@ -276,11 +289,6 @@ public sealed class TabStrip : Control
                 using var accent = new SolidBrush(Theme.Accent);
                 g.FillRectangle(accent, rect.X + Scaled(1), rect.Y, rect.Width - Scaled(2), Scaled(2));
                 ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Color.FromArgb(70, Theme.Accent));
-            }
-            else if (isDragSource)
-            {
-                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.Hover);
-                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.BorderStrong);
             }
             else if (isHovered)
             {
@@ -326,13 +334,52 @@ public sealed class TabStrip : Control
                 isActive ? Theme.Text : Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
-            if (isDragSource)
-            {
-                // The dragged tab dims in place while its ghost follows the
-                // pointer, like the web bar's tab-drag-source state.
-                using var dim = new SolidBrush(Color.FromArgb(110, Theme.Bg));
-                g.FillRectangle(dim, rect);
-            }
+        }
+
+        if (dragging && _drag is { } dragGhost && !_viewport.IsEmpty)
+        {
+            // The floating tab follows the pointer, clamped to the strip band,
+            // like the web bar's ghost. The accent outline reads as the
+            // carried object over the sliding tabs.
+            var ghostLeft = Math.Clamp(
+                dragGhost.MouseX - dragGhost.GrabOffset,
+                _viewport.Left,
+                Math.Max(_viewport.Left, _viewport.Right - TabWidth + Scaled(2)));
+            var ghostRect = new Rectangle(ghostLeft, Scaled(3), TabWidth - Scaled(2), tabH);
+            ThemePainter.FillRoundedTop(g, ghostRect, Scaled(6), Theme.Hover);
+            ThemePainter.DrawRoundedTop(g, ghostRect, Scaled(6), Theme.Accent, 1.6f);
+            var ghostIndex = dragGhost.Index;
+            var docIconRect = new Rectangle(
+                ghostRect.X + Scaled(8),
+                ghostRect.Y + (ghostRect.Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            Icons.Draw(g, IconKind.Document, docIconRect, Theme.Text, 1.4f);
+            var ghostClose = new Rectangle(
+                ghostRect.Right - closeSize - Scaled(6),
+                ghostRect.Y + (ghostRect.Height - closeSize) / 2,
+                closeSize,
+                closeSize);
+            Icons.Draw(g, IconKind.Close, Rectangle.Inflate(ghostClose, -Scaled(3), -Scaled(3)), Theme.TextMuted, 1.35f);
+            var ghostText = new Rectangle(
+                docIconRect.Right + Scaled(6),
+                ghostRect.Y,
+                Math.Max(Scaled(10), ghostClose.Left - docIconRect.Right - Scaled(10)),
+                ghostRect.Height);
+            TextRenderer.DrawText(
+                g,
+                _tabs[ghostIndex].Title,
+                _activeIndex == ghostIndex ? activeFont : normalFont,
+                ghostText,
+                Theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+
+        if (_fileDragActive && _fileDropIndex >= 0)
+        {
+            var dropX = SlotX(_fileDropIndex) - _scrollOffset + Scaled(1);
+            using var marker = new Pen(Theme.Accent, Scaled(3));
+            g.DrawLine(marker, dropX, Scaled(3), dropX, Height - 2);
         }
 
         if (dragging && _dropIndex >= 0)
@@ -559,6 +606,7 @@ public sealed class TabStrip : Control
         _hoverChevronLeft = false;
         _hoverChevronRight = false;
         Cursor = Cursors.Default;
+        StopHoldScroll();
         Invalidate();
     }
 
@@ -602,11 +650,13 @@ public sealed class TabStrip : Control
             if (_overflowing && _chevronLeftRect.Contains(e.Location) && _scrollOffset > 1)
             {
                 ScrollByViewport(-1);
+                StartHoldScroll(-1);
                 return;
             }
             if (_overflowing && _chevronRightRect.Contains(e.Location) && _scrollOffset < MaxScroll - 1)
             {
                 ScrollByViewport(1);
+                StartHoldScroll(1);
                 return;
             }
             if (tabIndex >= 0 && !_closeRects[tabIndex].IsEmpty && _closeRects[tabIndex].Contains(e.Location))
@@ -626,6 +676,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        StopHoldScroll();
 
         if (_drag is { } drag)
         {
@@ -669,6 +720,82 @@ public sealed class TabStrip : Control
         StartAnimation();
     }
 
+    // --- File drop into a slot ----------------------------------------------
+
+    /// <summary>Accepts PDF files dropped over the strip and marks the slot line.</summary>
+    private void HandleFileDrag(DragEventArgs e, bool committing)
+    {
+        var files = e.Data?.GetData(DataFormats.FileDrop) as string[];
+        var hasPdf = files is not null && files.Any(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));
+        if (!hasPdf)
+        {
+            e.Effect = DragDropEffects.None;
+            if (!_fileDragActive)
+            {
+                return;
+            }
+            _fileDragActive = false;
+            _fileDropIndex = -1;
+            Invalidate();
+            return;
+        }
+
+        e.Effect = DragDropEffects.Copy;
+        _fileDragActive = true;
+        UpdateFileDropIndex(e.X);
+        if (committing && _fileDropIndex >= 0)
+        {
+            var paths = files!.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var index = _fileDropIndex;
+            _fileDragActive = false;
+            _fileDropIndex = -1;
+            FilesDroppedAt?.Invoke(this, (paths, index));
+        }
+        Invalidate();
+    }
+
+    /// <summary>Insertion boundary from the pointer x, like previewTabDrop.</summary>
+    private void UpdateFileDropIndex(int x)
+    {
+        if (_tabs.Count == 0)
+        {
+            _fileDropIndex = 0;
+            return;
+        }
+        var contentX = x - _viewport.Left + _scrollOffset;
+        var index = (int)Math.Floor(((contentX - Scaled(6)) + TabWidth / 2.0) / TabWidth);
+        _fileDropIndex = Math.Clamp(index, 0, _tabs.Count);
+    }
+
+    protected override void OnDragEnter(DragEventArgs drgevent)
+    {
+        base.OnDragEnter(drgevent);
+        HandleFileDrag(drgevent, committing: false);
+    }
+
+    protected override void OnDragOver(DragEventArgs drgevent)
+    {
+        base.OnDragOver(drgevent);
+        HandleFileDrag(drgevent, committing: false);
+    }
+
+    protected override void OnDragLeave(EventArgs e)
+    {
+        base.OnDragLeave(e);
+        if (_fileDragActive)
+        {
+            _fileDragActive = false;
+            _fileDropIndex = -1;
+            Invalidate();
+        }
+    }
+
+    protected override void OnDragDrop(DragEventArgs drgevent)
+    {
+        base.OnDragDrop(drgevent);
+        HandleFileDrag(drgevent, committing: true);
+    }
+
     protected override bool IsInputKey(Keys keyData) => keyData switch
     {
         Keys.Left or Keys.Right or Keys.Home or Keys.End or Keys.Delete => true,
@@ -677,6 +804,12 @@ public sealed class TabStrip : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.KeyCode == Keys.Escape && _drag is not null)
+        {
+            EndDrag(commit: false);
+            e.Handled = true;
+            return;
+        }
         if (_tabs.Count > 0 && _activeIndex >= 0)
         {
             switch (e.KeyCode)
@@ -733,6 +866,30 @@ public sealed class TabStrip : Control
     {
         _scrollTarget = Math.Clamp(_scrollTarget + (int)(direction * _viewport.Width * 0.75), 0, MaxScroll);
         StartAnimation();
+    }
+
+    /// <summary>Hold-to-scroll: repeated steps while a chevron is held down.</summary>
+    private void StartHoldScroll(int direction)
+    {
+        _holdScrollDirection = direction;
+        _holdScrollTimer.Start();
+    }
+
+    private void StopHoldScroll()
+    {
+        _holdScrollDirection = 0;
+        _holdScrollTimer.Stop();
+    }
+
+    private void StepHoldScroll()
+    {
+        if (_holdScrollDirection == 0 || MaxScroll <= 0)
+        {
+            _holdScrollTimer.Stop();
+            return;
+        }
+        ShiftScroll(_holdScrollDirection * Scaled(14));
+        Invalidate();
     }
 
     // --- Drag reorder -------------------------------------------------------

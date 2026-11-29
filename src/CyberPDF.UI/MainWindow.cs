@@ -92,6 +92,58 @@ public sealed class MainWindow : Form
 
     /// <summary>Closed document paths, most recent first, for Ctrl+Shift+T reopen.</summary>
     private readonly List<string> _closedPaths = new();
+
+    /// <summary>
+    /// Tab position where the next opened document lands, for files dropped on
+    /// a specific strip slot. -1 means append as usual.
+    /// </summary>
+    private int _pendingInsertIndex = -1;
+
+    /// <summary>
+    /// Opens the dropped documents at the drop position, in order. Files that
+    /// are already open move to the position like a dragged tab would.
+    /// </summary>
+    private void InsertDocumentsAt(IReadOnlyList<string> paths, int index)
+    {
+        var position = Math.Clamp(index, 0, _sessions.Count);
+        foreach (var path in paths)
+        {
+            var normalized = NormalizePath(path);
+            var existing = _sessions.FindIndex(s => string.Equals(s.FilePath, normalized, StringComparison.OrdinalIgnoreCase));
+            if (existing >= 0)
+            {
+                var target = Math.Clamp(position, 0, _sessions.Count - 1);
+                if (existing != target)
+                {
+                    var moved = _sessions[existing];
+                    _sessions.RemoveAt(existing);
+                    _sessions.Insert(target, moved);
+                    if (_activeSessionIndex == existing)
+                    {
+                        _activeSessionIndex = target;
+                    }
+                    else if (existing < _activeSessionIndex && target >= _activeSessionIndex)
+                    {
+                        _activeSessionIndex--;
+                    }
+                    else if (existing > _activeSessionIndex && target <= _activeSessionIndex)
+                    {
+                        _activeSessionIndex++;
+                    }
+                }
+                position = target + 1;
+                ActivateSession(target);
+                PersistSession();
+                SyncTabStrip();
+                continue;
+            }
+
+            _pendingInsertIndex = position;
+            OpenDocument(path);
+            // OnDocumentOpened advances the position as each insert lands.
+            position++;
+        }
+    }
     private int _activeSessionIndex = -1;
     private bool _showingStartTab;
     private PdfDocument? _document;
@@ -1151,6 +1203,7 @@ public sealed class MainWindow : Form
         _tabStrip.ReopenClosedRequested += (_, _) => ReopenClosedTab();
         _tabStrip.OpenDocumentRequested += (_, _) => OpenFile();
         _tabStrip.SwitcherRequested += (_, _) => ShowTabSwitcher();
+        _tabStrip.FilesDroppedAt += (_, drop) => InsertDocumentsAt(drop.Paths, drop.Index);
 
         _welcomeView.OpenRequested += (_, _) => OpenFile();
         _welcomeView.FileRequested += (_, path) => OpenDocument(path);
@@ -1310,9 +1363,11 @@ public sealed class MainWindow : Form
                     OpenDocument(path, dialog.Password, replaceActive);
                     return;
                 }
+                _pendingInsertIndex = -1;
                 UpdateStatus();
                 return;
             }
+            _pendingInsertIndex = -1;
             ShowOpenError(result.Error, result.PdfiumError);
             return;
         }
@@ -1340,14 +1395,27 @@ public sealed class MainWindow : Form
         else
         {
             SaveCurrentSessionToMemory();
-            _sessions.Add(new DocumentSession
+            var insertAt = _pendingInsertIndex >= 0
+                ? Math.Clamp(_pendingInsertIndex, 0, _sessions.Count)
+                : -1;
+            var session = new DocumentSession
             {
                 Document = result.Document,
                 FilePath = path,
                 LayoutMode = _viewer.LayoutMode,
                 DarkPageMode = _viewer.DarkPageMode,
-            });
-            _activeSessionIndex = _sessions.Count - 1;
+            };
+            if (insertAt >= 0)
+            {
+                _sessions.Insert(insertAt, session);
+                _activeSessionIndex = insertAt;
+                _pendingInsertIndex = insertAt + 1;
+            }
+            else
+            {
+                _sessions.Add(session);
+                _activeSessionIndex = _sessions.Count - 1;
+            }
         }
 
         _document = result.Document;

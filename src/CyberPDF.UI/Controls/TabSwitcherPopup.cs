@@ -313,6 +313,25 @@ public sealed class TabSwitcherPopup : Form
             Invalidate();
         }
 
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            // Keyboard rows activate with Enter or Space and close with
+            // Delete, mirroring the web switcher's focused buttons.
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                ActivateRequested?.Invoke(Index);
+                e.Handled = true;
+                return;
+            }
+            if (e.KeyCode == Keys.Delete)
+            {
+                CloseRequested?.Invoke(Index);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
