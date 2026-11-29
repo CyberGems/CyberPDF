@@ -254,6 +254,12 @@ public static class Icons
                 }
                 break;
 
+            case IconKind.Dots:
+                g.FillEllipse(brush, 2.6f, 6.9f, 2.2f, 2.2f);
+                g.FillEllipse(brush, 6.9f, 6.9f, 2.2f, 2.2f);
+                g.FillEllipse(brush, 11.2f, 6.9f, 2.2f, 2.2f);
+                break;
+
             case IconKind.Sliders:
                 g.DrawLine(pen, 2.5f, 4.5f, 13.5f, 4.5f);
                 g.FillEllipse(brush, 8.4f, 3.2f, 2.7f, 2.6f);
@@ -597,6 +603,7 @@ public enum IconKind
     Delete,
     Print,
     Settings,
+    Dots,
     Sliders,
     Palette,
     Gauge,

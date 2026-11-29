@@ -56,6 +56,7 @@ public sealed class MainWindow : Form
     private readonly ToolButton _rotateRightButton = new();
     private readonly ToolButton _handToolButton = new();
     private readonly ToolButton _selectToolButton = new();
+    private readonly ToolButton _moreButton = new();
     private readonly ToolButton _themeButton = new();
     private readonly ToolButton _copyButton = new();
     private readonly ToolButton _highlightButton = new();
@@ -232,6 +233,7 @@ public sealed class MainWindow : Form
         _titleBar.MouseDown += TitleBarMouseDown;
         _titleBar.MouseDoubleClick += (_, _) => ToggleMaximize();
 
+        ConfigureWindowButton(_moreButton, IconKind.Dots, Strings.Get("MoreOptions"), ShowMoreMenu);
         ConfigureWindowButton(_themeButton, IconKind.ThemeDefault, Strings.Get("ChangeTheme"), CycleTheme);
         ConfigureWindowButton(_minimizeButton, IconKind.Minimize, Strings.Get("Minimize"),
             () => WindowState = FormWindowState.Minimized);
@@ -242,6 +244,9 @@ public sealed class MainWindow : Form
         _titleBar.Controls.Add(_brandButton);
         // Right-docked, the control added last sits closest to the edge, so the
         // close button goes in last to keep the suite's minimize/maximize/close.
+        // The More button is added first so it sits left of that cluster, like
+        // the rest of the suite's titlebars.
+        _titleBar.Controls.Add(_moreButton);
         _titleBar.Controls.Add(_themeButton);
         _titleBar.Controls.Add(_minimizeButton);
         _titleBar.Controls.Add(_maximizeButton);
@@ -1031,7 +1036,8 @@ public sealed class MainWindow : Form
         _toolTip.Attach(_handToolButton, () => Strings.Get("HandTool"), () => "Alt+H");
         _toolTip.Attach(_selectToolButton, () => Strings.Get("SelectTool"), () => "Alt+S");
         _toolTip.Attach(_copyButton, () => Strings.Get("Copy"), () => "Ctrl+C");
-        _toolTip.Attach(_highlightButton, () => $"{Strings.Get("Highlight")} ({GetHighlightColorName(_settings.HighlightColor)})", () => "Alt+M");
+        _toolTip.Attach(_highlightButton, () => $"{Strings.Get("Highlight")} ({GetHighlightColorName(_settings.HighlightColor)})", () => "Alt+L");
+        _toolTip.Attach(_moreButton, () => Strings.Get("MoreOptions"), () => "Alt+M");
         _toolTip.Attach(_bookmarkButton, () => IsCurrentPageBookmarked() ? Strings.Get("RemoveBookmark") : Strings.Get("AddBookmark"), () => "Ctrl+B");
         _toolTip.Attach(_prevPageButton, () => Strings.Get("PreviousPage"), null);
         _toolTip.Attach(_nextPageButton, () => Strings.Get("NextPage"), null);
@@ -2678,6 +2684,48 @@ public sealed class MainWindow : Form
         dialog.ShowDialog(this);
     }
 
+    /// <summary>
+    /// The suite-standard titlebar More menu: Donate first, app actions, the
+    /// Help submenu (GitHub star, docs, FAQ, changelog, website, About) and
+    /// Exit last, anchored under the titlebar button.
+    /// </summary>
+    private void ShowMoreMenu()
+    {
+        var spanish = Strings.Current == Lang.Es;
+        var menu = ThemedContextMenu.Create(
+            new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
+                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = GitHubStarService.StarAsync(), IconKind.Star),
+                ContextMenuItem.Separator(),
+                new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(spanish ? TrayController.WikiEsUrl : TrayController.WikiUrl), IconKind.BookOpen),
+                new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(spanish ? TrayController.FaqEsUrl : TrayController.FaqUrl), IconKind.Help),
+                new ContextMenuItem(Strings.Get("MoreChangelog"), () => OpenExternal(TrayController.ReleasesUrl), IconKind.Tag),
+                new ContextMenuItem(Strings.Get("MoreWebsite"), () => OpenExternal(TrayController.WebsiteUrl), IconKind.Gem),
+                ContextMenuItem.Separator(),
+                new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Info)
+            ]),
+            ContextMenuItem.Separator(),
+            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit));
+
+        var anchor = _moreButton.PointToScreen(new Point(_moreButton.Width - menu.PreferredSize.Width, _moreButton.Height));
+        menu.Show(anchor);
+    }
+
+    private static void OpenExternal(string target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.AppLog.Error("Opening an external link failed", ex);
+        }
+    }
+
     private void ShowSettingsMenu()
     {
         var hasDoc = _document is not null;
@@ -2725,6 +2773,7 @@ public sealed class MainWindow : Form
             ? Strings.Get("Restore")
             : Strings.Get("Maximize");
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
+        _moreButton.AccessibleName = Strings.Get("MoreOptions");
         _prevPageButton.AccessibleName = Strings.Get("PreviousPage");
         _nextPageButton.AccessibleName = Strings.Get("NextPage");
         _searchCloseButton.AccessibleName = Strings.Get("SearchClear");
@@ -3051,7 +3100,7 @@ public sealed class MainWindow : Form
         var scale = DeviceDpi / 96f;
         var margin = (int)Math.Round(10 * scale);
         var minLeft = _brandButton.Right + margin;
-        var maxRight = _themeButton.Left - margin;
+        var maxRight = _moreButton.Left - margin;
         var available = Math.Max(40, maxRight - minLeft);
         var symmetricHalf = Math.Max(20, Math.Min(_titleBar.Width / 2 - minLeft, maxRight - _titleBar.Width / 2));
 
@@ -3188,8 +3237,20 @@ public sealed class MainWindow : Form
                 ToggleDarkPageMode();
                 e.Handled = true;
                 break;
-            case Keys.M when e.Alt:
+            case Keys.L when e.Alt:
                 AddHighlight(_settings.HighlightColor);
+                e.Handled = true;
+                break;
+            case Keys.M when e.Alt:
+                ShowMoreMenu();
+                e.Handled = true;
+                break;
+            case Keys.Oemcomma when e.Control:
+                ShowSettingsDialog();
+                e.Handled = true;
+                break;
+            case Keys.F1:
+                ShowAboutDialog();
                 e.Handled = true;
                 break;
             case Keys.B when e.Control:

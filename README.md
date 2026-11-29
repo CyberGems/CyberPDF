@@ -88,7 +88,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 - Open by dialog, drag and drop or command line, with a themed password prompt for protected files
 - Continuous, single-page and two-page layouts, plus an optional dark page filter (`Alt+N`)
 - Vertical and horizontal scrolling with themed scrollbars, mouse wheel (`Ctrl+Wheel` to zoom, `Shift+Wheel` horizontally), middle-drag and default hand tool (`Alt+H`)
-- Text selection tool (`Alt+S`) supporting single and multi-page drags with edge auto-scroll, copy and highlights in four colors (`Alt+M` or the page context menu), with annotations saved per document in `%LOCALAPPDATA%\CyberPDF\annotations.json`
+- Text selection tool (`Alt+S`) supporting single and multi-page drags with edge auto-scroll, copy and highlights in four colors (`Alt+L` or the page context menu), with annotations saved per document in `%LOCALAPPDATA%\CyberPDF\annotations.json`
 - Personal page bookmarks (`Ctrl+B`) shown in the side panel above the outline, renameable inline and marked with a ribbon on thumbnails
 - Clickable internal links and external web or mail links
 - Floating top-right search (`Ctrl+F`) with match case (`Aa`), whole word (`ab`), counter and `Enter` / `Shift+Enter` navigation without shifting the page layout
@@ -227,12 +227,15 @@ CyberPDF.exe --shot out.png document.pdf
 | `Shift+F3` | Previous match |
 | `Ctrl+C` | Copy the selection |
 | `Ctrl+A` | Select the current page |
-| `Alt+M` | Highlight the selection |
+| `Alt+L` | Highlight the selection |
 | `Ctrl+B` | Toggle bookmark on current page |
 | `Ctrl+T` | Open a new start tab |
 | `Ctrl+Tab` | Next open tab |
 | `Ctrl+W` | Close active tab or window |
 | `F11` | Maximize / restore |
+| `Alt+M` | Open the More menu |
+| `Ctrl+,` | Open Settings |
+| `F1` | About CyberPDF |
 | `Page Up` / `Page Down` | Scroll a screen or step page |
 | `Home` / `End` | Start / end of document |
 

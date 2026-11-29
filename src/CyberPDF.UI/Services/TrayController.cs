@@ -16,15 +16,15 @@ namespace CyberPDF.UI.Services;
 /// </summary>
 public sealed class TrayController : IDisposable
 {
-    private const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
-    private const string WikiUrl = $"{RepoUrl}/wiki";
-    private const string WikiEsUrl = $"{WikiUrl}/Home-es";
-    private const string FaqUrl = $"{WikiUrl}/FAQ";
-    private const string FaqEsUrl = $"{WikiUrl}/FAQ-es";
-    private const string ReleasesUrl = $"{RepoUrl}/releases";
-    private const string WebsiteUrl = "https://cybergems.org";
+    internal const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
+    internal const string WikiUrl = $"{RepoUrl}/wiki";
+    internal const string WikiEsUrl = $"{WikiUrl}/Home-es";
+    internal const string FaqUrl = $"{WikiUrl}/FAQ";
+    internal const string FaqEsUrl = $"{WikiUrl}/FAQ-es";
+    internal const string ReleasesUrl = $"{RepoUrl}/releases";
+    internal const string WebsiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{WebsiteUrl}/#apps";
-    private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
+    internal const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
 
     private const int MaxInlineRecents = 4;
     private const int MaxRecents = 8;
