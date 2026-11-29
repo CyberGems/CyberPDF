@@ -8,14 +8,21 @@ using CyberPDF.Core.Rendering;
 namespace CyberPDF.UI.Services;
 
 /// <summary>
-/// Prints an open PDF document by rendering each requested page on the PDFium
-/// worker thread and painting it onto the Windows print surface.
+/// Prints an open PDF document. Every requested page is rendered on the PDFium
+/// worker thread before the print job starts, so a failed render aborts with an
+/// error instead of emitting blank pages, and the PrintPage callback only
+/// paints prerendered bitmaps without touching the engine again.
 /// </summary>
 public static class PdfPrintService
 {
     private const int MaxPrintPixelDimension = 4096;
 
-    public static void Print(IWin32Window owner, PdfEngine engine, PdfDocument document, string? documentPath)
+    /// <summary>Print raster density in pixels per PDF point (200 DPI is 2 px/pt).</summary>
+    private const float PrintPixelsPerPoint = 2f;
+
+    private const int RenderTimeoutSeconds = 15;
+
+    public static void Print(IWin32Window owner, PdfEngine engine, PdfDocument document, string? documentPath, int userRotation)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(document);
@@ -34,6 +41,11 @@ public static class PdfPrintService
         printDoc.PrinterSettings.MaximumPage = document.PageCount;
         printDoc.PrinterSettings.FromPage = 1;
         printDoc.PrinterSettings.ToPage = document.PageCount;
+
+        // Suggest the orientation from the first page, but the dialog decides:
+        // nothing overrides the user's choice once it is made.
+        var firstSize = document.GetPageSize(0);
+        printDoc.DefaultPageSettings.Landscape = firstSize.Width > firstSize.Height;
 
         using var dialog = new PrintDialog
         {
@@ -55,87 +67,38 @@ public static class PdfPrintService
             toPage = Math.Clamp(printDoc.PrinterSettings.ToPage, fromPage, document.PageCount);
         }
 
-        var currentIndex = fromPage - 1;
-        var lastIndex = toPage - 1;
-
-        printDoc.QueryPageSettings += (_, e) =>
+        var rendered = Prerender(owner, engine, document, fromPage - 1, toPage - 1, userRotation);
+        if (rendered is null)
         {
-            if (currentIndex <= lastIndex)
-            {
-                var size = document.GetPageSize(currentIndex);
-                e.PageSettings.Landscape = size.Width > size.Height;
-            }
-        };
+            return;
+        }
 
+        var pageIndex = 0;
         printDoc.PrintPage += (_, e) =>
         {
-            if (e.Graphics is null || currentIndex > lastIndex)
+            if (e.Graphics is null || pageIndex >= rendered.Count)
             {
                 e.HasMorePages = false;
                 return;
             }
 
-            var pageIndex = currentIndex;
-            var size = document.GetPageSize(pageIndex);
+            using var bitmap = rendered[pageIndex];
             var target = e.MarginBounds.Width > 0 && e.MarginBounds.Height > 0
                 ? e.MarginBounds
                 : e.PageBounds;
-
-            // Render at ~200 DPI scaled to the target print area.
-            var pixelScale = 200f / 100f;
             var fitRatio = Math.Min(
-                target.Width / Math.Max(1f, size.Width),
-                target.Height / Math.Max(1f, size.Height));
-            var drawWidth = Math.Max(1f, size.Width * fitRatio);
-            var drawHeight = Math.Max(1f, size.Height * fitRatio);
+                target.Width / Math.Max(1f, bitmap.Width),
+                target.Height / Math.Max(1f, bitmap.Height));
+            var drawWidth = Math.Max(1f, bitmap.Width * fitRatio);
+            var drawHeight = Math.Max(1f, bitmap.Height * fitRatio);
             var drawX = target.X + (target.Width - drawWidth) / 2f;
             var drawY = target.Y + (target.Height - drawHeight) / 2f;
 
-            var rasterWidth = Math.Clamp((int)Math.Round(drawWidth * pixelScale), 1, MaxPrintPixelDimension);
-            var rasterHeight = Math.Clamp((int)Math.Round(drawHeight * pixelScale), 1, MaxPrintPixelDimension);
+            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.DrawImage(bitmap, drawX, drawY, drawWidth, drawHeight);
 
-            RenderResult? renderResult = null;
-            using var done = new ManualResetEventSlim(false);
-            var queued = engine.Render(
-                document,
-                pageIndex,
-                rasterWidth,
-                rasterHeight,
-                rotation: 0,
-                onSuccess: result =>
-                {
-                    renderResult = result;
-                    done.Set();
-                },
-                onError: ex =>
-                {
-                    AppLog.Error($"Print render failed for page {pageIndex}", ex);
-                    done.Set();
-                });
-
-            if (queued)
-            {
-                done.Wait(TimeSpan.FromSeconds(15));
-            }
-
-            if (renderResult is { } res)
-            {
-                try
-                {
-                    e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    e.Graphics.DrawImage(res.Page.Bitmap, drawX, drawY, drawWidth, drawHeight);
-                }
-                finally
-                {
-                    if (res.CallerOwns)
-                    {
-                        res.Page.Dispose();
-                    }
-                }
-            }
-
-            currentIndex++;
-            e.HasMorePages = currentIndex <= lastIndex;
+            pageIndex++;
+            e.HasMorePages = pageIndex < rendered.Count;
         };
 
         try
@@ -147,5 +110,83 @@ public static class PdfPrintService
             AppLog.Error("Printing failed", ex);
             MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    /// <summary>
+    /// Renders every requested page once, honoring the viewer rotation. Returns
+    /// the bitmaps in print order, or null when any render failed, in which case
+    /// the user has already seen the error and nothing is printed.
+    /// </summary>
+    private static List<Bitmap>? Prerender(
+        IWin32Window owner,
+        PdfEngine engine,
+        PdfDocument document,
+        int firstIndex,
+        int lastIndex,
+        int userRotation)
+    {
+        var rendered = new List<Bitmap>(lastIndex - firstIndex + 1);
+        for (var pageIndex = firstIndex; pageIndex <= lastIndex; pageIndex++)
+        {
+            var size = document.GetPageSize(pageIndex);
+            // Quarter turns swap the page axes for the raster size.
+            var swap = userRotation is 90 or 270;
+            var baseWidth = swap ? size.Height : size.Width;
+            var baseHeight = swap ? size.Width : size.Height;
+            var rasterWidth = Math.Clamp((int)Math.Round(baseWidth * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
+            var rasterHeight = Math.Clamp((int)Math.Round(baseHeight * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
+
+            Bitmap? bitmap = null;
+            Exception? failure = null;
+            using var done = new ManualResetEventSlim(false);
+            var queued = engine.Render(
+                document,
+                pageIndex,
+                rasterWidth,
+                rasterHeight,
+                rotation: userRotation,
+                onSuccess: result =>
+                {
+                    try
+                    {
+                        bitmap = new Bitmap(result.Page.Bitmap);
+                    }
+                    finally
+                    {
+                        if (result.CallerOwns)
+                        {
+                            result.Page.Dispose();
+                        }
+                        done.Set();
+                    }
+                },
+                onError: ex =>
+                {
+                    failure = ex;
+                    done.Set();
+                });
+
+            if (queued)
+            {
+                done.Wait(TimeSpan.FromSeconds(RenderTimeoutSeconds));
+            }
+
+            if (bitmap is not null)
+            {
+                rendered.Add(bitmap);
+                continue;
+            }
+
+            foreach (var pending in rendered)
+            {
+                pending.Dispose();
+            }
+
+            AppLog.Error($"Print render failed for page {pageIndex}", failure ?? new InvalidOperationException("render was not queued"));
+            MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+
+        return rendered;
     }
 }

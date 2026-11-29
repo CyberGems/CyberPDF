@@ -2499,7 +2499,7 @@ public sealed class MainWindow : Form
         {
             return;
         }
-        PdfPrintService.Print(this, _engine, _document, _documentPath);
+        PdfPrintService.Print(this, _engine, _document, _documentPath, _viewer.Rotation);
     }
 
     private void SaveAsDocument()
