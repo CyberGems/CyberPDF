@@ -55,6 +55,16 @@ public sealed class TrayMenuHelpersTests
         Assert.Equal(string.Empty, TrayMenuText.SectionLabel(null));
     }
 
+    [Fact]
+    public void TrayMenuMetrics_LeavesRoomForCommandLabels()
+    {
+        Assert.Equal(
+            TrayMenuMetrics.CardWidth - TrayMenuMetrics.CardPadding * 2,
+            TrayMenuMetrics.RowWidth);
+        Assert.True(TrayMenuMetrics.CommandTextWidth(false) > 250);
+        Assert.True(TrayMenuMetrics.CommandTextWidth(true) > 200);
+    }
+
     [Theory]
     [InlineData(@"C:\Docs\report.pdf", "report.pdf")]
     [InlineData("/home/user/notes.pdf", "notes.pdf")]

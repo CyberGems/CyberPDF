@@ -9,8 +9,8 @@ namespace CyberPDF.UI.Services;
 
 /// <summary>
 /// Manages CyberPDF's system tray icon and themed context menu following the
-/// suite's CyberLauncher pattern: dynamic Show/Hide, Open PDF, Settings,
-/// Most recent submenu, Help submenu, About/Update check, and Exit.
+/// suite's CyberWall pattern: dynamic Show/Hide, Open PDF, Settings, inline
+/// recent documents, Help and suite submenus, About/Update check, and Exit.
 /// </summary>
 public sealed class TrayController : IDisposable
 {
@@ -227,13 +227,11 @@ public sealed class TrayController : IDisposable
             new ContextMenuItem(Strings.Get("TrayOpenPdf"), _onShowAndOpen, IconKind.Open),
             new ContextMenuItem(Strings.Get("TraySettings"), _onSettings, IconKind.Settings),
             ContextMenuItem.Separator(),
-            ContextMenuItem.Section(Strings.Get("TraySectionRecents")),
         };
         rows.AddRange(recentRows);
         rows.AddRange(
         [
             ContextMenuItem.Separator(),
-            ContextMenuItem.Section(Strings.Get("TraySectionHelp")),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, enabled: true, children: helpItems),
             new ContextMenuItem(Strings.Get("TrayMoreFromCyberGems"), null, IconKind.Gem, enabled: true, children: suiteItems),
             ContextMenuItem.Separator(),
@@ -258,7 +256,7 @@ public sealed class TrayController : IDisposable
         var cursor = Cursor.Position;
         var area = Screen.FromPoint(cursor).WorkingArea;
         var preferred = menu.PreferredSize;
-        var size = new Size(Math.Max(preferred.Width, ThemedContextMenu.TrayMinimumWidth), preferred.Height);
+        var size = new Size(Math.Max(preferred.Width, TrayMenuMetrics.CardWidth), preferred.Height);
         var (left, top) = TrayMenuPosition.Clamp(
             cursor.X, cursor.Y, size.Width, size.Height,
             area.Left, area.Top, area.Right, area.Bottom);

@@ -92,7 +92,8 @@ public sealed class ContextMenuItem
 /// </summary>
 public sealed class ThemedContextMenu : ContextMenuStrip
 {
-    internal const int TrayMinimumWidth = 400;
+    internal const int TrayMinimumWidth = TrayMenuMetrics.CardWidth;
+    internal const int TrayRowWidth = TrayMenuMetrics.RowWidth;
 
     private readonly bool _tray;
 
@@ -102,13 +103,18 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         Renderer = new ThemedRenderer(tray);
         BackColor = Theme.TraySurface;
         ForeColor = Theme.Text;
-        Font = new Font("Segoe UI", tray ? 10f : 9f, FontStyle.Regular, GraphicsUnit.Point);
+        Font = new Font("Segoe UI", tray ? 11.5f : 9f, FontStyle.Regular, GraphicsUnit.Point);
         ShowImageMargin = true;
         ShowCheckMargin = false;
-        Padding = tray ? new Padding(10) : new Padding(6);
+        Padding = tray ? new Padding(TrayMenuMetrics.CardPadding) : new Padding(6);
         DropShadowEnabled = true;
         if (tray)
         {
+            // ToolStrip does not stretch fixed-size rows to its MinimumSize.
+            // Fix the card width and give every row an explicit width below,
+            // otherwise labels are clipped to the 32px default item size.
+            AutoSize = false;
+            Width = TrayMinimumWidth;
             MinimumSize = new Size(TrayMinimumWidth, 0);
         }
     }
@@ -141,8 +147,9 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         menu.ForeColor = Theme.Text;
         foreach (ToolStripItem item in menu.Items)
         {
-            var danger = item.Tag is MenuItemVisual { Danger: true };
-            item.ForeColor = danger ? Theme.DangerHover : item.Enabled ? Theme.Text : Theme.TextMuted;
+            // CyberWall paints the Exit icon in the danger color but keeps the
+            // label in normal ink; the same rule applies to this flyout.
+            item.ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted;
             if (item is ToolStripMenuItem { DropDown: ToolStripDropDownMenu subMenu })
             {
                 ApplyTrayTheme(subMenu);
@@ -166,7 +173,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 if (tray)
                 {
                     separator.AutoSize = false;
-                    separator.Height = 14;
+                    separator.Width = TrayRowWidth;
+                    separator.Height = 9;
                 }
                 target.Add(separator);
                 continue;
@@ -175,14 +183,29 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             var entry = new ToolStripMenuItem(item.Text)
             {
                 Enabled = item.Enabled,
-                ForeColor = item.Danger ? Theme.DangerHover : item.Enabled ? Theme.Text : Theme.TextMuted,
+                ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
                 Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger),
             };
             if (tray)
             {
                 entry.AutoSize = false;
-                entry.Height = 34;
-                entry.Font = new Font(font.FontFamily, 10f, FontStyle.Bold, GraphicsUnit.Point);
+                entry.Width = TrayRowWidth;
+                entry.Height = item.Kind switch
+                {
+                    MenuRowKind.Header => 40,
+                    MenuRowKind.Status => 42,
+                    _ => 34,
+                };
+                entry.Font = new Font(
+                    font.FontFamily,
+                    item.Kind switch
+                    {
+                        MenuRowKind.Header => 13f,
+                        MenuRowKind.Status => 11f,
+                        _ => 11.5f,
+                    },
+                    FontStyle.Bold,
+                    GraphicsUnit.Point);
             }
             if (item.Action is { } action)
             {
@@ -202,6 +225,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                     subMenu.DropShadowEnabled = true;
                     if (tray)
                     {
+                        subMenu.AutoSize = false;
+                        subMenu.Width = TrayMinimumWidth;
                         subMenu.MinimumSize = new Size(TrayMinimumWidth, 0);
                     }
                 }
@@ -236,10 +261,6 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         private int CardRadius => _tray ? 14 : 10;
 
-        private int GlowAlpha => _tray ? 70 : 40;
-
-        private float GlowWidth => _tray ? 4f : 3f;
-
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
             var g = e.Graphics;
@@ -266,12 +287,11 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             var highlighted = e.Item.Enabled && (e.Item.Pressed || e.Item.Selected);
             if (highlighted)
             {
-                var fill = _tray && visual is { Danger: true }
-                    ? Color.FromArgb(40, Theme.DangerHover)
-                    : e.Item.Pressed ? Theme.Pressed : Theme.Hover;
+                // CyberWall changes only the row background on hover; it does
+                // not add an accent outline around each row.
+                var fill = e.Item.Pressed ? Theme.Pressed : Theme.Hover;
                 var rowRadius = _tray ? 8 : 6;
                 ThemePainter.FillRounded(g, bounds, rowRadius, fill);
-                ThemePainter.DrawRounded(g, bounds, rowRadius, Color.FromArgb(60, Theme.Accent), 1f);
             }
 
             if (visual?.Kind is MenuRowKind.Header)
@@ -290,19 +310,20 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         {
             // The card rows own their typography; only commands use the native
             // text rectangle, which already accounts for the icon margin.
-            if (e.Item.Tag is MenuItemVisual { Kind: MenuRowKind.Command } visual)
+            if (e.Item.Tag is MenuItemVisual { Kind: MenuRowKind.Command })
             {
-                e.TextColor = visual.Danger ? Theme.DangerHover : e.Item.Enabled ? Theme.Text : Theme.TextMuted;
+                // CyberWall keeps the Exit label in normal ink and colors only
+                // its icon, so danger no longer changes the text color.
+                e.TextColor = e.Item.Enabled ? Theme.Text : Theme.TextMuted;
                 if (_tray)
                 {
-                    // WinForms' native margin is sized for the compact glyphs;
-                    // shift the label past the larger tray icon tile ourselves.
-                    const int textX = 38;
-                    var reserved = e.Item is ToolStripMenuItem { HasDropDownItems: true } ? 24 : 12;
+                    var hasSubMenu = e.Item is ToolStripMenuItem { HasDropDownItems: true };
                     var rect = e.TextRectangle;
                     e.TextRectangle = new Rectangle(
-                        textX, rect.Y,
-                        Math.Max(0, e.Item.Width - textX - reserved), rect.Height);
+                        TrayMenuMetrics.CommandTextX,
+                        rect.Y,
+                        TrayMenuMetrics.CommandTextWidth(hasSubMenu),
+                        rect.Height);
                 }
                 base.OnRenderItemText(e);
             }
@@ -342,13 +363,9 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 return;
             }
             var bounds = new Rectangle(0, 0, width, height);
-            // Soft accent halo, then the card's own outline: the web menu uses
-            // the same border/glow pair on its rounded card.
-            var glowInset = _tray ? 2 : 1;
-            ThemePainter.DrawRounded(
-                g, Rectangle.Inflate(bounds, glowInset, glowInset), CardRadius + 1,
-                Color.FromArgb(GlowAlpha, Theme.Accent), GlowWidth);
-            ThemePainter.DrawRounded(g, bounds, CardRadius, Theme.BorderStrong);
+            // CyberWall's card uses a plain light border and a drop shadow,
+            // not an accent halo. DropShadowEnabled supplies the shadow.
+            ThemePainter.DrawRounded(g, bounds, CardRadius, Theme.BorderStrong, _tray ? 1.5f : 1f);
         }
 
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
@@ -358,15 +375,17 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         private void DrawRowIcon(Graphics g, MenuItemVisual visual, int height, bool highlighted, bool enabled)
         {
-            var iconSize = _tray ? Math.Clamp(height - 14, 14, 20) : Math.Clamp(height - 10, 12, 16);
+            // CyberWall's menu rows use a 15px glyph with a 10px leading gap.
+            var iconSize = _tray ? 15 : Math.Clamp(height - 10, 12, 16);
+            var tileSize = _tray ? 19 : iconSize + 4;
             var tile = new Rectangle(
-                _tray ? 8 : 6,
-                Math.Max(0, (height - iconSize - 4) / 2),
-                iconSize + 4,
-                iconSize + 4);
+                _tray ? 10 : 6,
+                Math.Max(0, (height - tileSize) / 2),
+                tileSize,
+                tileSize);
             if ((visual.Icon != IconKind.None || visual.SwatchColor is not null) && highlighted)
             {
-                ThemePainter.FillRounded(g, tile, _tray ? 6 : 4, Color.FromArgb(44, Theme.Accent));
+                ThemePainter.FillRounded(g, tile, _tray ? 6 : 4, Theme.Hover);
             }
             var iconRect = Rectangle.Inflate(tile, -2, -2);
 
@@ -393,32 +412,42 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 var ink = visual.Danger ? Theme.DangerHover
                     : highlighted ? Theme.Accent
                     : enabled ? Theme.Text : Theme.TextMuted;
-                Icons.Draw(g, visual.Icon, iconRect, ink, _tray ? 1.7f : 1.45f);
+                Icons.Draw(g, visual.Icon, iconRect, ink, _tray ? 1.4f : 1.45f);
             }
         }
 
         private static void DrawHeader(Graphics g, string text, Font baseFont, int height, bool tray)
         {
+            // CyberWall's header: bordered logo tile, bold app name and a
+            // small bordered badge instead of plain muted version text.
             var tileSize = tray ? 26 : 20;
             var tileInset = tray ? 7 : 5;
-            var tile = new Rectangle(8, Math.Max(0, (height - tileSize) / 2), tileSize, tileSize);
-            ThemePainter.FillRounded(g, tile, tray ? 7 : 5, Color.FromArgb(40, Theme.Accent));
-            Icons.Draw(g, IconKind.Gem, Rectangle.Inflate(tile, -tileInset, -tileInset), Theme.Accent, tray ? 2f : 1.6f);
+            var tile = new Rectangle(tray ? 10 : 6, Math.Max(0, (height - tileSize) / 2), tileSize, tileSize);
+            ThemePainter.FillRounded(g, tile, tray ? 7 : 5, Theme.SurfaceAlt);
+            ThemePainter.DrawRounded(g, tile, tray ? 7 : 5, Theme.Border, 1f);
+            Icons.Draw(g, IconKind.Gem, Rectangle.Inflate(tile, -tileInset, -tileInset), Theme.Accent, tray ? 1.8f : 1.6f);
 
             var (name, version) = TrayMenuText.SplitVersionHeader(text);
-            using var nameFont = new Font(baseFont.FontFamily, tray ? 12f : 9.5f, FontStyle.Bold, GraphicsUnit.Point);
-            var nameWidth = TextRenderer.MeasureText(g, name, nameFont, Size.Empty, TextFlags).Width + 4;
+            using var nameFont = new Font(baseFont.FontFamily, tray ? 13f : 9.5f, FontStyle.Bold, GraphicsUnit.Point);
+            var nameWidth = TextRenderer.MeasureText(g, name, nameFont, Size.Empty, TextFlags).Width + 2;
             var textX = tile.Right + (tray ? 10 : 8);
             TextRenderer.DrawText(g, name, nameFont, new Rectangle(textX, 0, nameWidth, height), Theme.Text, TextFlags);
             if (version.Length > 0)
             {
                 using var versionFont = tray
-                    ? new Font(baseFont.FontFamily, 9.5f, FontStyle.Regular, GraphicsUnit.Point)
+                    ? new Font(baseFont.FontFamily, 9.5f, FontStyle.Bold, GraphicsUnit.Point)
                     : null;
-                TextRenderer.DrawText(
-                    g, version, versionFont ?? baseFont,
-                    new Rectangle(textX + nameWidth, 0, tray ? 180 : 160, height),
-                    Theme.TextMuted, TextFlags);
+                var font = versionFont ?? baseFont;
+                var badgeWidth = TextRenderer.MeasureText(g, version, font, Size.Empty, TextFlags).Width + (tray ? 12 : 10);
+                var badgeHeight = tray ? 18 : Math.Max(10, height - 8);
+                var badge = new Rectangle(
+                    textX + nameWidth + (tray ? 8 : 4),
+                    Math.Max(0, (height - badgeHeight) / 2),
+                    badgeWidth,
+                    badgeHeight);
+                ThemePainter.FillRounded(g, badge, tray ? 5 : 4, Theme.SurfaceAlt);
+                ThemePainter.DrawRounded(g, badge, tray ? 5 : 4, Theme.Border, 1f);
+                TextRenderer.DrawText(g, version, font, badge, Theme.Accent, TextFlags);
             }
         }
 
@@ -432,23 +461,38 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         private static void DrawStatus(Graphics g, string text, bool active, Font baseFont, int width, int height, bool tray)
         {
-            var diameter = tray ? 10 : 8;
-            var x = tray ? 14 : 12;
-            var dot = new Rectangle(x, Math.Max(0, (height - diameter) / 2), diameter, diameter);
-            // The tray dot is the one status signal in the flyout: keep the
-            // accent and its glow in both the visible and hidden states.
-            var ink = tray || active ? Theme.Accent : Theme.TextMuted;
-            using var glow = new SolidBrush(Color.FromArgb(tray ? 80 : 45, ink));
-            g.FillEllipse(glow, Rectangle.Inflate(dot, tray ? 4 : 3, tray ? 4 : 3));
-            using var brush = new SolidBrush(ink);
-            g.FillEllipse(brush, dot);
-            using var font = tray
-                ? new Font(baseFont.FontFamily, 9.5f, FontStyle.Regular, GraphicsUnit.Point)
-                : null;
-            var textX = x + (tray ? 22 : 18);
+            if (tray)
+            {
+                // CyberWall places the status inside its own bordered card.
+                var card = new Rectangle(8, 2, Math.Max(0, width - 16), Math.Max(0, height - 4));
+                ThemePainter.FillRounded(g, card, 8, Theme.SurfaceAlt);
+                ThemePainter.DrawRounded(g, card, 8, Theme.Border, 1f);
+
+                const int diameter = 8;
+                var x = card.X + 12;
+                var dot = new Rectangle(x, Math.Max(0, (card.Height - diameter) / 2 + card.Y), diameter, diameter);
+                using var brush = new SolidBrush(active ? Theme.Accent : Theme.TextMuted);
+                g.FillEllipse(brush, dot);
+
+                using var font = new Font(baseFont.FontFamily, 11f, FontStyle.Bold, GraphicsUnit.Point);
+                var textX = dot.Right + 10;
+                TextRenderer.DrawText(
+                    g, text, font,
+                    new Rectangle(textX, card.Y, Math.Max(0, card.Right - textX - 12), card.Height),
+                    Theme.Text, TextFlags | TextFormatFlags.EndEllipsis);
+                return;
+            }
+
+            var legacyDiameter = 8;
+            var legacyX = 12;
+            var legacyDot = new Rectangle(legacyX, Math.Max(0, (height - legacyDiameter) / 2), legacyDiameter, legacyDiameter);
+            var ink = active ? Theme.Accent : Theme.TextMuted;
+            using var legacyBrush = new SolidBrush(ink);
+            g.FillEllipse(legacyBrush, legacyDot);
+            var legacyTextX = legacyX + 18;
             TextRenderer.DrawText(
-                g, text, font ?? baseFont,
-                new Rectangle(textX, 0, Math.Max(0, width - textX - (tray ? 12 : 10)), height),
+                g, text, baseFont,
+                new Rectangle(legacyTextX, 0, Math.Max(0, width - legacyTextX - 10), height),
                 Theme.TextMuted, TextFlags | TextFormatFlags.EndEllipsis);
         }
     }
