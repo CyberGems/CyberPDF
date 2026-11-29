@@ -11,6 +11,16 @@ public static class TrayMenuText
         => text?.Trim().ToUpperInvariant() ?? string.Empty;
 
     /// <summary>
+    /// File name to show for a recent document. The tray rows carry no numeric
+    /// prefix, so this is the whole label; blank paths produce an empty string.
+    /// </summary>
+    public static string RecentFileName(string? path)
+    {
+        var value = path?.Trim();
+        return string.IsNullOrEmpty(value) ? string.Empty : Path.GetFileName(value);
+    }
+
+    /// <summary>
     /// Splits the version header into its product name and version suffix so
     /// the renderer can tint them differently, as the web tray menu does.
     /// </summary>

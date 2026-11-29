@@ -39,6 +39,20 @@ public sealed class StringsTests
     }
 
     [Fact]
+    public void SeeAllRecents_KeepsCountInBothLanguages()
+    {
+        Strings.Current = Lang.En;
+        var en = Strings.Format("TraySeeAllRecents", 5);
+        Strings.Current = Lang.Es;
+        var es = Strings.Format("TraySeeAllRecents", 5);
+
+        Assert.Contains("See all", en);
+        Assert.Contains("Ver todos", es);
+        Assert.Contains("5", en);
+        Assert.Contains("5", es);
+    }
+
+    [Fact]
     public void UnknownKeyIsVisibleInsteadOfEmpty()
     {
         var text = Strings.Get("ThisKeyDoesNotExist");

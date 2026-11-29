@@ -56,6 +56,25 @@ public sealed class TrayMenuHelpersTests
     }
 
     [Theory]
+    [InlineData(@"C:\Docs\report.pdf", "report.pdf")]
+    [InlineData("/home/user/notes.pdf", "notes.pdf")]
+    [InlineData("  D:\\Archive\\Q3 summary.pdf  ", "Q3 summary.pdf")]
+    [InlineData("standalone.pdf", "standalone.pdf")]
+    public void RecentFileName_ReturnsOnlyFileName(string path, string expected)
+    {
+        Assert.Equal(expected, TrayMenuText.RecentFileName(path));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void RecentFileName_BlankPathIsEmpty(string? path)
+    {
+        Assert.Equal(string.Empty, TrayMenuText.RecentFileName(path));
+    }
+
+    [Theory]
     [InlineData("CyberPDF v0.3.1", "CyberPDF", "v0.3.1")]
     [InlineData("CyberPDF", "CyberPDF", "")]
     [InlineData("  CyberPDF v1.2  ", "CyberPDF", "v1.2")]

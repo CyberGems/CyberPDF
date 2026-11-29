@@ -23,7 +23,11 @@ public sealed class TrayController : IDisposable
     private const string FaqEsUrl = $"{WikiUrl}/FAQ-es";
     private const string ReleasesUrl = $"{RepoUrl}/releases";
     private const string WebsiteUrl = "https://cybergems.org";
+    private const string SuiteUrl = $"{WebsiteUrl}/#apps";
     private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
+
+    private const int MaxInlineRecents = 4;
+    private const int MaxRecents = 8;
 
     // Mirrors CyberWall: the shell can miss the first NIM_ADD while Explorer is
     // still coming up, and a right-click can deliver more than one notification.
@@ -117,21 +121,10 @@ public sealed class TrayController : IDisposable
 
     private static void ApplyThemeToMenu(ToolStripDropDownMenu? menu)
     {
-        if (menu is null)
+        if (menu is not null)
         {
-            return;
+            ThemedContextMenu.ApplyTrayTheme(menu);
         }
-        menu.BackColor = Theme.TraySurface;
-        menu.ForeColor = Theme.Text;
-        foreach (ToolStripItem item in menu.Items)
-        {
-            item.ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted;
-            if (item is ToolStripMenuItem { DropDown: ToolStripDropDownMenu subMenu })
-            {
-                ApplyThemeToMenu(subMenu);
-            }
-        }
-        menu.Invalidate();
     }
 
     private void OnNotifyIconMouseDown(object? sender, MouseEventArgs e)
@@ -189,7 +182,21 @@ public sealed class TrayController : IDisposable
         var visible = _isWindowVisible();
         var isSpanish = Strings.Current == Lang.Es;
 
-        var recents = BuildRecentItems();
+        var recents = CollectRecentDocuments();
+        var recentRows = BuildRecentRows(recents.Take(MaxInlineRecents));
+        if (recents.Count == 0)
+        {
+            recentRows.Add(new ContextMenuItem(Strings.Get("TrayNoRecents"), null, IconKind.None, enabled: false));
+        }
+        else
+        {
+            recentRows.Add(new ContextMenuItem(
+                Strings.Format("TraySeeAllRecents", recents.Count),
+                null,
+                IconKind.Recent,
+                children: BuildRecentRows(recents)));
+        }
+
         var helpItems = new List<ContextMenuItem>
         {
             new(Strings.Get("GitHubStar"), () => _ = GitHubStarService.StarAsync(), IconKind.Star),
@@ -199,14 +206,20 @@ public sealed class TrayController : IDisposable
             new(Strings.Get("TrayHelp"), () => OpenExternal(isSpanish ? WikiEsUrl : WikiUrl), IconKind.BookOpen),
             new(Strings.Get("TrayFaq"), () => OpenExternal(isSpanish ? FaqEsUrl : FaqUrl), IconKind.Help),
             new(Strings.Get("TrayChangelog"), () => OpenExternal(ReleasesUrl), IconKind.Tag),
-            new(Strings.Get("TrayWebsite"), () => OpenExternal(WebsiteUrl), IconKind.Gem),
-            new(Strings.Get("TrayDonate"), () => OpenExternal(DonateUrl), IconKind.Heart),
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayAbout"), () => _onAbout(false), IconKind.Info),
             new(Strings.Get("TrayCheckUpdates"), () => _onAbout(true), IconKind.Reload),
         };
+        var suiteItems = new List<ContextMenuItem>
+        {
+            new(Strings.Get("TrayWebsite"), () => OpenExternal(WebsiteUrl), IconKind.Gem),
+            new(Strings.Get("TrayGitHub"), () => OpenExternal(RepoUrl), IconKind.GitHub),
+            new(Strings.Get("TrayDonate"), () => OpenExternal(DonateUrl), IconKind.Heart),
+            new(Strings.Get("TrayAllApps"), () => OpenExternal(SuiteUrl), IconKind.Open),
+        };
 
-        var menu = ThemedContextMenu.Create(
+        var rows = new List<ContextMenuItem>
+        {
             ContextMenuItem.Header($"CyberPDF v{version}", () => _onAbout(false)),
             ContextMenuItem.Separator(),
             ContextMenuItem.Status(
@@ -217,12 +230,18 @@ public sealed class TrayController : IDisposable
             new ContextMenuItem(Strings.Get("TraySettings"), _onSettings, IconKind.Settings),
             ContextMenuItem.Separator(),
             ContextMenuItem.Section(Strings.Get("TraySectionRecents")),
-            new ContextMenuItem(Strings.Get("TrayMostRecent"), null, IconKind.Recent, enabled: true, children: recents),
+        };
+        rows.AddRange(recentRows);
+        rows.AddRange(
+        [
             ContextMenuItem.Separator(),
             ContextMenuItem.Section(Strings.Get("TraySectionHelp")),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, enabled: true, children: helpItems),
+            new ContextMenuItem(Strings.Get("TrayMoreFromCyberGems"), null, IconKind.Gem, enabled: true, children: suiteItems),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("TrayExit"), _onExit, IconKind.Exit));
+            ContextMenuItem.DangerItem(Strings.Get("TrayExit"), _onExit, IconKind.Exit),
+        ]);
+        var menu = ThemedContextMenu.CreateTray(rows.ToArray());
 
         menu.Closed += (_, _) =>
         {
@@ -240,7 +259,8 @@ public sealed class TrayController : IDisposable
         }
         var cursor = Cursor.Position;
         var area = Screen.FromPoint(cursor).WorkingArea;
-        var size = menu.PreferredSize;
+        var preferred = menu.PreferredSize;
+        var size = new Size(Math.Max(preferred.Width, ThemedContextMenu.TrayMinimumWidth), preferred.Height);
         var (left, top) = TrayMenuPosition.Clamp(
             cursor.X, cursor.Y, size.Width, size.Height,
             area.Left, area.Top, area.Right, area.Bottom);
@@ -278,34 +298,39 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private List<ContextMenuItem> BuildRecentItems()
+    /// <summary>Valid recent paths with the file-name-only label used by the tray rows.</summary>
+    private List<(string Path, string Name)> CollectRecentDocuments()
     {
-        var items = new List<ContextMenuItem>();
-        var files = _getRecentFiles();
-        var count = 0;
-        foreach (var path in files)
+        var documents = new List<(string Path, string Name)>();
+        foreach (var path in _getRecentFiles())
         {
+            if (documents.Count >= MaxRecents)
+            {
+                break;
+            }
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 continue;
             }
-            count++;
-            var captured = path;
-            items.Add(new ContextMenuItem(
-                string.Create(CultureInfo.InvariantCulture, $"{count}. {Path.GetFileName(path)}"),
-                () => _onOpenRecent(captured),
-                IconKind.Document));
-            if (count >= 8)
+            var name = TrayMenuText.RecentFileName(path);
+            if (name.Length == 0)
             {
-                break;
+                continue;
             }
+            documents.Add((path, name));
         }
+        return documents;
+    }
 
-        if (items.Count == 0)
+    private List<ContextMenuItem> BuildRecentRows(IEnumerable<(string Path, string Name)> documents)
+    {
+        var rows = new List<ContextMenuItem>();
+        foreach (var (path, name) in documents)
         {
-            items.Add(new ContextMenuItem(Strings.Get("TrayNoRecents"), null, IconKind.None, enabled: false));
+            var captured = path;
+            rows.Add(new ContextMenuItem(name, () => _onOpenRecent(captured), IconKind.Document));
         }
-        return items;
+        return rows;
     }
 
     private static string FormatAppVersion()
