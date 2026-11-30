@@ -164,25 +164,30 @@ public sealed class TabStrip : Control
     private void LayoutRegions()
     {
         var padX = Scaled(6);
-        var addSize = Scaled(26);
+        var rightPad = Scaled(8);
+        var buttonSize = Scaled(28);
         var chevronSize = Scaled(22);
+        var gap = Scaled(4);
         using var countFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
-        var listW = Scaled(34) + TextRenderer.MeasureText(_tabs.Count.ToString(), countFont).Width;
+        var listW = Scaled(34) + TextRenderer.MeasureText(_tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), countFont).Width;
 
-        _addRect = new Rectangle(Width - padX - addSize, (Height - addSize) / 2, addSize, addSize);
-        _listRect = new Rectangle(_addRect.Left - Scaled(4) - listW, (Height - Scaled(28)) / 2, listW, Scaled(28));
+        // Right-side buttons in the web bar's order: plus first, the count
+        // pill last, against the strip's edge.
+        _listRect = new Rectangle(Width - rightPad - listW, (Height - Scaled(28)) / 2, listW, Scaled(28));
+        _addRect = new Rectangle(_listRect.Left - gap - buttonSize, (Height - buttonSize) / 2, buttonSize, buttonSize);
 
         var viewportLeft = padX;
-        var viewportRight = _listRect.Left - Scaled(6);
+        var viewportRight = _addRect.Left - Scaled(6);
 
         // First pass decides whether the chevrons are needed; reserving their
         // space shrinks the viewport, exactly like the web bar when the edge
-        // buttons appear.
+        // buttons appear. The right chevron then takes a slot between the
+        // viewport and the plus button.
         _overflowing = ContentWidth > viewportRight - viewportLeft;
         if (_overflowing)
         {
             viewportLeft += chevronSize + Scaled(2);
-            viewportRight -= chevronSize + Scaled(2);
+            viewportRight = _addRect.Left - gap - chevronSize - Scaled(1);
         }
 
         _viewport = new Rectangle(viewportLeft, 0, Math.Max(1, viewportRight - viewportLeft), Height);
@@ -434,16 +439,14 @@ public sealed class TabStrip : Control
         DrawChevron(g, _chevronLeftRect, IconKind.ChevronLeft, _hoverChevronLeft, canScroll: _scrollOffset > 1);
         DrawChevron(g, _chevronRightRect, IconKind.ChevronRight, _hoverChevronRight, canScroll: _scrollOffset < MaxScroll - 1);
 
-        if (_hoverAdd)
-        {
-            ThemePainter.FillRounded(g, _addRect, Scaled(6), Theme.Hover);
-        }
-        var plusRect = Rectangle.Inflate(_addRect, -Scaled(5), -Scaled(5));
+        // The plus tile is quiet but present at rest, flat like the web bar:
+        // no idle outline, hover paints the tile brighter.
+        ThemePainter.FillRounded(g, _addRect, Scaled(6), _hoverAdd ? Theme.Hover : Theme.SurfaceAlt);
+        var plusRect = Rectangle.Inflate(_addRect, -Scaled(7), -Scaled(7));
         Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.45f);
 
         var listBack = _hoverList ? Theme.Hover : Theme.SurfaceAlt;
         ThemePainter.FillRounded(g, _listRect, Scaled(6), listBack);
-        ThemePainter.DrawRounded(g, _listRect, Scaled(6), Theme.Border);
         using var countFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
         var iconSize12 = Scaled(12);
         var iconRect = new Rectangle(_listRect.Right - iconSize12 - Scaled(8), (_listRect.Height - iconSize12) / 2, iconSize12, iconSize12);
@@ -1066,17 +1069,24 @@ public sealed class TabStrip : Control
 
     internal ThemedContextMenu? LastMenuForTest { get; private set; }
 
+    /// <summary>
+    /// The probe can run before the strip has painted; a covered window never
+    /// receives WM_PAINT, so the probe realizes the strip through DrawToBitmap
+    /// to make the hit rectangles exist.
+    /// </summary>
+    internal void RealizeLayoutForTest()
+    {
+        if (!_tabRects.All(rect => rect.IsEmpty))
+        {
+            return;
+        }
+        using var scratch = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        DrawToBitmap(scratch, new Rectangle(0, 0, Width, Height));
+    }
+
     internal void ShowTabContextMenuForTest()
     {
-        // The probe can run before the strip has painted; force a synchronous
-        // paint so the hit rectangles exist for the context menu anchor.
-        if (_tabRects.All(rect => rect.IsEmpty))
-        {
-            // A covered window never receives WM_PAINT, so the probe realizes
-            // the strip through DrawToBitmap before anchoring the menu.
-            using var scratch = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            DrawToBitmap(scratch, new Rectangle(0, 0, Width, Height));
-        }
+        RealizeLayoutForTest();
         if (_tabRects.All(rect => rect.IsEmpty))
         {
             Console.Error.WriteLine("probe: strip rects still empty, skipping menu");

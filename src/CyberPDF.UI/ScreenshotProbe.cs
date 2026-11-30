@@ -54,6 +54,50 @@ internal static class ScreenshotProbe
     {
         Theme.Apply(Theme.CurrentTheme);
 
+        if (window.SwitcherProbeRequested)
+        {
+            Console.Error.WriteLine("shot: switcher branch entered");
+            // The switcher needs at least one session and the strip's laid-out
+            // count button, both of which exist only after the document opens.
+            for (var i = 0; i < 60 && !window.HasDocument; i++)
+            {
+                await Task.Delay(100);
+            }
+            await Task.Delay(1500);
+            window.ShowTabSwitcherForTest();
+            await Task.Delay(900);
+            var popup = window.ActiveTabSwitcherForTest;
+            if (popup is null || !popup.Visible)
+            {
+                Console.Error.WriteLine("shot: switcher did not open");
+                return;
+            }
+            var anchorArea = Screen.FromPoint(window.SwitcherAnchorForTest).WorkingArea;
+            Console.Error.WriteLine(
+                $"shot: switcher bounds={popup.Bounds} anchor={window.SwitcherAnchorForTest} anchorArea={anchorArea} "
+                + $"overflowRight={popup.Right > anchorArea.Right} overflowLeft={popup.Left < anchorArea.Left} overflowBottom={popup.Bottom > anchorArea.Bottom}");
+            // A DPI change or a late layout can move the popup after the
+            // first read; measure again so late movement is not missed.
+            await Task.Delay(400);
+            Console.Error.WriteLine($"shot: switcher final bounds={popup.Bounds}");
+            foreach (var screen in Screen.AllScreens)
+            {
+                Console.Error.WriteLine(
+                    $"shot: screen {screen.DeviceName} primary={screen.Primary} bounds={screen.Bounds} wa={screen.WorkingArea} popupInside={screen.WorkingArea.Contains(popup.Bounds)}");
+            }
+            using var switcherBitmap = new Bitmap(Math.Max(1, popup.Width), Math.Max(1, popup.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            popup.DrawToBitmap(switcherBitmap, new Rectangle(0, 0, switcherBitmap.Width, switcherBitmap.Height));
+            var switcherDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(switcherDir))
+            {
+                Directory.CreateDirectory(switcherDir);
+            }
+            switcherBitmap.Save(path, ImageFormat.Png);
+            Console.WriteLine($"saved {Path.GetFullPath(path)} ({switcherBitmap.Width}x{switcherBitmap.Height})");
+            popup.Close();
+            return;
+        }
+
         if (window.TabMenuProbeRequested)
         {
             Console.Error.WriteLine("shot: tab branch entered");

@@ -27,6 +27,8 @@ public sealed class TabSwitcherPopup : Form
 
     private bool _confirming;
     private int _focusedRow;
+    private Point _clampAnchor;
+    private bool _clampEnabled;
 
     public TabSwitcherPopup()
     {
@@ -132,6 +134,38 @@ public sealed class TabSwitcherPopup : Form
             e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         };
         Deactivate += (_, _) => Close();
+        // A borderless popup only resizes when the framework rescales it, so
+        // every resize re-runs the anchor-monitor clamp.
+        Resize += (_, _) => ClampNow();
+    }
+
+    /// <summary>
+    /// Keeps the popup inside the monitor of its anchor point. WinForms
+    /// realizes the form with a transient size and rescales it once the DPI
+    /// settles, so a one-shot clamp computed right after Show uses a stale
+    /// size and lets near-edge popups spill onto the next monitor.
+    /// </summary>
+    public void ClampTo(Point anchor)
+    {
+        _clampAnchor = anchor;
+        _clampEnabled = true;
+        ClampNow();
+    }
+
+    private void ClampNow()
+    {
+        if (!_clampEnabled || !Visible || IsDisposed)
+        {
+            return;
+        }
+        var area = Screen.FromPoint(_clampAnchor).WorkingArea;
+        var x = Math.Clamp(_clampAnchor.X, area.Left, Math.Max(area.Left, area.Right - Width - 8));
+        var y = Math.Clamp(_clampAnchor.Y, area.Top, Math.Max(area.Top, area.Bottom - Height - 8));
+        var target = new Point(x, y);
+        if (Location != target)
+        {
+            Location = target;
+        }
     }
 
     public event EventHandler<int>? TabSelected;

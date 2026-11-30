@@ -60,12 +60,13 @@ internal static class Program
         // before the message loop starts and the window appears over it.
         window.TrayMenuProbeRequested = args.Any(a => a.Equals("--tray-menu", StringComparison.OrdinalIgnoreCase));
         window.TabMenuProbeRequested = args.Any(a => a.Equals("--tab-menu", StringComparison.OrdinalIgnoreCase));
+        window.SwitcherProbeRequested = args.Any(a => a.Equals("--switcher", StringComparison.OrdinalIgnoreCase));
         Console.Error.WriteLine($"PROBE flag={window.TrayMenuProbeRequested} args=[{string.Join(", ", args)}]");
 
         var diag = DiagnosticsProbe.IsRequested(args);
         var shotPath = ScreenshotProbe.OutputPath(args);
         var selfTest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
-        if (diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested || window.TabMenuProbeRequested)
+        if (diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested || window.TabMenuProbeRequested || window.SwitcherProbeRequested)
         {
             window.SuppressPersistenceOnClose();
         }

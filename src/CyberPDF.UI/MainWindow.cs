@@ -1765,12 +1765,16 @@ public sealed class MainWindow : Form
         popup.UpdateTabs(items, activeIdx);
 
         var anchor = _tabStrip.SwitcherAnchor;
-        var area = Screen.FromControl(this).WorkingArea;
         popup.StartPosition = FormStartPosition.Manual;
-        popup.Location = new Point(
-            Math.Min(anchor.X, area.Right - popup.Width - 8),
-            Math.Min(anchor.Y, Math.Max(area.Top, area.Bottom - popup.Height - 8)));
+        // Show at the raw anchor first so the popup is realized on the anchor's
+        // monitor, then let it clamp itself: WinForms rescales the form while
+        // the DPI settles, so the clamp has to follow the final size instead
+        // of a one-shot check, like the context menus do.
+        popup.Location = anchor;
         popup.Show(this);
+        Console.Error.WriteLine($"switcher: anchor={anchor} afterShow={popup.Bounds}");
+        popup.ClampTo(anchor);
+        Console.Error.WriteLine($"switcher: clamped to {popup.Bounds}");
         popup.FocusSearch();
         _tabSwitcher = popup;
     }
@@ -3920,6 +3924,19 @@ public sealed class MainWindow : Form
     internal bool TabMenuProbeRequested { get; set; }
 
     internal void ShowTabMenuForTest() => _tabStrip.ShowTabContextMenuForTest();
+
+    internal bool SwitcherProbeRequested { get; set; }
+
+    /// <summary>Opens the tab switcher popup so the probe can measure it.</summary>
+    internal void ShowTabSwitcherForTest()
+    {
+        _tabStrip.RealizeLayoutForTest();
+        ShowTabSwitcher();
+    }
+
+    internal Controls.TabSwitcherPopup? ActiveTabSwitcherForTest => _tabSwitcher;
+
+    internal Point SwitcherAnchorForTest => _tabStrip.SwitcherAnchor;
 
     internal Controls.ThemedContextMenu? ActiveStripMenuForTest => _tabStrip.LastMenuForTest;
 
