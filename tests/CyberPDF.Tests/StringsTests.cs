@@ -53,6 +53,23 @@ public sealed class StringsTests
     }
 
     [Fact]
+    public void UpdateVersionBadges_AreBilingual()
+    {
+        Strings.Current = Lang.En;
+        var installedEn = Strings.Format("InstalledVersion", "1.2.3");
+        var availableEn = Strings.Format("AvailableVersion", "1.2.4");
+
+        Strings.Current = Lang.Es;
+        var installedEs = Strings.Format("InstalledVersion", "1.2.3");
+        var availableEs = Strings.Format("AvailableVersion", "1.2.4");
+
+        Assert.Contains("Installed version 1.2.3", installedEn);
+        Assert.Contains("Available version 1.2.4", availableEn);
+        Assert.Contains("Versión instalada 1.2.3", installedEs);
+        Assert.Contains("Versión disponible 1.2.4", availableEs);
+    }
+
+    [Fact]
     public void UnknownKeyIsVisibleInsteadOfEmpty()
     {
         var text = Strings.Get("ThisKeyDoesNotExist");

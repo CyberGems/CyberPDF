@@ -68,6 +68,10 @@ public sealed class AboutDialog : Form
     private readonly ToolButton _checkUpdatesBtn = new();
     private readonly Label _headlineLabel = new();
     private readonly Label _statusLabel = new();
+    private readonly Panel _versionBadges = new();
+    private readonly VersionBadge _installedBadge = new(false);
+    private readonly Label _versionArrow = new();
+    private readonly VersionBadge _availableBadge = new(true);
     private readonly ToolButton _copyDiagBtn = new();
     private readonly ToolButton _donateBtn = new();
     private readonly ToolButton _starBtn = new();
@@ -236,6 +240,29 @@ public sealed class AboutDialog : Form
             }
         };
         Controls.Add(_statusLabel);
+
+        // Available update: installed badge → arrow → available badge. It
+        // shares the status row so the dialog keeps its original height.
+        _versionBadges.Bounds = new Rectangle(pad, y, innerW, S(20));
+        _versionBadges.BackColor = Color.Transparent;
+        _versionBadges.Visible = false;
+        var badgeFont = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point);
+        _installedBadge.Font = badgeFont;
+        _installedBadge.Height = S(20);
+        _installedBadge.Click += OpenAvailableRelease;
+        _versionArrow.Text = "→";
+        _versionArrow.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        _versionArrow.ForeColor = Theme.TextMuted;
+        _versionArrow.BackColor = Color.Transparent;
+        _versionArrow.AutoSize = true;
+        _versionArrow.Click += OpenAvailableRelease;
+        _availableBadge.Font = badgeFont;
+        _availableBadge.Height = S(20);
+        _availableBadge.Click += OpenAvailableRelease;
+        _versionBadges.Controls.Add(_installedBadge);
+        _versionBadges.Controls.Add(_versionArrow);
+        _versionBadges.Controls.Add(_availableBadge);
+        Controls.Add(_versionBadges);
         y += S(22);
 
         _checkUpdatesBtn.Icon = IconKind.Reload;
@@ -408,6 +435,45 @@ public sealed class AboutDialog : Form
         return panel;
     }
 
+    private void OpenAvailableRelease(object? sender, EventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_availableReleaseUrl))
+        {
+            OpenUrl(_availableReleaseUrl);
+        }
+    }
+
+    private void HideVersionBadges()
+    {
+        _versionBadges.Visible = false;
+    }
+
+    private void ShowVersionBadges(string installedVersion, string availableVersion)
+    {
+        var installed = installedVersion.TrimStart('v', 'V');
+        var available = availableVersion.TrimStart('v', 'V');
+        var installedText = "v" + installed;
+        var availableText = "v" + available;
+        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        var gap = (int)Math.Round(8 * scale);
+        var padding = (int)Math.Round(16 * scale);
+        var installedWidth = TextRenderer.MeasureText(installedText, _installedBadge.Font).Width + padding;
+        var availableWidth = TextRenderer.MeasureText(availableText, _availableBadge.Font).Width + padding;
+        var arrowWidth = TextRenderer.MeasureText(_versionArrow.Text, _versionArrow.Font).Width;
+        var totalWidth = installedWidth + gap + arrowWidth + gap + availableWidth;
+        var x = Math.Max(0, (_versionBadges.Width - totalWidth) / 2);
+        var y = Math.Max(0, (_versionBadges.Height - _installedBadge.Height) / 2);
+
+        _installedBadge.Bounds = new Rectangle(x, y, installedWidth, _installedBadge.Height);
+        _installedBadge.Text = installedText;
+        _installedBadge.AccessibleName = Strings.Format("InstalledVersion", installed);
+        _versionArrow.Bounds = new Rectangle(x + installedWidth + gap, (_versionBadges.Height - _versionArrow.Height) / 2, arrowWidth, _versionArrow.Height);
+        _availableBadge.Bounds = new Rectangle(_versionArrow.Right + gap, y, availableWidth, _availableBadge.Height);
+        _availableBadge.Text = availableText;
+        _availableBadge.AccessibleName = Strings.Format("AvailableVersion", available);
+        _versionBadges.Visible = true;
+    }
+
     private async Task CheckForUpdatesAsync()
     {
         if (_checking || IsDisposed)
@@ -419,6 +485,7 @@ public sealed class AboutDialog : Form
         _availableReleaseUrl = null;
         _checkUpdatesBtn.Enabled = false;
         _headlineLabel.Visible = false;
+        HideVersionBadges();
         _statusLabel.ForeColor = Theme.TextMuted;
         _statusLabel.Cursor = Cursors.Default;
         _statusLabel.Text = Strings.Get("UpdateChecking");
@@ -450,9 +517,10 @@ public sealed class AboutDialog : Form
                 remoteVersion > localVersion)
             {
                 _availableReleaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? $"{RepoUrl}/releases/latest" : htmlUrl;
-                _statusLabel.ForeColor = Theme.Accent;
-                _statusLabel.Cursor = Cursors.Hand;
-                _statusLabel.Text = Strings.Format("UpdateAvailable", tagName!.TrimStart('v', 'V'));
+                _headlineLabel.Text = Strings.Get("UpdateAvailableHeadline");
+                _headlineLabel.Visible = true;
+                ShowVersionBadges(AppVersion.Format(), tagName!.TrimStart('v', 'V'));
+                _statusLabel.Visible = false;
             }
             else
             {
@@ -653,6 +721,43 @@ public sealed class AboutDialog : Form
             _ownedImages.Clear();
         }
         base.Dispose(disposing);
+    }
+
+    private sealed class VersionBadge : Panel
+    {
+        private readonly bool _accent;
+
+        public VersionBadge(bool accent)
+        {
+            _accent = accent;
+            BackColor = Color.Transparent;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer,
+                true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var rect = ClientRectangle;
+            var radius = rect.Height / 2;
+            var fill = _accent ? Color.FromArgb(40, Theme.Accent) : Theme.SurfaceAlt;
+            var border = _accent ? Theme.Accent : Theme.BorderStrong;
+            var foreground = _accent ? Theme.Accent : Theme.TextMuted;
+            ThemePainter.FillRounded(e.Graphics, rect, radius, fill);
+            ThemePainter.DrawRounded(e.Graphics, rect, radius, border);
+            TextRenderer.DrawText(
+                e.Graphics,
+                Text,
+                Font,
+                rect,
+                foreground,
+                TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter |
+                TextFormatFlags.SingleLine |
+                TextFormatFlags.NoPadding);
+        }
     }
 
     [DllImport("user32.dll")]
