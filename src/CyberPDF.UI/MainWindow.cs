@@ -3829,7 +3829,13 @@ public sealed class MainWindow : Form
             return;
         }
         var work = monitorInfo.RcWork;
-        info.PtMaxPosition = new Point(work.Left, work.Top);
+        // ptMaxPosition is relative to the monitor's origin, not the virtual
+        // screen: absolute work coordinates push the maximized window off
+        // screen on any monitor whose work area starts away from 0,0, which
+        // is every secondary monitor with a docked taskbar.
+        info.PtMaxPosition = new Point(
+            work.Left - monitorInfo.RcMonitor.Left,
+            work.Top - monitorInfo.RcMonitor.Top);
         info.PtMaxSize = new Point(work.Right - work.Left, work.Bottom - work.Top);
         info.PtMaxTrackSize = info.PtMaxSize;
         Marshal.StructureToPtr(info, lParam, false);
@@ -3926,6 +3932,8 @@ public sealed class MainWindow : Form
     internal void ShowTabMenuForTest() => _tabStrip.ShowTabContextMenuForTest();
 
     internal bool SwitcherProbeRequested { get; set; }
+
+    internal bool MaximizeProbeRequested { get; set; }
 
     /// <summary>Opens the tab switcher popup so the probe can measure it.</summary>
     internal void ShowTabSwitcherForTest()

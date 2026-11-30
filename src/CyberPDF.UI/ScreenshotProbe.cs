@@ -54,6 +54,25 @@ internal static class ScreenshotProbe
     {
         Theme.Apply(Theme.CurrentTheme);
 
+        if (window.MaximizeProbeRequested)
+        {
+            Console.Error.WriteLine("shot: maximize branch entered");
+            await Task.Delay(500);
+            var before = window.Bounds;
+            Console.Error.WriteLine($"shot: maximize before={before} maximized={window.WindowState}");
+            window.WindowState = FormWindowState.Maximized;
+            await Task.Delay(600);
+            var area = Screen.FromControl(window).WorkingArea;
+            Console.Error.WriteLine(
+                $"shot: maximize after bounds={window.Bounds} windowState={window.WindowState} area={area} "
+                + $"insideArea={area.Contains(window.Bounds)} widthMatches={window.Width == area.Width} heightMatches={window.Height == area.Height}");
+            window.WindowState = FormWindowState.Normal;
+            await Task.Delay(600);
+            Console.Error.WriteLine(
+                $"shot: maximize restored bounds={window.Bounds} backToOriginal={window.Bounds == before}");
+            return;
+        }
+
         if (window.SwitcherProbeRequested)
         {
             Console.Error.WriteLine("shot: switcher branch entered");
