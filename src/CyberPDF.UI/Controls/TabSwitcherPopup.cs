@@ -29,6 +29,7 @@ public sealed class TabSwitcherPopup : Form
     private int _focusedRow;
     private Point _clampAnchor;
     private bool _clampEnabled;
+    private float _chromeScale = 1f;
 
     public TabSwitcherPopup()
     {
@@ -37,50 +38,23 @@ public sealed class TabSwitcherPopup : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96f, 96f);
+        // The framework's per-monitor DPI handling makes a top-level borderless
+        // form flap between the system and monitor DPI contexts, rescaling it
+        // visibly on every move. Scaling is done manually instead: the popup
+        // is authored at 96 DPI and rescaled once for the anchor monitor
+        // before it is shown, so nothing ever rescales it again.
+        AutoScaleMode = AutoScaleMode.None;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         KeyPreview = true;
         DoubleBuffered = true;
         Padding = new Padding(1);
 
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        ClientSize = new Size((int)Math.Round(440 * scale), (int)Math.Round(330 * scale));
+        LayoutChrome(1f);
 
-        _titleLabel.AutoSize = false;
-        _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _titleLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _titleLabel.Bounds = new Rectangle((int)Math.Round(10 * scale), (int)Math.Round(9 * scale), (int)Math.Round(280 * scale), (int)Math.Round(18 * scale));
-
-        _countLabel.AutoSize = false;
-        _countLabel.TextAlign = ContentAlignment.MiddleRight;
-        _countLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _countLabel.Bounds = new Rectangle(ClientSize.Width - (int)Math.Round(60 * scale), (int)Math.Round(9 * scale), (int)Math.Round(50 * scale), (int)Math.Round(18 * scale));
-
-        _searchBox.Bounds = new Rectangle(
-            (int)Math.Round(10 * scale),
-            (int)Math.Round(32 * scale),
-            ClientSize.Width - (int)Math.Round(20 * scale),
-            (int)Math.Round(30 * scale));
         _searchBox.TextChanged += (_, _) => RebuildRows();
 
-        _listPanel.Bounds = new Rectangle(
-            (int)Math.Round(6 * scale),
-            (int)Math.Round(68 * scale),
-            ClientSize.Width - (int)Math.Round(12 * scale),
-            ClientSize.Height - (int)Math.Round(68 * scale) - (int)Math.Round(46 * scale));
-        _listPanel.AutoScroll = true;
-        _listPanel.BorderStyle = BorderStyle.None;
-
-        var footerWidth = ClientSize.Width - (int)Math.Round(20 * scale);
-        var buttonWidth = (footerWidth - (int)Math.Round(8 * scale)) / 2;
         _closeDuplicatesButton.FlatStyle = FlatStyle.Flat;
         _closeDuplicatesButton.FlatAppearance.BorderSize = 0;
-        _closeDuplicatesButton.Bounds = new Rectangle(
-            (int)Math.Round(10 * scale),
-            ClientSize.Height - (int)Math.Round(40 * scale),
-            buttonWidth,
-            (int)Math.Round(30 * scale));
         _closeDuplicatesButton.Click += (_, _) =>
         {
             CloseDuplicatesRequested?.Invoke(this, EventArgs.Empty);
@@ -89,35 +63,19 @@ public sealed class TabSwitcherPopup : Form
 
         _closeAllButton.FlatStyle = FlatStyle.Flat;
         _closeAllButton.FlatAppearance.BorderSize = 0;
-        _closeAllButton.Bounds = new Rectangle(
-            (int)Math.Round(10 * scale) + buttonWidth + (int)Math.Round(8 * scale),
-            ClientSize.Height - (int)Math.Round(40 * scale),
-            buttonWidth,
-            (int)Math.Round(30 * scale));
         _closeAllButton.Click += (_, _) => SetConfirming(true);
 
         _confirmLabel.AutoSize = false;
         _confirmLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _confirmLabel.Bounds = _closeAllButton.Bounds;
         _confirmLabel.Visible = false;
 
         _cancelButton.FlatStyle = FlatStyle.Flat;
         _cancelButton.FlatAppearance.BorderColor = Theme.Border;
-        _cancelButton.Bounds = new Rectangle(
-            ClientSize.Width - (int)Math.Round(190 * scale),
-            ClientSize.Height - (int)Math.Round(40 * scale),
-            (int)Math.Round(85 * scale),
-            (int)Math.Round(30 * scale));
         _cancelButton.Visible = false;
         _cancelButton.Click += (_, _) => SetConfirming(false);
 
         _confirmButton.FlatStyle = FlatStyle.Flat;
         _confirmButton.FlatAppearance.BorderColor = Theme.Accent;
-        _confirmButton.Bounds = new Rectangle(
-            ClientSize.Width - (int)Math.Round(100 * scale),
-            ClientSize.Height - (int)Math.Round(40 * scale),
-            (int)Math.Round(90 * scale),
-            (int)Math.Round(30 * scale));
         _confirmButton.Visible = false;
         _confirmButton.Click += (_, _) =>
         {
@@ -137,6 +95,77 @@ public sealed class TabSwitcherPopup : Form
         // A borderless popup only resizes when the framework rescales it, so
         // every resize re-runs the anchor-monitor clamp.
         Resize += (_, _) => ClampNow();
+    }
+
+    /// <summary>
+    /// Scales the whole popup for one monitor. Must be called before Show with
+    /// the anchor monitor's DPI: the constructor-time
+    /// <see cref="Control.DeviceDpi"/> is the system DPI, not the DPI of the
+    /// monitor the popup opens on, and with per-monitor auto scaling the form
+    /// rescales itself visibly while it is already on screen.
+    /// </summary>
+    public void SetChromeScale(float scale)
+    {
+        _chromeScale = scale <= 0 ? 1f : scale;
+        LayoutChrome(_chromeScale);
+        RebuildRows();
+    }
+
+    /// <summary>Places every chrome control for one scale factor.</summary>
+    private void LayoutChrome(float scale)
+    {
+        ClientSize = new Size((int)Math.Round(440 * scale), (int)Math.Round(330 * scale));
+
+        _titleLabel.AutoSize = false;
+        _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _titleLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _titleLabel.Bounds = new Rectangle((int)Math.Round(10 * scale), (int)Math.Round(9 * scale), (int)Math.Round(280 * scale), (int)Math.Round(18 * scale));
+
+        _countLabel.AutoSize = false;
+        _countLabel.TextAlign = ContentAlignment.MiddleRight;
+        _countLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _countLabel.Bounds = new Rectangle(ClientSize.Width - (int)Math.Round(60 * scale), (int)Math.Round(9 * scale), (int)Math.Round(50 * scale), (int)Math.Round(18 * scale));
+
+        _searchBox.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale),
+            (int)Math.Round(32 * scale),
+            ClientSize.Width - (int)Math.Round(20 * scale),
+            (int)Math.Round(30 * scale));
+
+        _listPanel.Bounds = new Rectangle(
+            (int)Math.Round(6 * scale),
+            (int)Math.Round(68 * scale),
+            ClientSize.Width - (int)Math.Round(12 * scale),
+            ClientSize.Height - (int)Math.Round(68 * scale) - (int)Math.Round(46 * scale));
+        _listPanel.AutoScroll = true;
+        _listPanel.BorderStyle = BorderStyle.None;
+
+        var footerWidth = ClientSize.Width - (int)Math.Round(20 * scale);
+        var buttonWidth = (footerWidth - (int)Math.Round(8 * scale)) / 2;
+        _closeDuplicatesButton.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            buttonWidth,
+            (int)Math.Round(30 * scale));
+
+        _closeAllButton.Bounds = new Rectangle(
+            (int)Math.Round(10 * scale) + buttonWidth + (int)Math.Round(8 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            buttonWidth,
+            (int)Math.Round(30 * scale));
+        _confirmLabel.Bounds = _closeAllButton.Bounds;
+
+        _cancelButton.Bounds = new Rectangle(
+            ClientSize.Width - (int)Math.Round(190 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            (int)Math.Round(85 * scale),
+            (int)Math.Round(30 * scale));
+
+        _confirmButton.Bounds = new Rectangle(
+            ClientSize.Width - (int)Math.Round(100 * scale),
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            (int)Math.Round(90 * scale),
+            (int)Math.Round(30 * scale));
     }
 
     /// <summary>
@@ -243,7 +272,7 @@ public sealed class TabSwitcherPopup : Form
         _rows.Clear();
 
         var query = _searchBox.Text.Trim();
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        var scale = _chromeScale;
         var rowHeight = (int)Math.Round(44 * scale);
         var width = _listPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
         var y = 0;
@@ -259,7 +288,7 @@ public sealed class TabSwitcherPopup : Form
                 continue;
             }
 
-            var row = new SwitcherRow(tab, index, index == _activeIndex)
+            var row = new SwitcherRow(tab, index, index == _activeIndex, scale)
             {
                 Bounds = new Rectangle(0, y, Math.Max(1, width), rowHeight),
                 Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right,
@@ -325,15 +354,17 @@ public sealed class TabSwitcherPopup : Form
     {
         private readonly DocumentTabItem _tab;
         private readonly bool _active;
+        private readonly float _scale;
         private bool _hovered;
         private bool _hoverClose;
         private Rectangle _closeRect;
 
-        public SwitcherRow(DocumentTabItem tab, int index, bool active)
+        public SwitcherRow(DocumentTabItem tab, int index, bool active, float scale)
         {
             _tab = tab;
             Index = index;
             _active = active;
+            _scale = scale <= 0 ? 1f : scale;
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer
@@ -417,7 +448,7 @@ public sealed class TabSwitcherPopup : Form
                 ThemePainter.FillRounded(g, ClientRectangle, 4, back);
             }
 
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var scale = _scale;
             var iconSize = (int)Math.Round(14 * scale);
             var iconRect = new Rectangle(
                 (int)Math.Round(9 * scale),

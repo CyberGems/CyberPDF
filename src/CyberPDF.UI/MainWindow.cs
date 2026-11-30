@@ -1766,15 +1766,14 @@ public sealed class MainWindow : Form
 
         var anchor = _tabStrip.SwitcherAnchor;
         popup.StartPosition = FormStartPosition.Manual;
-        // Show at the raw anchor first so the popup is realized on the anchor's
-        // monitor, then let it clamp itself: WinForms rescales the form while
-        // the DPI settles, so the clamp has to follow the final size instead
-        // of a one-shot check, like the context menus do.
+        // Scale for the anchor monitor's own DPI before showing: the popup is
+        // authored at 96 DPI and never rescaled afterwards, so it paints at
+        // its final size from the first frame instead of jumping while the
+        // framework's per-monitor DPI handling settles.
+        popup.SetChromeScale(ScaleForPoint(anchor));
         popup.Location = anchor;
         popup.Show(this);
-        Console.Error.WriteLine($"switcher: anchor={anchor} afterShow={popup.Bounds}");
         popup.ClampTo(anchor);
-        Console.Error.WriteLine($"switcher: clamped to {popup.Bounds}");
         popup.FocusSearch();
         _tabSwitcher = popup;
     }
@@ -3871,8 +3870,40 @@ public sealed class MainWindow : Form
 
     private const int MonitorDefaultToNearest = 2;
 
+    private const int MonitorFromPointDefaultToNearest = 2;
+
+    private const int MonitorDpiEffective = 0;
+
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr handle, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(PointStruct point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int type, ref uint dpiX, ref uint dpiY);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointStruct
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>Scale factor of the monitor that contains a screen point.</summary>
+    private static float ScaleForPoint(Point point)
+    {
+        var monitor = MonitorFromPoint(new PointStruct { X = point.X, Y = point.Y }, MonitorFromPointDefaultToNearest);
+        if (monitor == IntPtr.Zero)
+        {
+            return 1f;
+        }
+        uint dpiX = 0;
+        uint dpiY = 0;
+        return GetDpiForMonitor(monitor, MonitorDpiEffective, ref dpiX, ref dpiY) == 0 && dpiX > 0
+            ? dpiX / 96f
+            : 1f;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
