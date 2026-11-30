@@ -3784,6 +3784,23 @@ public sealed class MainWindow : Form
         }
     }
 
+    private const int WsExComposited = 0x02000000;
+
+    /// <summary>
+    /// Composited painting: USER paints the window and its children into one
+    /// surface, so restoring from minimized or a state change does not flash
+    /// the background between the individual child repaints.
+    /// </summary>
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WsExComposited;
+            return cp;
+        }
+    }
+
     /// <summary>
     /// Receives the inter-process handoff used by the single-instance rule: a
     /// second launch sends WM_COPYDATA with the document to open.

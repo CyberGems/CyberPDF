@@ -70,6 +70,15 @@ internal static class ScreenshotProbe
             await Task.Delay(600);
             Console.Error.WriteLine(
                 $"shot: maximize restored bounds={window.Bounds} backToOriginal={window.Bounds == before}");
+            // Same cycle through minimize: this is the path the restore
+            // flicker report is about, so the bounds must come back intact.
+            window.WindowState = FormWindowState.Minimized;
+            await Task.Delay(400);
+            Console.Error.WriteLine($"shot: minimize bounds={window.Bounds} visible={window.Visible}");
+            window.WindowState = FormWindowState.Normal;
+            await Task.Delay(400);
+            Console.Error.WriteLine(
+                $"shot: minimize restored bounds={window.Bounds} backToOriginal={window.Bounds == before} visible={window.Visible}");
             return;
         }
 
