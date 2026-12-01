@@ -293,7 +293,7 @@ public sealed partial class MainWindow : Form
         ConfigureWindowButton(_moreButton, IconKind.Dots, Strings.Get("MoreOptions"), ShowMoreMenu);
         ConfigureWindowButton(_themeButton, IconKind.ThemeDefault, Strings.Get("ChangeTheme"), CycleTheme);
         ConfigureWindowButton(_minimizeButton, IconKind.Minimize, Strings.Get("Minimize"),
-            () => RunWithoutPaint(() => WindowState = FormWindowState.Minimized));
+            () => WindowState = FormWindowState.Minimized);
         ConfigureWindowButton(_maximizeButton, IconKind.Maximize, Strings.Get("Maximize"), ToggleMaximize);
         ConfigureWindowButton(_closeButton, IconKind.Close, Strings.Get("CloseWindow"), Close);
         _closeButton.IsDanger = true;
@@ -3330,11 +3330,9 @@ public sealed partial class MainWindow : Form
 
     private void ToggleMaximize()
     {
-        // Same flicker-free transition as the restore path: one clean frame.
-        RunWithoutPaint(() =>
-            WindowState = WindowState == FormWindowState.Maximized
-                ? FormWindowState.Normal
-                : FormWindowState.Maximized);
+        WindowState = WindowState == FormWindowState.Maximized
+            ? FormWindowState.Normal
+            : FormWindowState.Maximized;
     }
 
     /// <summary>
@@ -3787,8 +3785,22 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    private bool _wasMinimized;
-    private bool _paintSuspended;
+    private const int WsExComposited = 0x02000000;
+
+    /// <summary>
+    /// Composited painting: USER paints the window and its children into one
+    /// surface, so restoring from minimized or a state change does not flash
+    /// the background between the individual child repaints.
+    /// </summary>
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WsExComposited;
+            return cp;
+        }
+    }
 
     /// <summary>
     /// Receives the inter-process handoff used by the single-instance rule: a
@@ -3821,83 +3833,7 @@ public sealed partial class MainWindow : Form
         {
             _moveLoopExits++;
         }
-        else if (m.Msg == WmSize && (long)m.WParam == SizeMinimized)
-        {
-            _wasMinimized = true;
-        }
-        else if (m.Msg == WmSize && _wasMinimized && (long)m.WParam is SizeRestored or SizeMaximized)
-        {
-            // Leaving the minimized state repaints the chrome in waves, which
-            // is the restore flicker. Paint everything suspended, let the
-            // state change finish, then show one clean frame.
-            _wasMinimized = false;
-            var wrapped = m;
-            RunWithoutPaint(() => base.WndProc(ref wrapped));
-            m = wrapped;
-            return;
-        }
         base.WndProc(ref m);
-    }
-
-    private const int WmSetRedraw = 0x000B;
-    private const int WmSize = 0x0005;
-    private const long SizeMinimized = 1;
-    private const long SizeRestored = 0;
-    private const long SizeMaximized = 2;
-
-    private const uint RdwInvalidate = 0x0001;
-    private const uint RdwErase = 0x0004;
-    private const uint RdwAllChildren = 0x0080;
-    private const uint RdwUpdateNow = 0x0100;
-    private const uint RdwFrame = 0x0400;
-
-    [DllImport("user32.dll")]
-    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
-
-    private void SuspendPaint()
-    {
-        if (_paintSuspended || !IsHandleCreated)
-        {
-            return;
-        }
-        _paintSuspended = true;
-        SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
-    }
-
-    private void ResumePaint()
-    {
-        if (!_paintSuspended || !IsHandleCreated)
-        {
-            return;
-        }
-        _paintSuspended = false;
-        SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
-        RedrawWindow(
-            Handle,
-            IntPtr.Zero,
-            IntPtr.Zero,
-            RdwInvalidate | RdwErase | RdwAllChildren | RdwFrame | RdwUpdateNow);
-    }
-
-    /// <summary>
-    /// Runs a state change with painting suspended. The resume is posted, so
-    /// it fires after the change and any deferred WinForms work has settled,
-    /// and the user sees one clean frame instead of the intermediate waves.
-    /// </summary>
-    private void RunWithoutPaint(Action action)
-    {
-        SuspendPaint();
-        try
-        {
-            action();
-        }
-        finally
-        {
-            if (IsHandleCreated)
-            {
-                BeginInvoke(new Action(ResumePaint));
-            }
-        }
     }
 
     private void AdjustMaximizedBounds(IntPtr lParam)
