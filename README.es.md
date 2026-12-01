@@ -72,6 +72,8 @@ CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Ch
 
 _Ventana del lector en tema predeterminado con el panel lateral (marcadores personales e índice del documento) y un resaltado guardado._
 
+Consulta la galería completa de capturas en [cybergems.org](https://cybergems.org/es/apps/cyberpdf#capturas).
+
 ---
 
 ## 📕 ¿Por qué CyberPDF?

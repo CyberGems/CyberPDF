@@ -72,6 +72,8 @@ CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. I
 
 _Reader window in Default theme with the side panel (personal bookmarks and document outline) and a saved text highlight._
 
+See the full screenshot gallery on [cybergems.org](https://cybergems.org/apps/cyberpdf#screenshots).
+
 ---
 
 ## 📕 Why CyberPDF?
