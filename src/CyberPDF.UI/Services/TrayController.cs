@@ -43,6 +43,7 @@ public sealed class TrayController : IDisposable
     private readonly Action<string> _onOpenRecent;
     private readonly Action _onSettings;
     private readonly Action<bool> _onAbout;
+    private readonly Action _onCheckUpdates;
     private readonly Action _onExit;
     private readonly NotifyIcon _notifyIcon;
     private readonly System.Windows.Forms.Timer _iconWatchdog;
@@ -67,6 +68,7 @@ public sealed class TrayController : IDisposable
         Action<string> onOpenRecent,
         Action onSettings,
         Action<bool> onAbout,
+        Action onCheckUpdates,
         Action onExit)
     {
         _ownerHandle = ownerHandle;
@@ -77,6 +79,7 @@ public sealed class TrayController : IDisposable
         _onOpenRecent = onOpenRecent;
         _onSettings = onSettings;
         _onAbout = onAbout;
+        _onCheckUpdates = onCheckUpdates;
         _onExit = onExit;
 
         _notifyIcon = new NotifyIcon
@@ -212,7 +215,7 @@ public sealed class TrayController : IDisposable
             new(Strings.Get("TrayChangelog"), () => OpenExternal(ReleasesUrl), IconKind.Tag),
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayAbout"), () => _onAbout(false), IconKind.Info),
-            new(Strings.Get("TrayCheckUpdates"), () => _onAbout(true), IconKind.Reload),
+            new(Strings.Get("TrayCheckUpdates"), _onCheckUpdates, IconKind.Reload),
         };
         var suiteItems = new List<ContextMenuItem>
         {

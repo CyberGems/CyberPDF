@@ -45,6 +45,7 @@ public sealed class SettingsDialog : Form
 
     private readonly ToolButton _restoreSessionBtn = new();
     private readonly ToolButton _rememberPosBtn = new();
+    private readonly ToolButton _autoUpdateBtn = new();
     private readonly List<ToolButton> _closeBehaviorButtons = new();
     private readonly List<ThemeCard> _themeCards = new();
     private readonly List<ToolButton> _langButtons = new();
@@ -243,6 +244,14 @@ public sealed class SettingsDialog : Form
             _closeBehaviorButtons.Add(button);
         }
         AddRowLabels("CloseBehaviorLabel", "CloseBehaviorDesc", width, 116, section: 0);
+
+        _autoUpdateBtn.Click += (_, _) =>
+        {
+            _settings.AutoCheckForUpdates = !_settings.AutoCheckForUpdates;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddToggleRow(_autoUpdateBtn, "TitleAutoUpdate", "AutoUpdateDesc", width, 204, section: 0);
     }
 
     private void BuildAppearanceSection(int width)
@@ -456,6 +465,11 @@ public sealed class SettingsDialog : Form
         _rememberPosBtn.Icon = _settings.RememberPagePosition ? IconKind.Check : IconKind.None;
         _rememberPosBtn.IsActive = _settings.RememberPagePosition;
         _rememberPosBtn.AccessibleName = Strings.Get("TitleRememberPage");
+
+        _autoUpdateBtn.Text = Strings.Get(_settings.AutoCheckForUpdates ? "ToggleOn" : "ToggleOff");
+        _autoUpdateBtn.Icon = _settings.AutoCheckForUpdates ? IconKind.Check : IconKind.None;
+        _autoUpdateBtn.IsActive = _settings.AutoCheckForUpdates;
+        _autoUpdateBtn.AccessibleName = Strings.Get("TitleAutoUpdate");
 
         var closeBehavior = CloseBehaviors.Normalize(_settings.CloseBehavior);
         var closeKeys = new[] { "CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit" };

@@ -30,6 +30,15 @@ public sealed class AppSettings
     public bool RememberPagePosition { get; set; } = true;
 
     /// <summary>
+    /// Checks GitHub once, shortly after the window opens. Manual checks from
+    /// About and the tray remain available when this is off.
+    /// </summary>
+    public bool AutoCheckForUpdates { get; set; } = true;
+
+    /// <summary>Release tag the user chose to skip, without the leading v.</summary>
+    public string? SkippedUpdateVersion { get; set; }
+
+    /// <summary>
     /// Whether the side panel is open, for documents that were never opened
     /// before. A document with its own choice in <see cref="DocumentViewState"/>
     /// overrides this.
