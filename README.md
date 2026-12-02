@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CyberGems/CyberPDF">
-    <img src="https://raw.githubusercontent.com/CyberGems/CyberPDF/main/src/CyberPDF.UI/Assets/CyberPDF.png" width="120" alt="CyberPDF" />
+    <img src="https://cybergems.org/banners/cyberpdf.png" alt="Fast, lightweight PDF reader on PDFium" />
   </a>
 </p>
 
