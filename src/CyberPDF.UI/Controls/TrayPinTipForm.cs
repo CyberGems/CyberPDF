@@ -1,0 +1,368 @@
+using CyberPDF.Common.I18n;
+using CyberPDF.UI.Theming;
+
+namespace CyberPDF.UI.Controls;
+
+/// <summary>
+/// Frameless bottom-right popup explaining how to keep CyberPDF visible on the
+/// Windows taskbar, themed across Default, Gray, and Light palettes.
+/// </summary>
+internal sealed class TrayPinTipForm : Form
+{
+    private readonly bool _automatic;
+    private readonly Action<bool> _onMarkSeen;
+    private readonly Action<string> _openExternal;
+    private readonly Image? _appIcon;
+    private readonly TrayPinAnimationPanel _animPanel;
+    private readonly ToolButton _closeButton;
+    private readonly ToolButton _gotItButton;
+    private readonly AccentActionButton _openSettingsButton;
+    private readonly PinCheckRow _dontShowRow;
+    private readonly int _pad;
+    private readonly float _scale;
+
+    public TrayPinTipForm(bool automatic, Action<bool> onMarkSeen, Action<string> openExternal)
+    {
+        _automatic = automatic;
+        _onMarkSeen = onMarkSeen;
+        _openExternal = openExternal;
+
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        TopMost = true;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        DoubleBuffered = true;
+        KeyPreview = true;
+
+        _scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+        int S(int px) => (int)Math.Round(px * _scale);
+        _pad = S(16);
+
+        var width = S(380);
+        var contentW = width - _pad * 2;
+        _appIcon = TrayPinAnimationPanel.LoadEmbeddedAppIcon();
+
+        _closeButton = new ToolButton
+        {
+            Icon = IconKind.Close,
+            Bounds = new Rectangle(width - _pad - S(26), S(14), S(26), S(26)),
+            IsWindowChrome = true,
+            IsDanger = true,
+            CornerRadius = 7,
+            AccessibleName = Strings.Get("TrayPinClose"),
+        };
+        _closeButton.Click += (_, _) => Dismiss();
+        Controls.Add(_closeButton);
+
+        var y = S(15) + S(34) + S(10) + S(44) + S(10);
+        _animPanel = new TrayPinAnimationPanel(_appIcon)
+        {
+            Bounds = new Rectangle(_pad, y, contentW, S(114)),
+        };
+        Controls.Add(_animPanel);
+        y += S(114) + S(10);
+
+        _dontShowRow = new PinCheckRow(_scale)
+        {
+            Bounds = new Rectangle(_pad, y, contentW, S(24)),
+            Visible = _automatic,
+        };
+        Controls.Add(_dontShowRow);
+        if (_automatic)
+        {
+            y += S(24) + S(8);
+        }
+
+        _gotItButton = new ToolButton
+        {
+            ShowBorder = true,
+            CornerRadius = 8,
+        };
+        _gotItButton.Click += (_, _) => Dismiss();
+        Controls.Add(_gotItButton);
+
+        _openSettingsButton = new AccentActionButton(_scale);
+        _openSettingsButton.Click += (_, _) =>
+        {
+            PersistSeenIfChecked();
+            _openExternal("ms-settings:taskbar");
+            Close();
+        };
+        Controls.Add(_openSettingsButton);
+
+        var btnH = S(32);
+        var settingsW = Math.Max(S(172), TextRenderer.MeasureText(Strings.Get("TrayPinOpenSettings"), Font).Width + S(26));
+        var gotItW = Math.Max(S(78), TextRenderer.MeasureText(Strings.Get("TrayPinGotIt"), Font).Width + S(24));
+        _openSettingsButton.Bounds = new Rectangle(width - _pad - settingsW, y, settingsW, btnH);
+        _gotItButton.Bounds = new Rectangle(_openSettingsButton.Left - S(8) - gotItW, y, gotItW, btnH);
+
+        var totalH = y + btnH + S(15);
+        ClientSize = new Size(width, totalH);
+        ApplyTheme();
+        RefreshLanguage();
+        PositionBottomRight();
+
+        Theme.Changed += OnThemeChanged;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    public void Present()
+    {
+        PositionBottomRight();
+        if (!Visible)
+        {
+            Show();
+        }
+        else
+        {
+            Refresh();
+        }
+    }
+
+    public void RefreshLanguage()
+    {
+        Text = Strings.Get("TrayPinTitle");
+        _closeButton.AccessibleName = Strings.Get("TrayPinClose");
+        _dontShowRow.LabelText = Strings.Get("TrayPinDontShow");
+        _gotItButton.Text = Strings.Get("TrayPinGotIt");
+        _openSettingsButton.LabelText = Strings.Get("TrayPinOpenSettings");
+        Invalidate();
+    }
+
+    private void PositionBottomRight()
+    {
+        var work = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
+        var mx = (int)Math.Round(12 * _scale);
+        var my = (int)Math.Round(10 * _scale);
+        Location = new Point(
+            Math.Max(work.Left + mx, work.Right - mx - Width),
+            Math.Max(work.Top + my, work.Bottom - my - Height));
+    }
+
+    private void OnThemeChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            BeginInvoke(ApplyTheme);
+            return;
+        }
+        ApplyTheme();
+    }
+
+    private void ApplyTheme()
+    {
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
+        _closeButton.Invalidate();
+        _gotItButton.Invalidate();
+        _openSettingsButton.Invalidate();
+        _dontShowRow.Invalidate();
+        _animPanel.Invalidate();
+        Invalidate();
+    }
+
+    private void PersistSeenIfChecked()
+    {
+        if (_automatic && _dontShowRow.Checked)
+        {
+            _onMarkSeen(true);
+        }
+    }
+
+    private void Dismiss()
+    {
+        PersistSeenIfChecked();
+        Close();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape)
+        {
+            Dismiss();
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        int S(int px) => (int)Math.Round(px * _scale);
+
+        var cardRect = new Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        ThemePainter.FillRounded(g, cardRect, S(14), Theme.Surface);
+        ThemePainter.DrawRounded(g, cardRect, S(14), Theme.BorderStrong);
+
+        // App badge
+        var badgeRect = new Rectangle(_pad, S(15), S(34), S(34));
+        ThemePainter.FillRounded(g, badgeRect, S(9), Color.FromArgb(32, Theme.Accent));
+        ThemePainter.DrawRounded(g, badgeRect, S(9), Color.FromArgb(95, Theme.Accent));
+        if (_appIcon != null)
+        {
+            g.DrawImage(_appIcon, new Rectangle(badgeRect.X + S(6), badgeRect.Y + S(6), S(22), S(22)));
+        }
+
+        // Title
+        var titleRect = new Rectangle(badgeRect.Right + S(10), S(14), _closeButton.Left - badgeRect.Right - S(16), S(36));
+        using (var titleFont = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point))
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("TrayPinTitle"),
+                titleFont,
+                titleRect,
+                Theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+        }
+
+        // Description body
+        var bodyTop = badgeRect.Bottom + S(10);
+        var bodyRect = new Rectangle(_pad, bodyTop, ClientSize.Width - _pad * 2, S(46));
+        var displayText = $"{Strings.Get("TrayPinBodyBefore")}[^]{Strings.Get("TrayPinBodyAfter")}";
+        TextRenderer.DrawText(
+            g,
+            displayText,
+            Font,
+            bodyRect,
+            Theme.TextMuted,
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Theme.Changed -= OnThemeChanged;
+            _appIcon?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private sealed class AccentActionButton : Control
+    {
+        private readonly float _scale;
+        private bool _hovered;
+        private bool _pressed;
+
+        public AccentActionButton(float scale)
+        {
+            _scale = scale;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint,
+                true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        public string LabelText { get; set; } = string.Empty;
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            var alpha = _pressed ? 210 : _hovered ? 235 : 255;
+            ThemePainter.FillRounded(g, r, (int)Math.Round(8 * _scale), Color.FromArgb(alpha, Theme.Accent));
+            using var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
+            TextRenderer.DrawText(
+                g,
+                LabelText,
+                boldFont,
+                ClientRectangle,
+                Theme.AccentText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+
+    private sealed class PinCheckRow : Control
+    {
+        private readonly float _scale;
+        private bool _checked;
+        private bool _hovered;
+
+        public PinCheckRow(float scale)
+        {
+            _scale = scale;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint,
+                true);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        public string LabelText { get; set; } = string.Empty;
+        public bool Checked { get => _checked; set { _checked = value; Invalidate(); } }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Checked = !Checked; base.OnMouseClick(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space)
+            {
+                Checked = !Checked;
+                e.Handled = true;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            int S(int px) => (int)Math.Round(px * _scale);
+            var boxSize = S(15);
+            var box = new Rectangle(1, (Height - boxSize) / 2, boxSize, boxSize);
+            if (_checked)
+            {
+                ThemePainter.FillRounded(g, box, S(4), Theme.Accent);
+                Icons.Draw(g, IconKind.Check, Rectangle.Inflate(box, -S(2), -S(2)), Theme.AccentText, 1.6f);
+            }
+            else
+            {
+                ThemePainter.FillRounded(g, box, S(4), Theme.SurfaceAlt);
+                ThemePainter.DrawRounded(g, box, S(4), _hovered || Focused ? Theme.Accent : Theme.BorderStrong);
+            }
+            var textRect = new Rectangle(box.Right + S(8), 0, Math.Max(10, Width - box.Right - S(8)), Height);
+            TextRenderer.DrawText(
+                g,
+                LabelText,
+                Font,
+                textRect,
+                Theme.TextMuted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+}

@@ -37,9 +37,25 @@ public sealed class SettingsStore
     private static readonly JsonTypeInfo<AppSettings> ReadInfo =
         (JsonTypeInfo<AppSettings>)ReadOptions.GetTypeInfo(typeof(AppSettings));
 
+    private static readonly HashSet<string> StickyTrayPinSeenPaths = new(StringComparer.OrdinalIgnoreCase);
+
     public SettingsStore(string? filePath = null)
     {
         FilePath = filePath ?? Path.Combine(AppPaths.DataDirectory, "settings.json");
+    }
+
+    public void MarkTrayPinTipSeen()
+    {
+        lock (StickyTrayPinSeenPaths)
+        {
+            StickyTrayPinSeenPaths.Add(Path.GetFullPath(FilePath));
+        }
+        var current = Load();
+        if (!current.HasSeenTrayPinTip)
+        {
+            current.HasSeenTrayPinTip = true;
+            Save(current);
+        }
     }
 
     public string FilePath { get; }
@@ -71,6 +87,13 @@ public sealed class SettingsStore
     {
         try
         {
+            lock (StickyTrayPinSeenPaths)
+            {
+                if (StickyTrayPinSeenPaths.Contains(Path.GetFullPath(FilePath)))
+                {
+                    settings.HasSeenTrayPinTip = true;
+                }
+            }
             var directory = Path.GetDirectoryName(FilePath);
             if (!string.IsNullOrEmpty(directory))
             {

@@ -95,6 +95,8 @@ public sealed class AppSettings
     public int? WindowHeight { get; set; }
 
     public bool WindowMaximized { get; set; }
+
+    public bool HasSeenTrayPinTip { get; set; }
 }
 
 /// <summary>Allowed window close actions persisted in settings.</summary>

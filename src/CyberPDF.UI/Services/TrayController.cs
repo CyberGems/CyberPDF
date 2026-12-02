@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
 using CyberPDF.Common.Shell;
 using CyberPDF.UI.Controls;
 using CyberPDF.UI.Theming;
@@ -52,6 +53,8 @@ public sealed class TrayController : IDisposable
     private readonly TrayClickGuard _menuReopenGuard = new(350);
 
     private ThemedContextMenu? _activeMenu;
+    private TrayPinTipForm? _trayPinTipForm;
+    private System.Windows.Forms.Timer? _trayPinTipTimer;
     private string? _lastSegment;
     private bool _disposed;
     private bool _isClosing;
@@ -95,6 +98,8 @@ public sealed class TrayController : IDisposable
         _iconWatchdog = new System.Windows.Forms.Timer { Interval = (int)IconWatchdogInterval.TotalMilliseconds };
         _iconWatchdog.Tick += (_, _) => CheckShellRegistration();
         _iconWatchdog.Start();
+
+        ScheduleTrayPinTipIfUnseen();
     }
 
     public void UpdateTooltip(string? activeSegment)
@@ -208,7 +213,7 @@ public sealed class TrayController : IDisposable
         {
             new(Strings.Get("GitHubStar"), () => StarFromTrayAsync(), IconKind.Star),
             ContextMenuItem.Separator(),
-            new(Strings.Get("TrayPinIcon"), () => OpenExternal("ms-settings:taskbar"), IconKind.Pin),
+            new(Strings.Get("TrayPinIcon"), () => ShowTrayPinTip(automatic: false), IconKind.Pin),
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayHelp"), () => OpenExternal(isSpanish ? WikiEsUrl : WikiUrl), IconKind.BookOpen),
             new(Strings.Get("TrayFaq"), () => OpenExternal(isSpanish ? FaqEsUrl : FaqUrl), IconKind.Help),
@@ -376,6 +381,71 @@ public sealed class TrayController : IDisposable
         }
     }
 
+    private void ScheduleTrayPinTipIfUnseen()
+    {
+        var args = Environment.GetCommandLineArgs();
+        if (args.Any(a => a.StartsWith("--screenshot", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--tray-menu", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--diagnostics", StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+        if (new SettingsStore().Load().HasSeenTrayPinTip)
+        {
+            return;
+        }
+        _trayPinTipTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+        _trayPinTipTimer.Tick += (_, _) =>
+        {
+            _trayPinTipTimer?.Stop();
+            _trayPinTipTimer?.Dispose();
+            _trayPinTipTimer = null;
+            if (!_disposed && !new SettingsStore().Load().HasSeenTrayPinTip)
+            {
+                ShowTrayPinTip(automatic: true);
+            }
+        };
+        _trayPinTipTimer.Start();
+    }
+
+    public void ShowTrayPinTip(bool automatic)
+    {
+        if (_disposed || _isClosing)
+        {
+            return;
+        }
+        _trayPinTipTimer?.Stop();
+        _trayPinTipTimer?.Dispose();
+        _trayPinTipTimer = null;
+        if (_trayPinTipForm is { IsDisposed: false })
+        {
+            _trayPinTipForm.Close();
+            _trayPinTipForm.Dispose();
+            _trayPinTipForm = null;
+        }
+
+        var form = new TrayPinTipForm(
+            automatic,
+            markSeen =>
+            {
+                if (markSeen)
+                {
+                    new SettingsStore().MarkTrayPinTipSeen();
+                }
+            },
+            OpenExternal);
+        form.FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(_trayPinTipForm, form))
+            {
+                _trayPinTipForm = null;
+            }
+            form.Dispose();
+        };
+        _trayPinTipForm = form;
+        form.Present();
+    }
+
     /// <summary>
     /// Re-asserts the icon while the notification area settles. WinForms ignores
     /// a failed NIM_ADD, so a missed registration would otherwise hide the only
@@ -521,6 +591,15 @@ public sealed class TrayController : IDisposable
         _isClosing = true;
         _iconWatchdog.Stop();
         _iconWatchdog.Dispose();
+        _trayPinTipTimer?.Stop();
+        _trayPinTipTimer?.Dispose();
+        _trayPinTipTimer = null;
+        if (_trayPinTipForm is { IsDisposed: false })
+        {
+            _trayPinTipForm.Close();
+            _trayPinTipForm.Dispose();
+            _trayPinTipForm = null;
+        }
         Theme.Changed -= OnThemeChanged;
         CloseActiveMenu(clearGuard: false);
         _notifyIcon.Visible = false;
