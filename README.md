@@ -41,6 +41,7 @@
 - [🧭 Using the App](#-using-the-app)
 - [🛠️ Tech Stack & Architecture](#️-tech-stack--architecture)
 - [⌨️ Keyboard Shortcuts](#️-keyboard-shortcuts)
+- [⭐ Give CyberPDF a Star](#-give-cyberpdf-a-star)
 - [❤️ Donate](#️-donate)
 - [📄 License](#-license)
 - [❓ FAQ](#-faq)
@@ -240,6 +241,18 @@ CyberPDF.exe --shot out.png document.pdf
 | `F1` | About CyberPDF |
 | `Page Up` / `Page Down` | Scroll a screen or step page |
 | `Home` / `End` | Start / end of document |
+
+---
+
+## ⭐ Give CyberPDF a Star
+
+Enjoying **CyberPDF**? Leave a ⭐ on GitHub to support development and help others find it.
+
+<p align="center">
+  <a href="https://github.com/CyberGems/CyberPDF">
+    <img src="https://cybergems.org/media/star/cyberpdf-star-en.gif" alt="Give CyberPDF a Star on GitHub" width="680" />
+  </a>
+</p>
 
 ---
 

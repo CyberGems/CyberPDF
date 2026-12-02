@@ -41,6 +41,7 @@
 - [🧭 Cómo usar la app](#-cómo-usar-la-app)
 - [🛠️ Stack tecnológico y arquitectura](#️-stack-tecnológico-y-arquitectura)
 - [⌨️ Atajos de teclado](#️-atajos-de-teclado)
+- [⭐ Dale una estrella a CyberPDF](#-dale-una-estrella-a-cyberpdf)
 - [❤️ Donar](#️-donar)
 - [📄 Licencia](#-licencia)
 - [❓ Preguntas frecuentes](#-preguntas-frecuentes)
@@ -240,6 +241,18 @@ CyberPDF.exe --shot salida.png documento.pdf
 | `F1` | Acerca de CyberPDF |
 | `Av Pág` / `Re Pág` | Desplazar una pantalla o cambiar de página |
 | `Inicio` / `Fin` | Principio / final del documento |
+
+---
+
+## ⭐ Dale una estrella a CyberPDF
+
+¿Te sirve **CyberPDF**? Deja una ⭐ en GitHub para apoyar el desarrollo y ayudar a más personas a encontrarla.
+
+<p align="center">
+  <a href="https://github.com/CyberGems/CyberPDF">
+    <img src="https://cybergems.org/media/star/cyberpdf-star-es.gif" alt="Dale una estrella a CyberPDF en GitHub" width="680" />
+  </a>
+</p>
 
 ---
 
