@@ -14,8 +14,8 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class OnboardingDialog : Form
 {
-    private const int DesignWidth = 600;
-    private const int DesignHeight = 508;
+    private const int DesignWidth = 620;
+    private const int DesignHeight = 544;
     private const int HeaderHeight = 58;
     private const int FooterHeight = 58;
     private const int BodyPaddingX = 26;
@@ -62,6 +62,11 @@ public sealed class OnboardingDialog : Form
     private readonly List<TipCard> _tipCards = new();
 
     private readonly Dictionary<Control, int> _stepOf = new();
+
+    private int _defaultPdfRowY;
+    private int _defaultPdfTextWidth;
+    private int _restoreTitleY;
+    private int _rememberTitleY;
     private bool _showDefaultPdfHint;
     private int _activeStep;
 
@@ -214,16 +219,19 @@ public sealed class OnboardingDialog : Form
         ConfigureSubtitle(_welcomeSubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 36), step: 0);
 
         ConfigureSectionHeader(_langHeader, new Rectangle(BodyPaddingX, yTop + 82, width, 20), step: 0);
-        var langW = (width - 12) / 2;
-        var langs = new[] { Lang.En, Lang.Es };
-        for (var i = 0; i < langs.Length; i++)
+        // Six languages in two rows of three: the native names are longer than
+        // "English"/"Spanish", so a single row of six would clip or shrink.
+        var langW = (width - 20) / 3;
+        for (var i = 0; i < Languages.All.Count; i++)
         {
-            var lang = langs[i];
+            var lang = Languages.All[i];
+            var row = i / 3;
+            var column = i % 3;
             var btn = new ToolButton
             {
                 ShowBorder = true,
                 CornerRadius = 8,
-                Bounds = new Rectangle(BodyPaddingX + i * (langW + 12), yTop + 108, langW, 40),
+                Bounds = new Rectangle(BodyPaddingX + column * (langW + 10), yTop + 108 + row * 44, langW, 40),
             };
             btn.Click += (_, _) =>
             {
@@ -234,7 +242,7 @@ public sealed class OnboardingDialog : Form
             _langButtons.Add(btn);
         }
 
-        ConfigureSectionHeader(_themeHeader, new Rectangle(BodyPaddingX, yTop + 170, width, 20), step: 0);
+        ConfigureSectionHeader(_themeHeader, new Rectangle(BodyPaddingX, yTop + 206, width, 20), step: 0);
         var cardW = (width - 20) / 3;
         var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
         for (var i = 0; i < themes.Length; i++)
@@ -242,7 +250,7 @@ public sealed class OnboardingDialog : Form
             var theme = themes[i];
             var card = new ThemePreviewCard(theme)
             {
-                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 196, cardW, 114),
+                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 232, cardW, 114),
             };
             card.Click += (_, _) =>
             {
@@ -260,7 +268,9 @@ public sealed class OnboardingDialog : Form
         ConfigureSubtitle(_setupSubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 36), step: 1);
 
         var rowY = yTop + 82;
-        ConfigureRowPair(_defaultPdfTitle, _defaultPdfDesc, width - 204, rowY, step: 1);
+        _defaultPdfRowY = rowY;
+        _defaultPdfTextWidth = width - 204;
+        ConfigureRowPair(_defaultPdfTitle, _defaultPdfDesc, _defaultPdfTextWidth, rowY, step: 1);
         _defaultPdfBtn.ShowBorder = true;
         _defaultPdfBtn.CornerRadius = 8;
         _defaultPdfBtn.Bounds = new Rectangle(BodyPaddingX + width - 192, rowY + 6, 192, 34);
@@ -276,11 +286,12 @@ public sealed class OnboardingDialog : Form
         _defaultPdfHint.AutoEllipsis = true;
         _defaultPdfHint.BackColor = Color.Transparent;
         _defaultPdfHint.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _defaultPdfHint.Bounds = new Rectangle(BodyPaddingX, rowY + 46, width, 18);
+        _defaultPdfHint.Bounds = new Rectangle(BodyPaddingX, rowY + 66, width, 18);
         _defaultPdfHint.Visible = false;
         RegisterControl(_defaultPdfHint, step: 1);
 
         rowY += 86;
+        _restoreTitleY = rowY;
         ConfigureRowPair(_restoreTitle, _restoreDesc, width - 110, rowY, step: 1);
         _restoreBtn.ShowBorder = true;
         _restoreBtn.CornerRadius = 8;
@@ -294,6 +305,7 @@ public sealed class OnboardingDialog : Form
         RegisterControl(_restoreBtn, step: 1);
 
         rowY += 76;
+        _rememberTitleY = rowY;
         ConfigureRowPair(_rememberTitle, _rememberDesc, width - 110, rowY, step: 1);
         _rememberBtn.ShowBorder = true;
         _rememberBtn.CornerRadius = 8;
@@ -318,7 +330,9 @@ public sealed class OnboardingDialog : Form
         {
             var card = new TipCard(icons[i])
             {
-                Bounds = new Rectangle(BodyPaddingX, rowY + i * 82, width, 72),
+                // 78 px leaves room for a two-line description (40 px) plus title,
+                // which the longer translations need.
+                Bounds = new Rectangle(BodyPaddingX, rowY + i * 88, width, 78),
             };
             RegisterControl(card, step: 2);
             _tipCards.Add(card);
@@ -368,7 +382,7 @@ public sealed class OnboardingDialog : Form
         desc.BackColor = Color.Transparent;
         desc.TextAlign = ContentAlignment.TopLeft;
         desc.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
-        desc.Bounds = new Rectangle(BodyPaddingX, y + 23, textWidth, 34);
+        desc.Bounds = new Rectangle(BodyPaddingX, y + 23, textWidth, 40);
 
         RegisterControl(title, step);
         RegisterControl(desc, step);
@@ -378,6 +392,80 @@ public sealed class OnboardingDialog : Form
     {
         _stepOf[control] = step;
         Controls.Add(control);
+    }
+
+    /// <summary>
+    /// Lays out the default-PDF row. The button keeps the width its translation
+    /// needs; the description takes the rest and may wrap to two lines. When the
+    /// caption is long enough that the description would need more than two lines
+    /// beside it (French, Brazilian Portuguese), the button moves to its own line
+    /// and the description uses the full width, so nothing is clipped. All heights
+    /// are measured through this form's device context, so the result matches the
+    /// label rendering at any DPI.
+    /// </summary>
+    private void LayoutDefaultPdfButton(float scale)
+    {
+        var contentWidth = DesignWidth - BodyPaddingX * 2;
+        var baseWidth = (int)Math.Round(192 * scale);
+        var preferred = _defaultPdfBtn.MeasurePreferredSize(scale).Width;
+        var width = Math.Max(baseWidth, preferred);
+        var gap = (int)Math.Round(12 * scale);
+        var inlineTextWidth = contentWidth - width - gap;
+
+        const TextFormatFlags na = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+        int oneLine;
+        int inlineHeight;
+        int fullHeight;
+        using (var graphics = CreateGraphics())
+        {
+            oneLine = TextRenderer.MeasureText(graphics, "Ag", _defaultPdfDesc.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
+            inlineHeight = TextRenderer.MeasureText(
+                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(Math.Max(160, inlineTextWidth), int.MaxValue), na).Height;
+            fullHeight = TextRenderer.MeasureText(
+                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(contentWidth, int.MaxValue), na).Height;
+        }
+
+        var twoLine = oneLine * 2 + 2;
+        var stacked = inlineTextWidth < 160 || inlineHeight > twoLine;
+        var usedHeight = stacked ? Math.Max(fullHeight, twoLine) : Math.Max(inlineHeight, twoLine);
+
+        if (stacked)
+        {
+            _defaultPdfTitle.SetBounds(BodyPaddingX, _defaultPdfRowY, contentWidth, 22);
+            _defaultPdfDesc.SetBounds(BodyPaddingX, _defaultPdfRowY + 23, contentWidth, usedHeight);
+            var buttonTop = _defaultPdfRowY + 23 + usedHeight + 6;
+            _defaultPdfBtn.SetBounds(BodyPaddingX + contentWidth - width, buttonTop, width, 34);
+            _defaultPdfHint.SetBounds(BodyPaddingX, buttonTop + 40, contentWidth, 18);
+        }
+        else
+        {
+            _defaultPdfBtn.SetBounds(BodyPaddingX + contentWidth - width, _defaultPdfRowY + 6, width, 34);
+            _defaultPdfTitle.SetBounds(BodyPaddingX, _defaultPdfRowY, inlineTextWidth, 22);
+            _defaultPdfDesc.SetBounds(BodyPaddingX, _defaultPdfRowY + 23, inlineTextWidth, usedHeight);
+            _defaultPdfHint.SetBounds(BodyPaddingX, _defaultPdfRowY + 23 + usedHeight + 6, contentWidth, 18);
+        }
+
+        // Push the two rows below down by whatever the taller first row added.
+        var baseNextRow = 86;
+        var extra = Math.Max(0, (23 + usedHeight + 6 + 34 + 8) - baseNextRow);
+        if (!stacked)
+        {
+            extra = Math.Max(0, (23 + usedHeight + 8) - baseNextRow);
+        }
+        _restoreTitle.Top = _restoreTitleY + extra;
+        _restoreDesc.Top = _restoreTitleY + 23 + extra;
+        _restoreBtn.Top = _restoreTitleY + 8 + extra;
+        _rememberTitle.Top = _rememberTitleY + extra;
+        _rememberDesc.Top = _rememberTitleY + 23 + extra;
+        _rememberBtn.Top = _rememberTitleY + 8 + extra;
+    }
+
+    /// <summary>Widens the footer skip button to fit its caption in every language.</summary>
+    private void LayoutSkipButton(float scale)
+    {
+        var preferred = _skipButton.MeasurePreferredSize(scale).Width;
+        var width = Math.Max((int)Math.Round(92 * scale), preferred);
+        _skipButton.SetBounds(20, 12, width, 34);
     }
 
     private void RefreshContent()
@@ -410,14 +498,15 @@ public sealed class OnboardingDialog : Form
         _themeHeader.Text = Strings.Get("OnboardingThemeLabel").ToUpperInvariant();
         _themeHeader.ForeColor = Theme.Accent;
 
-        var langs = new[] { (Lang.En, "LanguageEn"), (Lang.Es, "LanguageEs") };
-        for (var i = 0; i < _langButtons.Count; i++)
+        // Native names come from the registry; picking one applies it through
+        // _onLanguageChanged, which relabels the dialog in place.
+        for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
         {
-            var (lang, key) = langs[i];
-            _langButtons[i].Text = Strings.Get(key);
-            _langButtons[i].IsActive = Strings.Current == lang;
-            _langButtons[i].Icon = Strings.Current == lang ? IconKind.Check : IconKind.None;
-            _langButtons[i].AccessibleName = _langButtons[i].Text;
+            var language = Languages.All[i];
+            _langButtons[i].Text = language.NativeName;
+            _langButtons[i].IsActive = Strings.Current.Equals(language);
+            _langButtons[i].Icon = _langButtons[i].IsActive ? IconKind.Check : IconKind.None;
+            _langButtons[i].AccessibleName = language.NativeName;
             _langButtons[i].Invalidate();
         }
 
@@ -444,6 +533,7 @@ public sealed class OnboardingDialog : Form
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
         _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
+        LayoutDefaultPdfButton(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
         _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _activeStep == 1 && _showDefaultPdfHint && !isDefaultPdf;
@@ -486,6 +576,7 @@ public sealed class OnboardingDialog : Form
 
         _skipButton.Text = Strings.Get("OnboardingSkip");
         _skipButton.Visible = _activeStep < StepCount - 1;
+        LayoutSkipButton(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
         _backButton.Text = Strings.Get("OnboardingBack");
         _backButton.Visible = _activeStep > 0;
         _nextButton.LabelText = Strings.Get(_activeStep < StepCount - 1 ? "OnboardingNext" : "OnboardingFinish");
@@ -678,8 +769,8 @@ public sealed class OnboardingDialog : Form
             var textW = Math.Max(40, Width - textX - 14);
             using var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
             using var descFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
-            TextRenderer.DrawText(e.Graphics, TitleText, titleFont, new Rectangle(textX, 11, textW, 20), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(e.Graphics, DescText, descFont, new Rectangle(textX, 32, textW, 32), Theme.TextMuted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+            TextRenderer.DrawText(e.Graphics, TitleText, titleFont, new Rectangle(textX, 9, textW, 20), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, DescText, descFont, new Rectangle(textX, 30, textW, 40), Theme.TextMuted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
         }
     }
 }

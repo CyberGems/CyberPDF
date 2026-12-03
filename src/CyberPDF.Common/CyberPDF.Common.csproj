@@ -7,4 +7,11 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
+  <!-- One embedded catalog per shipped language. The glob keeps this list out
+       of the build file; scripts/check-i18n.ps1 fails when a language in the
+       registry has no catalog file. -->
+  <ItemGroup>
+    <EmbeddedResource Include="I18n\Locales\*.json" />
+  </ItemGroup>
+
 </Project>

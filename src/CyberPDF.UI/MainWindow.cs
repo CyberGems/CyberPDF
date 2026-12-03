@@ -2440,7 +2440,11 @@ public sealed partial class MainWindow : Form
         try
         {
             Clipboard.SetText(text);
-            UpdateStatus(Strings.Format("CopiedCharacters", text.Length));
+            // English and the Romance languages need a singular form here;
+            // German and Portuguese use the same wording for both. The catalog
+            // carries the singular, so the count picks the key and no language
+            // branch is involved.
+            UpdateStatus(Strings.Format(text.Length == 1 ? "CopiedCharactersOne" : "CopiedCharacters", text.Length));
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
@@ -2943,7 +2947,6 @@ public sealed partial class MainWindow : Form
     /// </summary>
     private void ShowMoreMenu()
     {
-        var spanish = Strings.Current == Lang.Es;
         var menu = ThemedContextMenu.Create(
             new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart),
             ContextMenuItem.Separator(),
@@ -2952,8 +2955,8 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
                 new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
                 ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(spanish ? TrayController.WikiEsUrl : TrayController.WikiUrl), IconKind.BookOpen),
-                new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(spanish ? TrayController.FaqEsUrl : TrayController.FaqUrl), IconKind.Help),
+                new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
+                new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
                 new ContextMenuItem(Strings.Get("MoreChangelog"), () => OpenExternal(TrayController.ReleasesUrl), IconKind.Tag),
                 new ContextMenuItem(Strings.Get("MoreWebsite"), () => OpenExternal(TrayController.WebsiteUrl), IconKind.Gem),
                 ContextMenuItem.Separator(),
@@ -2988,8 +2991,7 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc),
             new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("LanguageEn"), () => ApplyLanguage(Lang.En), Strings.Current == Lang.En ? IconKind.Check : IconKind.None),
-            new ContextMenuItem(Strings.Get("LanguageEs"), () => ApplyLanguage(Lang.Es), Strings.Current == Lang.Es ? IconKind.Check : IconKind.None),
+            BuildLanguageMenu(),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
@@ -3002,14 +3004,32 @@ public sealed partial class MainWindow : Form
         menu.ShowClamped(anchor);
     }
 
+    /// <summary>
+    /// Language submenu built from the registry, so the six entries and their
+    /// native names come from one list instead of six hand-written items.
+    /// </summary>
+    private ContextMenuItem BuildLanguageMenu()
+    {
+        var items = new List<ContextMenuItem>(Languages.All.Count);
+        foreach (var language in Languages.All)
+        {
+            var target = language;
+            items.Add(new ContextMenuItem(
+                target.NativeName,
+                () => ApplyLanguage(target),
+                target.Equals(Strings.Current) ? IconKind.Check : IconKind.None));
+        }
+        return new ContextMenuItem(Strings.Get("Language"), null, IconKind.None, children: items);
+    }
+
     private void ApplyLanguage(Lang lang)
     {
-        if (Strings.Current == lang)
+        if (Strings.Current.Equals(lang))
         {
             return;
         }
         Strings.Current = lang;
-        _settings.Language = lang == Lang.Es ? "es" : "en";
+        _settings.Language = lang.Code;
         _store.Save(_settings);
         RefreshLocalization();
     }

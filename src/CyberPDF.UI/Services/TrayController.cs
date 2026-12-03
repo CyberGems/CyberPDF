@@ -16,10 +16,6 @@ namespace CyberPDF.UI.Services;
 public sealed class TrayController : IDisposable
 {
     internal const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
-    internal const string WikiUrl = $"{RepoUrl}/wiki";
-    internal const string WikiEsUrl = $"{WikiUrl}/Home-es";
-    internal const string FaqUrl = $"{WikiUrl}/FAQ";
-    internal const string FaqEsUrl = $"{WikiUrl}/FAQ-es";
     internal const string ReleasesUrl = $"{RepoUrl}/releases";
     internal const string WebsiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{WebsiteUrl}/#apps";
@@ -192,7 +188,6 @@ public sealed class TrayController : IDisposable
 
         var version = AppVersion.Format();
         var visible = _isWindowVisible();
-        var isSpanish = Strings.Current == Lang.Es;
 
         var recents = CollectRecentDocuments();
         var recentRows = BuildRecentRows(recents.Take(MaxInlineRecents));
@@ -215,8 +210,8 @@ public sealed class TrayController : IDisposable
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayPinIcon"), () => ShowTrayPinTip(automatic: false), IconKind.Pin),
             ContextMenuItem.Separator(),
-            new(Strings.Get("TrayHelp"), () => OpenExternal(isSpanish ? WikiEsUrl : WikiUrl), IconKind.BookOpen),
-            new(Strings.Get("TrayFaq"), () => OpenExternal(isSpanish ? FaqEsUrl : FaqUrl), IconKind.Help),
+            new(Strings.Get("TrayHelp"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
+            new(Strings.Get("TrayFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
             new(Strings.Get("TrayChangelog"), () => OpenExternal(ReleasesUrl), IconKind.Tag),
             ContextMenuItem.Separator(),
             new(Strings.Get("TrayAbout"), () => _onAbout(false), IconKind.Info),

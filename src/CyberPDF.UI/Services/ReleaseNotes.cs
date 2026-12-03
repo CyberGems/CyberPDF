@@ -21,11 +21,18 @@ internal static class ReleaseNotes
 
         const RegexOptions html = RegexOptions.IgnoreCase | RegexOptions.Singleline;
         const string details = @"<details\b[^>]*>\s*<summary\b[^>]*>(?<title>.*?)</summary>(?<notes>.*?)</details>";
-        var spanish = language == Lang.Es
-            ? Regex.Matches(body, details, html).FirstOrDefault(block =>
-                Regex.IsMatch(block.Groups["title"].Value, "español|spanish", RegexOptions.IgnoreCase))
+        // Release bodies ship a block per language. Prefer the block for the
+        // requested language; when that block is missing, fall back to the
+        // English one, and only then to the unwrapped body.
+        var blocks = Regex.Matches(body, details, html);
+        var localized = language.ReleaseNotesDetailsPattern is { } pattern
+            ? blocks.FirstOrDefault(block => pattern.Split('|').Any(candidate =>
+                block.Groups["title"].Value.Contains(candidate, StringComparison.OrdinalIgnoreCase)))
             : null;
-        var content = spanish?.Groups["notes"].Value ?? Regex.Replace(body, details, "", html);
+        var english = blocks.FirstOrDefault(block => block.Groups["title"].Value.Contains("english", StringComparison.OrdinalIgnoreCase));
+        var content = localized?.Groups["notes"].Value
+            ?? english?.Groups["notes"].Value
+            ?? Regex.Replace(body, details, "", html);
         content = Regex.Replace(content, @"<!--.*?-->|<p\b[^>]*>.*?</p>|```.*?```", "", html);
         content = Regex.Replace(content,
             @"^#{2,6}[^\S\r\n]+[^\r\n]*?(?:Before you install|Antes de instalar|Downloads|Descargas|VirusTotal|Checksums)[^\r\n]*(?:\r?\n|\z).*?(?=^#{1,6}[^\S\r\n]|\z)",

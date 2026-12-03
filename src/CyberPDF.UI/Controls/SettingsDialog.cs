@@ -281,13 +281,19 @@ public sealed class SettingsDialog : Form
         }
 
         AddRowLabels("Language", "LanguageDesc", width, 128, section: 1);
-        BeginGroupRow();
-        foreach (var lang in new[] { Lang.En, Lang.Es })
+        // Six languages, laid out in two rows of three so the longest native
+        // names (Português (Brasil)) fit without clipping at 96 DPI.
+        var languageWidth = (width - 16) / 3;
+        for (var i = 0; i < Languages.All.Count; i++)
         {
-            var button = new ToolButton { ShowBorder = true };
-            var current = lang;
-            button.Click += (_, _) => SelectLanguage(current);
-            AddGroupRowControl(button, 130, 128 + 44, section: 1);
+            var language = Languages.All[i];
+            var button = new ToolButton { ShowBorder = true, CornerRadius = 8 };
+            button.Click += (_, _) => SelectLanguage(language);
+            var row = i / 3;
+            var column = i % 3;
+            button.Size = new Size(languageWidth, 32);
+            button.Location = new Point(column * (languageWidth + 8), 128 + 44 + row * 40);
+            AddToSection(button, 1);
             _langButtons.Add(button);
         }
     }
@@ -352,7 +358,7 @@ public sealed class SettingsDialog : Form
     // --- Row builders -------------------------------------------------------
 
     /// <summary>A bold row title above a muted description; the pair is registered for relabeling.</summary>
-    private void AddRowLabels(string titleKey, string descKey, int width, int y, int section)
+    private void AddRowLabels(string titleKey, string descKey, int width, int y, int section, int descRightInset = 0)
     {
         var title = new Label
         {
@@ -372,7 +378,9 @@ public sealed class SettingsDialog : Form
             BackColor = Color.Transparent,
             Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Theme.TextMuted,
-            Bounds = new Rectangle(0, y + 20, width, 18),
+            // A row with a control on the right keeps its description clear of it,
+            // so a long translation ellipsizes instead of sliding under the control.
+            Bounds = new Rectangle(0, y + 20, width - descRightInset, 18),
         };
         _localizedLabels.Add((title, titleKey));
         _localizedLabels.Add((desc, descKey));
@@ -383,7 +391,7 @@ public sealed class SettingsDialog : Form
     /// <summary>A row with one compact toggle control on the right edge.</summary>
     private void AddToggleRow(ToolButton button, string titleKey, string descKey, int width, int y, int section)
     {
-        AddRowLabels(titleKey, descKey, width, y, section);
+        AddRowLabels(titleKey, descKey, width, y, section, descRightInset: 100);
         button.ShowBorder = true;
         button.Size = new Size(84, 30);
         button.Location = new Point(width - button.Width, y + 12);
@@ -397,6 +405,49 @@ public sealed class SettingsDialog : Form
         control.Location = new Point(_groupCursor, y);
         AddToSection(control, section);
         _groupCursor += controlWidth + 8;
+    }
+
+    /// <summary>
+    /// Keeps the three close-behavior buttons on one row whatever the language
+    /// is: each is as wide as its own caption, and all three share the widest, so
+    /// a longer translation such as the French "Demander à chaque fois" widens the
+    /// group instead of being clipped.
+    /// </summary>
+    private void LayoutCloseBehaviorButtons(float scale)
+    {
+        if (_closeBehaviorButtons.Count == 0)
+        {
+            return;
+        }
+
+        var baseWidth = (int)Math.Round(142 * scale);
+        var width = baseWidth;
+        foreach (var button in _closeBehaviorButtons)
+        {
+            var preferred = button.MeasurePreferredSize(scale).Width;
+            if (preferred > width)
+            {
+                width = preferred;
+            }
+        }
+
+        var gap = (int)Math.Round(8 * scale);
+        var first = _closeBehaviorButtons[0];
+        var available = _bodyPanel.ClientSize.Width - first.Left * 2;
+        var total = width * _closeBehaviorButtons.Count + gap * (_closeBehaviorButtons.Count - 1);
+        if (available > 0 && total > available)
+        {
+            var ratio = (double)available / total;
+            width = Math.Max(1, (int)Math.Floor(width * ratio));
+            gap = Math.Max(1, (int)Math.Floor(gap * ratio));
+        }
+
+        var x = first.Left;
+        foreach (var button in _closeBehaviorButtons)
+        {
+            button.SetBounds(x, button.Top, width, button.Height);
+            x += width + gap;
+        }
     }
 
     /// <summary>X cursor for group rows; reset before each group via <see cref="BeginGroupRow"/>.</summary>
@@ -491,6 +542,7 @@ public sealed class SettingsDialog : Form
             _closeBehaviorButtons[i].AccessibleName = _closeBehaviorButtons[i].Text;
             _closeBehaviorButtons[i].Invalidate();
         }
+        LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
 
         var themeKeys = new[] { "ThemeDefault", "ThemeGray", "ThemeLight" };
         var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
@@ -501,13 +553,14 @@ public sealed class SettingsDialog : Form
             _themeCards[i].AccessibleName = _themeCards[i].CardText;
         }
 
-        var langKeys = new[] { "LanguageEn", "LanguageEs" };
-        var langs = new[] { Lang.En, Lang.Es };
-        for (var i = 0; i < _langButtons.Count; i++)
+        // Native names come from the registry, so a new language appears here
+        // without touching this loop.
+        for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
         {
-            _langButtons[i].Text = Strings.Get(langKeys[i]);
-            _langButtons[i].IsActive = Strings.Current == langs[i];
-            _langButtons[i].AccessibleName = _langButtons[i].Text;
+            var language = Languages.All[i];
+            _langButtons[i].Text = language.NativeName;
+            _langButtons[i].IsActive = Strings.Current.Equals(language);
+            _langButtons[i].AccessibleName = language.NativeName;
             _langButtons[i].Invalidate();
         }
 

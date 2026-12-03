@@ -61,7 +61,7 @@
 
 ## 👋 Introduction
 
-CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document. Three themes, live English and Spanish, and no account or cloud service are involved.
+CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document. Three themes, six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
 *Free and open source: no ads, no tracking, no telemetry and no analytics SDK. Just open your PDFs.*
 
@@ -99,7 +99,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 - Interactive status bar: previous and next page, click the page counter (`Ctrl+G`) to jump, click the zoom percentage for presets
 - Save a copy (`Ctrl+S`), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
 - Zoom from 10% to 800%, fit width, fit page, 100% reset and rotation in 90 degree steps
-- Three themes, live English and Spanish switching, and default PDF reader setup in Settings (and checked by default in the installer)
+- Three themes, live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
 - System tray icon and themed quick menu (Show/Hide, Open PDF, Settings, Most recent PDFs, Help, About and update check)
 - About dialog with official icon, GitHub update check, one-click diagnostics copy and links to sibling CyberGems apps
 - One window per session: opening another PDF creates a new tab in the running window

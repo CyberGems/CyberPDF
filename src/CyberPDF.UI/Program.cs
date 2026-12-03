@@ -38,7 +38,7 @@ internal static class Program
         var settings = store.Load();
         Strings.Current = SettingsStore.ResolveLanguage(settings);
         var langArg = args.FirstOrDefault(a => a.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase));
-        if (langArg is not null && Enum.TryParse<Lang>(langArg.AsSpan("--lang=".Length), ignoreCase: true, out var parsedLang))
+        if (langArg is not null && Languages.Find(langArg["--lang=".Length..]) is { } parsedLang)
         {
             Strings.Current = parsedLang;
         }

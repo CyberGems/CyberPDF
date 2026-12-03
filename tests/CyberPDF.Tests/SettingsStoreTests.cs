@@ -125,14 +125,31 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("es", Lang.Es)]
-    [InlineData("EN", Lang.En)]
-    [InlineData("english", Lang.En)]
-    [InlineData("español", Lang.Es)]
-    public void ExplicitLanguageIsResolved(string stored, Lang expected)
+    [InlineData("es", "es")]
+    [InlineData("EN", "en")]
+    [InlineData("english", "en")]
+    [InlineData("español", "es")]
+    [InlineData("Deutsch", "de")]
+    [InlineData("fr-FR", "fr")]
+    [InlineData("italiano", "it")]
+    [InlineData("pt-BR", "pt-BR")]
+    [InlineData("Português (Brasil)", "pt-BR")]
+    public void ExplicitLanguageIsResolved(string stored, string expectedCode)
     {
         var settings = new AppSettings { Language = stored };
-        Assert.Equal(expected, SettingsStore.ResolveLanguage(settings));
+        var resolved = SettingsStore.ResolveLanguage(settings);
+
+        Assert.Equal(expectedCode, resolved.Code);
+    }
+
+    [Fact]
+    public void UnknownLanguageFallsBackToTheOperatingSystem()
+    {
+        var settings = new AppSettings { Language = "klingon" };
+
+        var resolved = SettingsStore.ResolveLanguage(settings);
+
+        Assert.Contains(resolved, Languages.All);
     }
 
     [Fact]

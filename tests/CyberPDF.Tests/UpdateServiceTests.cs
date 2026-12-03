@@ -175,7 +175,7 @@ public sealed class UpdateServiceTests
             0123456789abcdef
             """;
 
-        var notes = ReleaseNotes.Peek(body, Lang.En);
+        var notes = ReleaseNotes.Peek(body, Lang.English);
 
         Assert.Contains(notes, note => note.Contains("Faster first paint", StringComparison.Ordinal));
         Assert.Contains(notes, note => note.Contains("text selection", StringComparison.Ordinal));
@@ -202,7 +202,7 @@ public sealed class UpdateServiceTests
             </details>
             """;
 
-        var notes = ReleaseNotes.Peek(body, Lang.Es);
+        var notes = ReleaseNotes.Peek(body, Lang.Spanish);
 
         Assert.Contains(notes, note => note.Contains("Primera pintura", StringComparison.Ordinal));
         Assert.DoesNotContain(notes, note => note.Contains("English highlight", StringComparison.Ordinal));

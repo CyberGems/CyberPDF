@@ -35,6 +35,9 @@ UninstallDisplayIcon={app}\{#AppExeName},0
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; The six languages are offered on every interactive install, including
+; updates. Only silent installs skip the dialog, as Inno Setup requires.
+ShowLanguageDialog=yes
 ; Per-user install: no administrator prompt for a document reader.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -49,6 +52,10 @@ LicenseFile=LICENSE
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [CustomMessages]
 english.AssocGroup=Default reader and file association:
@@ -62,6 +69,30 @@ spanish.AssocPdf=Establecer CyberPDF como lector de PDF predeterminado
 spanish.AssocHint=Los archivos .pdf se asociarán a CyberPDF. Si Windows tiene fijado otro lector, se abrirá Aplicaciones predeterminadas al finalizar para confirmarlo en un clic.
 spanish.DesktopShortcut=Crear un acceso directo en el escritorio
 spanish.CloseBeforeUninstall=CyberPDF sigue abierto. Ciérralo y haz clic en Reintentar.
+
+german.AssocGroup=Standard-Reader und Dateizuordnung:
+german.AssocPdf=CyberPDF als Standard-PDF-Reader festlegen
+german.AssocHint=.pdf-Dateien werden CyberPDF zugeordnet. Ist bereits ein anderer Reader festgelegt, öffnet sich am Ende die Windows-Standardapps, damit du es mit einem Klick bestätigen kannst.
+german.DesktopShortcut=Verknüpfung auf dem Desktop erstellen
+german.CloseBeforeUninstall=CyberPDF läuft noch. Schließe es und klicke auf Wiederholen.
+
+french.AssocGroup=Lecteur par défaut et association de fichiers :
+french.AssocPdf=Définir CyberPDF comme lecteur PDF par défaut
+french.AssocHint=Les fichiers .pdf seront associés à CyberPDF. Si un autre lecteur est épinglé, les applications par défaut de Windows s'ouvrent à la fin pour vous laisser confirmer en un clic.
+french.DesktopShortcut=Créer un raccourci sur le bureau
+french.CloseBeforeUninstall=CyberPDF est toujours en cours d'exécution. Fermez-le puis cliquez sur Réessayer.
+
+italian.AssocGroup=Lettore predefinito e associazione file:
+italian.AssocPdf=Imposta CyberPDF come lettore PDF predefinito
+italian.AssocHint=I file .pdf verranno associati a CyberPDF. Se un altro lettore è già impostato, al termine si apriranno le app predefinite di Windows per confermare con un clic.
+italian.DesktopShortcut=Crea un collegamento sul desktop
+italian.CloseBeforeUninstall=CyberPDF è ancora in esecuzione. Chiudilo e fai clic su Riprova.
+
+brazilianportuguese.AssocGroup=Leitor padrão e associação de arquivos:
+brazilianportuguese.AssocPdf=Definir o CyberPDF como leitor de PDF padrão
+brazilianportuguese.AssocHint=Os arquivos .pdf serão associados ao CyberPDF. Se outro leitor estiver fixado no momento, os Aplicativos padrão do Windows serão abertos ao final para você confirmar com um clique.
+brazilianportuguese.DesktopShortcut=Criar um atalho na área de trabalho
+brazilianportuguese.CloseBeforeUninstall=O CyberPDF ainda está em execução. Feche-o e clique em Tentar novamente.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"

@@ -36,6 +36,10 @@ jobs:
       - name: Run Tests
         run: dotnet test CyberPDF.slnx --configuration Release
 
+      - name: Check Localization
+        shell: pwsh
+        run: ./scripts/check-i18n.ps1
+
   release:
     name: Build and Release
     needs: tests

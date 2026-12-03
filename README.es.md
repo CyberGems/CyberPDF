@@ -61,7 +61,7 @@
 
 ## 👋 Introducción
 
-CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas, cambio de idioma español e inglés en vivo, y ninguna cuenta ni servicio en la nube.
+CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas, seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
 *Gratis y de código abierto: sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Solo abre tus PDF.*
 
@@ -99,7 +99,7 @@ Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usa
 - Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar y clic en el zoom para ajustes rápidos
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
-- Tres temas, cambio de idioma español e inglés en vivo y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
+- Tres temas, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
 - Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
 - Una sola ventana por sesión: abrir otro PDF crea una pestaña nueva en la ventana activa

@@ -171,25 +171,22 @@ public sealed class SettingsStore
         }
     }
 
-    /// <summary>Maps the stored language to a supported value, following Windows when unset.</summary>
+    /// <summary>
+    /// Maps the stored language to a shipped language, following Windows when
+    /// unset. Resolution walks the <see cref="Languages"/> registry, so the
+    /// codes, English names, native names and older aliases all come from one
+    /// list, and an unknown value falls back to English, never to Spanish.
+    /// </summary>
     public static Lang ResolveLanguage(AppSettings settings)
     {
-        if (!string.IsNullOrWhiteSpace(settings.Language))
+        if (!string.IsNullOrWhiteSpace(settings.Language)
+            && Languages.Find(settings.Language.Trim()) is { } stored)
         {
-            return settings.Language.Trim().ToLowerInvariant() switch
-            {
-                "es" or "spa" or "spanish" or "español" => Lang.Es,
-                "en" or "eng" or "english" or "inglés" => Lang.En,
-                _ => Lang.Es,
-            };
+            return stored;
         }
 
-        // Unset means follow the OS. Spanish for any Spanish locale, English for
-        // everything else: the suite ships both languages and English is the
-        // safer default for anyone outside a Spanish Windows.
-        var culture = System.Globalization.CultureInfo.CurrentUICulture;
-        return culture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase)
-            ? Lang.Es
-            : Lang.En;
+        // Unset (or unrecognized) means follow the OS through the same
+        // registry; anything outside the six ships as English.
+        return Languages.FromCulture(System.Globalization.CultureInfo.CurrentUICulture);
     }
 }

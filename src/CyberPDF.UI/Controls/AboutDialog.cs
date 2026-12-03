@@ -32,8 +32,6 @@ public sealed class AboutDialog : Form
     }
 
     private const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
-    private const string WikiUrl = $"{RepoUrl}/wiki";
-    private const string WikiEsUrl = $"{RepoUrl}/wiki/Home-es";
     private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/CyberGems/CyberPDF/releases/latest";
     private const string SiteUrl = "https://cybergems.org";
@@ -365,7 +363,7 @@ public sealed class AboutDialog : Form
         var linkButtons = new (ToolButton Button, IconKind Icon, string TooltipKey, Action OnClick)[]
         {
             (new ToolButton(), IconKind.Gem, "WebsiteTooltip", () => OpenUrl(SiteUrl)),
-            (new ToolButton(), IconKind.BookOpen, "DocsTooltip", () => OpenUrl(Strings.Current == Lang.Es ? WikiEsUrl : WikiUrl)),
+            (new ToolButton(), IconKind.BookOpen, "DocsTooltip", () => OpenUrl(Strings.Get("DocsUrl"))),
             (new ToolButton(), IconKind.GitHub, "GitHubTooltip", () => OpenUrl(RepoUrl)),
             (new ToolButton(), IconKind.Bug, "IssuesTooltip", () => OpenUrl($"{RepoUrl}/issues")),
             (_copyDiagBtn, IconKind.Copy, "CopyDiagnostics", CopyDiagnosticsToClipboard),
@@ -563,7 +561,7 @@ public sealed class AboutDialog : Form
             $"CyberPDF {AppVersion.Format()}",
             $".NET: {Environment.Version}",
             $"OS: {Environment.OSVersion.VersionString} ({RuntimeInformation.OSArchitecture})",
-            $"Locale: {Strings.Current}",
+            $"Locale: {Strings.Current.NativeName} ({Strings.Current.Code})",
             $"Theme: {Theme.CurrentTheme}",
             "Renderer: PDFium",
         };
