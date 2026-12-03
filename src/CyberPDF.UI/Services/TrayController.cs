@@ -381,28 +381,63 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private void ScheduleTrayPinTipIfUnseen()
+    private static bool IsAutomatedProbeArgs()
     {
         var args = Environment.GetCommandLineArgs();
-        if (args.Any(a => a.StartsWith("--screenshot", StringComparison.OrdinalIgnoreCase)
+        return args.Any(a => a.StartsWith("--screenshot", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--shot", StringComparison.OrdinalIgnoreCase)
             || a.Equals("--tray-menu", StringComparison.OrdinalIgnoreCase)
-            || a.Equals("--diagnostics", StringComparison.OrdinalIgnoreCase)))
+            || a.Equals("--diagnostics", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--diag", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ScheduleTrayPinTipIfUnseen()
+    {
+        if (IsAutomatedProbeArgs())
         {
             return;
         }
-        if (new SettingsStore().Load().HasSeenTrayPinTip)
+        var current = new SettingsStore().Load();
+        if (!current.OnboardingCompleted || current.HasSeenTrayPinTip)
         {
             return;
         }
-        _trayPinTipTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+        ScheduleTrayPinTipAfterDelay(2000);
+    }
+
+    /// <summary>Schedules the tray-pinning tip shortly after first-run onboarding completes.</summary>
+    public void NotifyOnboardingCompleted()
+    {
+        if (_disposed || _isClosing || IsAutomatedProbeArgs())
+        {
+            return;
+        }
+        var current = new SettingsStore().Load();
+        if (!current.OnboardingCompleted || current.HasSeenTrayPinTip)
+        {
+            return;
+        }
+        ScheduleTrayPinTipAfterDelay(1500);
+    }
+
+    private void ScheduleTrayPinTipAfterDelay(int delayMs)
+    {
+        _trayPinTipTimer?.Stop();
+        _trayPinTipTimer?.Dispose();
+        _trayPinTipTimer = new System.Windows.Forms.Timer { Interval = delayMs };
         _trayPinTipTimer.Tick += (_, _) =>
         {
             _trayPinTipTimer?.Stop();
             _trayPinTipTimer?.Dispose();
             _trayPinTipTimer = null;
-            if (!_disposed && !new SettingsStore().Load().HasSeenTrayPinTip)
+            if (!_disposed)
             {
-                ShowTrayPinTip(automatic: true);
+                var latest = new SettingsStore().Load();
+                if (latest.OnboardingCompleted && !latest.HasSeenTrayPinTip)
+                {
+                    ShowTrayPinTip(automatic: true);
+                }
             }
         };
         _trayPinTipTimer.Start();

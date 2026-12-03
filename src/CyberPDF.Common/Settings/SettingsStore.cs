@@ -74,6 +74,7 @@ public sealed class SettingsStore
                 return new AppSettings();
             }
             var settings = JsonSerializer.Deserialize(json, ReadInfo) ?? new AppSettings();
+            ApplyLegacyOnboardingDefault(settings, json);
             Sanitize(settings);
             return settings;
         }
@@ -109,6 +110,35 @@ public sealed class SettingsStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Losing settings is not worth interrupting the reader.
+        }
+    }
+
+    public static bool ApplyLegacyOnboardingDefault(AppSettings settings, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, nameof(AppSettings.OnboardingCompleted), StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+            settings.OnboardingCompleted = true;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

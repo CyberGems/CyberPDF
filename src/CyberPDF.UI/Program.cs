@@ -67,7 +67,8 @@ internal static class Program
         var diag = DiagnosticsProbe.IsRequested(args);
         var shotPath = ScreenshotProbe.OutputPath(args);
         var selfTest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
-        if (diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested || window.TabMenuProbeRequested || window.SwitcherProbeRequested || window.MaximizeProbeRequested)
+        var isAutomatedProbe = diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested || window.TabMenuProbeRequested || window.SwitcherProbeRequested || window.MaximizeProbeRequested;
+        if (isAutomatedProbe)
         {
             window.SuppressPersistenceOnClose();
         }
@@ -121,6 +122,11 @@ internal static class Program
                     window.RestoreFromSecondLaunch();
                     window.Activate();
                 });
+
+            if (!isAutomatedProbe && !settings.OnboardingCompleted)
+            {
+                window.BeginInvoke(() => window.ShowOnboarding(isReplay: false));
+            }
         };
 
         if (shotPath is not null)

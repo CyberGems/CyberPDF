@@ -52,6 +52,7 @@ public sealed class SettingsDialog : Form
     private readonly List<ToolButton> _cacheButtons = new();
     private readonly ToolButton _defaultPdfBtn = new();
     private readonly Label _defaultPdfHint = new();
+    private readonly ToolButton _welcomeGuideBtn = new();
     private readonly Label _footerLabel = new();
 
     /// <summary>Row labels keyed by string id, so a language change relabels every section.</summary>
@@ -252,6 +253,16 @@ public sealed class SettingsDialog : Form
             RefreshContent();
         };
         AddToggleRow(_autoUpdateBtn, "TitleAutoUpdate", "AutoUpdateDesc", width, 204, section: 0);
+
+        AddRowLabels("SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", width, 264, section: 0);
+        BeginGroupRow();
+        _welcomeGuideBtn.ShowBorder = true;
+        _welcomeGuideBtn.Click += (_, _) =>
+        {
+            (Owner as MainWindow)?.ShowOnboarding(isReplay: true);
+            RefreshContent();
+        };
+        AddGroupRowControl(_welcomeGuideBtn, 210, 264 + 44, section: 0);
     }
 
     private void BuildAppearanceSection(int width)
@@ -521,6 +532,12 @@ public sealed class SettingsDialog : Form
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
         _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _showDefaultPdfHint && !isDefaultPdf;
+
+        _welcomeGuideBtn.Text = Strings.Get("SettingsWelcomeGuideBtn");
+        _welcomeGuideBtn.Icon = IconKind.BookOpen;
+        _welcomeGuideBtn.AccessibleName = _welcomeGuideBtn.Text;
+        _welcomeGuideBtn.Width = Math.Min(_welcomeGuideBtn.MeasurePreferredSize(dpiScale).Width, (int)Math.Round(280 * dpiScale));
+        _welcomeGuideBtn.Invalidate();
 
         _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
         _footerLabel.ForeColor = Theme.TextMuted;

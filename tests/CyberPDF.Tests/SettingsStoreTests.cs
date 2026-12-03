@@ -246,4 +246,22 @@ public sealed class SettingsStoreTests : IDisposable
         var sanitized = store.Load();
         Assert.Equal(CloseBehaviors.Ask, sanitized.CloseBehavior);
     }
+
+    [Fact]
+    public void OnboardingDefaultsFalseForFreshAndMigratesLegacyFiles()
+    {
+        var fresh = new SettingsStore(_file).Load();
+        Assert.False(fresh.OnboardingCompleted);
+
+        File.WriteAllText(_file, "{\"theme\":0,\"language\":\"en\"}");
+        var legacy = new SettingsStore(_file).Load();
+        Assert.True(legacy.OnboardingCompleted);
+
+        var store = new SettingsStore(_file);
+        store.Save(new AppSettings { OnboardingCompleted = false });
+        Assert.False(store.Load().OnboardingCompleted);
+
+        store.Save(new AppSettings { OnboardingCompleted = true });
+        Assert.True(store.Load().OnboardingCompleted);
+    }
 }

@@ -1,0 +1,685 @@
+using System.Runtime.InteropServices;
+using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
+using CyberPDF.UI.Services;
+using CyberPDF.UI.Theming;
+
+namespace CyberPDF.UI.Controls;
+
+/// <summary>
+/// First-run and replayable three-step welcome guide for CyberPDF: language and
+/// theme selection, default reader and session options, and quick reading tips.
+/// Uses the same flat self-painted layout strategy as <see cref="SettingsDialog"/>
+/// so WinForms DPI scaling stays uniform across all three steps.
+/// </summary>
+public sealed class OnboardingDialog : Form
+{
+    private const int DesignWidth = 600;
+    private const int DesignHeight = 508;
+    private const int HeaderHeight = 58;
+    private const int FooterHeight = 58;
+    private const int BodyPaddingX = 26;
+    private const int StepCount = 3;
+
+    private readonly AppSettings _settings;
+    private readonly Action<AppTheme> _onThemeChanged;
+    private readonly Action<Lang> _onLanguageChanged;
+    private readonly Action _onSettingsSaved;
+    private readonly bool _isReplay;
+
+    private readonly Panel _header = new();
+    private readonly Label _brandLabel = new();
+    private readonly ToolButton _closeButton = new();
+    private readonly List<StepPill> _stepPills = new();
+
+    private readonly Panel _footer = new();
+    private readonly ToolButton _skipButton = new();
+    private readonly ToolButton _backButton = new();
+    private readonly PrimaryActionButton _nextButton = new();
+
+    private readonly Label _welcomeHeading = new();
+    private readonly Label _welcomeSubtitle = new();
+    private readonly Label _langHeader = new();
+    private readonly List<ToolButton> _langButtons = new();
+    private readonly Label _themeHeader = new();
+    private readonly List<ThemePreviewCard> _themeCards = new();
+
+    private readonly Label _setupHeading = new();
+    private readonly Label _setupSubtitle = new();
+    private readonly Label _defaultPdfTitle = new();
+    private readonly Label _defaultPdfDesc = new();
+    private readonly ToolButton _defaultPdfBtn = new();
+    private readonly Label _defaultPdfHint = new();
+    private readonly Label _restoreTitle = new();
+    private readonly Label _restoreDesc = new();
+    private readonly ToolButton _restoreBtn = new();
+    private readonly Label _rememberTitle = new();
+    private readonly Label _rememberDesc = new();
+    private readonly ToolButton _rememberBtn = new();
+
+    private readonly Label _readyHeading = new();
+    private readonly Label _readySubtitle = new();
+    private readonly List<TipCard> _tipCards = new();
+
+    private readonly Dictionary<Control, int> _stepOf = new();
+    private bool _showDefaultPdfHint;
+    private int _activeStep;
+
+    public OnboardingDialog(
+        AppSettings settings,
+        bool isReplay,
+        Action<AppTheme> onThemeChanged,
+        Action<Lang> onLanguageChanged,
+        Action onSettingsSaved)
+    {
+        _settings = settings;
+        _isReplay = isReplay;
+        _onThemeChanged = onThemeChanged;
+        _onLanguageChanged = onLanguageChanged;
+        _onSettingsSaved = onSettingsSaved;
+
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        DoubleBuffered = true;
+        KeyPreview = true;
+
+        ClientSize = new Size(DesignWidth, DesignHeight);
+
+        BuildHeader();
+        BuildFooter();
+        BuildSteps();
+
+        Controls.Add(_header);
+        Controls.Add(_footer);
+
+        SelectStep(0);
+        RefreshContent();
+    }
+
+    public int CurrentStep => _activeStep;
+
+    public void SelectStep(int step)
+    {
+        _activeStep = Math.Clamp(step, 0, StepCount - 1);
+        foreach (var (control, ownerStep) in _stepOf)
+        {
+            control.Visible = ownerStep == _activeStep;
+        }
+        if (_activeStep == 1)
+        {
+            _defaultPdfHint.Visible = _showDefaultPdfHint && !PdfAssociationService.IsDefaultPdfHandler();
+        }
+        RefreshContent();
+    }
+
+    private void BuildHeader()
+    {
+        _header.Bounds = new Rectangle(1, 1, DesignWidth - 2, HeaderHeight - 1);
+        _header.MouseDown += TitleBarMouseDown;
+        _header.Paint += (_, e) =>
+        {
+            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var iconSize = Math.Max(14, (int)Math.Round(18 * scale));
+            var badgeRect = new Rectangle(18, (_header.Height - iconSize) / 2, iconSize, iconSize);
+            Icons.Draw(e.Graphics, IconKind.BookOpen, badgeRect, Theme.Accent, 1.5f);
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+        };
+
+        _brandLabel.AutoSize = false;
+        _brandLabel.BackColor = Color.Transparent;
+        _brandLabel.Text = "CyberPDF";
+        _brandLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _brandLabel.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+        _brandLabel.Bounds = new Rectangle(42, 0, 108, HeaderHeight - 1);
+        _brandLabel.MouseDown += TitleBarMouseDown;
+        _header.Controls.Add(_brandLabel);
+
+        const int pillWidth = 86;
+        const int pillGap = 6;
+        var totalPillsW = StepCount * pillWidth + (StepCount - 1) * pillGap;
+        var pillStartX = (DesignWidth - totalPillsW) / 2;
+        for (var i = 0; i < StepCount; i++)
+        {
+            var pill = new StepPill
+            {
+                Bounds = new Rectangle(pillStartX + i * (pillWidth + pillGap), (HeaderHeight - 26) / 2, pillWidth, 26),
+            };
+            _stepPills.Add(pill);
+            _header.Controls.Add(pill);
+        }
+
+        _closeButton.Icon = IconKind.Close;
+        _closeButton.Bounds = new Rectangle(DesignWidth - 2 - 42, 0, 42, HeaderHeight - 1);
+        _closeButton.IsWindowChrome = true;
+        _closeButton.IsDanger = true;
+        _closeButton.CornerRadius = 0;
+        _closeButton.Click += (_, _) => FinishOnboarding();
+        _header.Controls.Add(_closeButton);
+    }
+
+    private void BuildFooter()
+    {
+        _footer.Bounds = new Rectangle(1, DesignHeight - FooterHeight, DesignWidth - 2, FooterHeight - 1);
+        _footer.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, 0, 0, _footer.Width, 0);
+        };
+
+        _skipButton.ShowBorder = false;
+        _skipButton.Bounds = new Rectangle(20, 12, 92, 34);
+        _skipButton.Click += (_, _) => FinishOnboarding();
+
+        _backButton.ShowBorder = true;
+        _backButton.CornerRadius = 8;
+        _backButton.Bounds = new Rectangle(DesignWidth - 2 - 20 - 134 - 8 - 96, 12, 96, 34);
+        _backButton.Click += (_, _) => SelectStep(_activeStep - 1);
+
+        _nextButton.Bounds = new Rectangle(DesignWidth - 2 - 20 - 134, 12, 134, 34);
+        _nextButton.Click += (_, _) =>
+        {
+            if (_activeStep < StepCount - 1)
+            {
+                SelectStep(_activeStep + 1);
+                return;
+            }
+            FinishOnboarding();
+        };
+
+        _footer.Controls.Add(_skipButton);
+        _footer.Controls.Add(_backButton);
+        _footer.Controls.Add(_nextButton);
+    }
+
+    private void BuildSteps()
+    {
+        var contentW = DesignWidth - BodyPaddingX * 2;
+        var yTop = HeaderHeight + 22;
+
+        BuildWelcomeStep(contentW, yTop);
+        BuildSetupStep(contentW, yTop);
+        BuildReadyStep(contentW, yTop);
+    }
+
+    private void BuildWelcomeStep(int width, int yTop)
+    {
+        ConfigureHeading(_welcomeHeading, new Rectangle(BodyPaddingX, yTop, width, 30), step: 0);
+        ConfigureSubtitle(_welcomeSubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 36), step: 0);
+
+        ConfigureSectionHeader(_langHeader, new Rectangle(BodyPaddingX, yTop + 82, width, 20), step: 0);
+        var langW = (width - 12) / 2;
+        var langs = new[] { Lang.En, Lang.Es };
+        for (var i = 0; i < langs.Length; i++)
+        {
+            var lang = langs[i];
+            var btn = new ToolButton
+            {
+                ShowBorder = true,
+                CornerRadius = 8,
+                Bounds = new Rectangle(BodyPaddingX + i * (langW + 12), yTop + 108, langW, 40),
+            };
+            btn.Click += (_, _) =>
+            {
+                _onLanguageChanged(lang);
+                RefreshContent();
+            };
+            RegisterControl(btn, step: 0);
+            _langButtons.Add(btn);
+        }
+
+        ConfigureSectionHeader(_themeHeader, new Rectangle(BodyPaddingX, yTop + 170, width, 20), step: 0);
+        var cardW = (width - 20) / 3;
+        var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
+        for (var i = 0; i < themes.Length; i++)
+        {
+            var theme = themes[i];
+            var card = new ThemePreviewCard(theme)
+            {
+                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 196, cardW, 114),
+            };
+            card.Click += (_, _) =>
+            {
+                _onThemeChanged(theme);
+                RefreshContent();
+            };
+            RegisterControl(card, step: 0);
+            _themeCards.Add(card);
+        }
+    }
+
+    private void BuildSetupStep(int width, int yTop)
+    {
+        ConfigureHeading(_setupHeading, new Rectangle(BodyPaddingX, yTop, width, 30), step: 1);
+        ConfigureSubtitle(_setupSubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 36), step: 1);
+
+        var rowY = yTop + 82;
+        ConfigureRowPair(_defaultPdfTitle, _defaultPdfDesc, width - 204, rowY, step: 1);
+        _defaultPdfBtn.ShowBorder = true;
+        _defaultPdfBtn.CornerRadius = 8;
+        _defaultPdfBtn.Bounds = new Rectangle(BodyPaddingX + width - 192, rowY + 6, 192, 34);
+        _defaultPdfBtn.Click += (_, _) =>
+        {
+            var result = PdfAssociationService.SetAsDefaultPdfHandler();
+            _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
+            RefreshContent();
+        };
+        RegisterControl(_defaultPdfBtn, step: 1);
+
+        _defaultPdfHint.AutoSize = false;
+        _defaultPdfHint.AutoEllipsis = true;
+        _defaultPdfHint.BackColor = Color.Transparent;
+        _defaultPdfHint.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        _defaultPdfHint.Bounds = new Rectangle(BodyPaddingX, rowY + 46, width, 18);
+        _defaultPdfHint.Visible = false;
+        RegisterControl(_defaultPdfHint, step: 1);
+
+        rowY += 86;
+        ConfigureRowPair(_restoreTitle, _restoreDesc, width - 110, rowY, step: 1);
+        _restoreBtn.ShowBorder = true;
+        _restoreBtn.CornerRadius = 8;
+        _restoreBtn.Bounds = new Rectangle(BodyPaddingX + width - 96, rowY + 8, 96, 32);
+        _restoreBtn.Click += (_, _) =>
+        {
+            _settings.RestoreSession = !_settings.RestoreSession;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        RegisterControl(_restoreBtn, step: 1);
+
+        rowY += 76;
+        ConfigureRowPair(_rememberTitle, _rememberDesc, width - 110, rowY, step: 1);
+        _rememberBtn.ShowBorder = true;
+        _rememberBtn.CornerRadius = 8;
+        _rememberBtn.Bounds = new Rectangle(BodyPaddingX + width - 96, rowY + 8, 96, 32);
+        _rememberBtn.Click += (_, _) =>
+        {
+            _settings.RememberPagePosition = !_settings.RememberPagePosition;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        RegisterControl(_rememberBtn, step: 1);
+    }
+
+    private void BuildReadyStep(int width, int yTop)
+    {
+        ConfigureHeading(_readyHeading, new Rectangle(BodyPaddingX, yTop, width, 30), step: 2);
+        ConfigureSubtitle(_readySubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 32), step: 2);
+
+        var icons = new[] { IconKind.Document, IconKind.Highlight, IconKind.Pin };
+        var rowY = yTop + 78;
+        for (var i = 0; i < icons.Length; i++)
+        {
+            var card = new TipCard(icons[i])
+            {
+                Bounds = new Rectangle(BodyPaddingX, rowY + i * 82, width, 72),
+            };
+            RegisterControl(card, step: 2);
+            _tipCards.Add(card);
+        }
+    }
+
+    private void ConfigureHeading(Label label, Rectangle bounds, int step)
+    {
+        label.AutoSize = false;
+        label.BackColor = Color.Transparent;
+        label.TextAlign = ContentAlignment.MiddleLeft;
+        label.Font = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Point);
+        label.Bounds = bounds;
+        RegisterControl(label, step);
+    }
+
+    private void ConfigureSubtitle(Label label, Rectangle bounds, int step)
+    {
+        label.AutoSize = false;
+        label.BackColor = Color.Transparent;
+        label.TextAlign = ContentAlignment.TopLeft;
+        label.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
+        label.Bounds = bounds;
+        RegisterControl(label, step);
+    }
+
+    private void ConfigureSectionHeader(Label label, Rectangle bounds, int step)
+    {
+        label.AutoSize = false;
+        label.BackColor = Color.Transparent;
+        label.TextAlign = ContentAlignment.MiddleLeft;
+        label.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point);
+        label.Bounds = bounds;
+        RegisterControl(label, step);
+    }
+
+    private void ConfigureRowPair(Label title, Label desc, int textWidth, int y, int step)
+    {
+        title.AutoSize = false;
+        title.AutoEllipsis = true;
+        title.BackColor = Color.Transparent;
+        title.TextAlign = ContentAlignment.MiddleLeft;
+        title.Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+        title.Bounds = new Rectangle(BodyPaddingX, y, textWidth, 22);
+
+        desc.AutoSize = false;
+        desc.BackColor = Color.Transparent;
+        desc.TextAlign = ContentAlignment.TopLeft;
+        desc.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+        desc.Bounds = new Rectangle(BodyPaddingX, y + 23, textWidth, 34);
+
+        RegisterControl(title, step);
+        RegisterControl(desc, step);
+    }
+
+    private void RegisterControl(Control control, int step)
+    {
+        _stepOf[control] = step;
+        Controls.Add(control);
+    }
+
+    private void RefreshContent()
+    {
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
+        _header.BackColor = Theme.Surface;
+        _footer.BackColor = Theme.Surface;
+
+        Text = Strings.Get("OnboardingTitle");
+        _brandLabel.ForeColor = Theme.Text;
+        _closeButton.AccessibleName = Strings.Get("CloseWindow");
+
+        var stepKeys = new[] { "OnboardingStep1", "OnboardingStep2", "OnboardingStep3" };
+        for (var i = 0; i < _stepPills.Count; i++)
+        {
+            _stepPills[i].LabelText = Strings.Get(stepKeys[i]);
+            _stepPills[i].State = i == _activeStep
+                ? StepPillState.Active
+                : (i < _activeStep ? StepPillState.Done : StepPillState.Upcoming);
+            _stepPills[i].Invalidate();
+        }
+
+        _welcomeHeading.Text = Strings.Get("OnboardingWelcomeHeading");
+        _welcomeHeading.ForeColor = Theme.Text;
+        _welcomeSubtitle.Text = Strings.Get("OnboardingWelcomeSubtitle");
+        _welcomeSubtitle.ForeColor = Theme.TextMuted;
+        _langHeader.Text = Strings.Get("OnboardingLanguageLabel").ToUpperInvariant();
+        _langHeader.ForeColor = Theme.Accent;
+        _themeHeader.Text = Strings.Get("OnboardingThemeLabel").ToUpperInvariant();
+        _themeHeader.ForeColor = Theme.Accent;
+
+        var langs = new[] { (Lang.En, "LanguageEn"), (Lang.Es, "LanguageEs") };
+        for (var i = 0; i < _langButtons.Count; i++)
+        {
+            var (lang, key) = langs[i];
+            _langButtons[i].Text = Strings.Get(key);
+            _langButtons[i].IsActive = Strings.Current == lang;
+            _langButtons[i].Icon = Strings.Current == lang ? IconKind.Check : IconKind.None;
+            _langButtons[i].AccessibleName = _langButtons[i].Text;
+            _langButtons[i].Invalidate();
+        }
+
+        var themeKeys = new[] { "ThemeDefault", "ThemeGray", "ThemeLight" };
+        for (var i = 0; i < _themeCards.Count; i++)
+        {
+            _themeCards[i].CardText = Strings.Get(themeKeys[i]);
+            _themeCards[i].IsActive = Theme.CurrentTheme == _themeCards[i].CardTheme;
+            _themeCards[i].AccessibleName = _themeCards[i].CardText;
+            _themeCards[i].Invalidate();
+        }
+
+        _setupHeading.Text = Strings.Get("OnboardingSetupHeading");
+        _setupHeading.ForeColor = Theme.Text;
+        _setupSubtitle.Text = Strings.Get("OnboardingSetupSubtitle");
+        _setupSubtitle.ForeColor = Theme.TextMuted;
+
+        _defaultPdfTitle.Text = Strings.Get("OnboardingDefaultPdfTitle");
+        _defaultPdfTitle.ForeColor = Theme.Text;
+        _defaultPdfDesc.Text = Strings.Get("OnboardingDefaultPdfDesc");
+        _defaultPdfDesc.ForeColor = Theme.TextMuted;
+        var isDefaultPdf = PdfAssociationService.IsDefaultPdfHandler();
+        _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
+        _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
+        _defaultPdfBtn.IsActive = isDefaultPdf;
+        _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
+        _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
+        _defaultPdfHint.ForeColor = Theme.TextMuted;
+        _defaultPdfHint.Visible = _activeStep == 1 && _showDefaultPdfHint && !isDefaultPdf;
+
+        _restoreTitle.Text = Strings.Get("OnboardingRestoreSessionTitle");
+        _restoreTitle.ForeColor = Theme.Text;
+        _restoreDesc.Text = Strings.Get("OnboardingRestoreSessionDesc");
+        _restoreDesc.ForeColor = Theme.TextMuted;
+        _restoreBtn.Text = Strings.Get(_settings.RestoreSession ? "ToggleOn" : "ToggleOff");
+        _restoreBtn.Icon = _settings.RestoreSession ? IconKind.Check : IconKind.None;
+        _restoreBtn.IsActive = _settings.RestoreSession;
+        _restoreBtn.AccessibleName = _restoreTitle.Text;
+
+        _rememberTitle.Text = Strings.Get("OnboardingRememberPageTitle");
+        _rememberTitle.ForeColor = Theme.Text;
+        _rememberDesc.Text = Strings.Get("OnboardingRememberPageDesc");
+        _rememberDesc.ForeColor = Theme.TextMuted;
+        _rememberBtn.Text = Strings.Get(_settings.RememberPagePosition ? "ToggleOn" : "ToggleOff");
+        _rememberBtn.Icon = _settings.RememberPagePosition ? IconKind.Check : IconKind.None;
+        _rememberBtn.IsActive = _settings.RememberPagePosition;
+        _rememberBtn.AccessibleName = _rememberTitle.Text;
+
+        _readyHeading.Text = Strings.Get("OnboardingReadyHeading");
+        _readyHeading.ForeColor = Theme.Text;
+        _readySubtitle.Text = Strings.Get("OnboardingReadySubtitle");
+        _readySubtitle.ForeColor = Theme.TextMuted;
+
+        var tipKeys = new[]
+        {
+            ("OnboardingTipOpenTitle", "OnboardingTipOpenDesc"),
+            ("OnboardingTipAnnotateTitle", "OnboardingTipAnnotateDesc"),
+            ("OnboardingTipTrayTitle", "OnboardingTipTrayDesc"),
+        };
+        for (var i = 0; i < _tipCards.Count; i++)
+        {
+            _tipCards[i].TitleText = Strings.Get(tipKeys[i].Item1);
+            _tipCards[i].DescText = Strings.Get(tipKeys[i].Item2);
+            _tipCards[i].Invalidate();
+        }
+
+        _skipButton.Text = Strings.Get("OnboardingSkip");
+        _skipButton.Visible = _activeStep < StepCount - 1;
+        _backButton.Text = Strings.Get("OnboardingBack");
+        _backButton.Visible = _activeStep > 0;
+        _nextButton.LabelText = Strings.Get(_activeStep < StepCount - 1 ? "OnboardingNext" : "OnboardingFinish");
+        _nextButton.AccessibleName = _nextButton.LabelText;
+        _nextButton.Invalidate();
+
+        Invalidate();
+    }
+
+    private void FinishOnboarding()
+    {
+        if (!_isReplay && !_settings.OnboardingCompleted)
+        {
+            _settings.OnboardingCompleted = true;
+            _onSettingsSaved();
+        }
+        Close();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape)
+        {
+            FinishOnboarding();
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var border = new Pen(Theme.BorderStrong);
+        e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+
+    private void TitleBarMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+        ReleaseCapture();
+        SendMessage(Handle, 0x00A1, 2, IntPtr.Zero);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    private enum StepPillState { Upcoming, Active, Done }
+
+    private sealed class StepPill : Control
+    {
+        public StepPill()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        public string LabelText { get; set; } = string.Empty;
+        public StepPillState State { get; set; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            var bg = State == StepPillState.Active ? Color.FromArgb(36, Theme.Accent) : Theme.SurfaceAlt;
+            var border = State switch
+            {
+                StepPillState.Active => Theme.Accent,
+                StepPillState.Done => Theme.BorderStrong,
+                _ => Theme.Border,
+            };
+            var fg = State switch
+            {
+                StepPillState.Active => Theme.Accent,
+                StepPillState.Done => Theme.Text,
+                _ => Theme.TextMuted,
+            };
+
+            ThemePainter.FillRounded(e.Graphics, rect, rect.Height / 2, bg);
+            ThemePainter.DrawRounded(e.Graphics, rect, rect.Height / 2, border);
+            TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    private sealed class PrimaryActionButton : Control
+    {
+        private bool _hovered;
+        private bool _pressed;
+
+        public PrimaryActionButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            Cursor = Cursors.Hand;
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
+            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
+            MouseLeave += (_, _) => { _hovered = false; _pressed = false; Invalidate(); };
+            MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } };
+            MouseUp += (_, _) => { _pressed = false; Invalidate(); };
+        }
+
+        public string LabelText { get; set; } = string.Empty;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            var back = _pressed
+                ? Color.FromArgb(200, Theme.Accent)
+                : (_hovered ? Color.FromArgb(230, Theme.Accent) : Theme.Accent);
+            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
+            TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    private sealed class ThemePreviewCard : Control
+    {
+        private bool _hovered;
+
+        public ThemePreviewCard(AppTheme theme)
+        {
+            CardTheme = theme;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
+            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
+        }
+
+        public AppTheme CardTheme { get; }
+        public string CardText { get; set; } = string.Empty;
+        public bool IsActive { get; set; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            var back = IsActive ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
+            ThemePainter.FillRounded(e.Graphics, rect, 9, back);
+            ThemePainter.DrawRounded(e.Graphics, rect, 9, IsActive ? Theme.Accent : Theme.Border, IsActive ? 1.6f : 1f);
+
+            var previewRect = new Rectangle(12, 12, Width - 24, 58);
+            var palette = Theme.PaletteOf(CardTheme);
+            ThemePainter.FillRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.Bg));
+            using (var bandBrush = new SolidBrush(Theme.FromHex(palette.SurfaceAlt)))
+            {
+                e.Graphics.FillRectangle(bandBrush, previewRect.X + 8, previewRect.Y + 10, previewRect.Width - 16, 14);
+            }
+            using (var accentBrush = new SolidBrush(Theme.FromHex(palette.Accent)))
+            {
+                e.Graphics.FillRectangle(accentBrush, previewRect.X + 8, previewRect.Y + 32, previewRect.Width / 2, 8);
+            }
+            ThemePainter.DrawRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.PageBorder));
+
+            var textRect = new Rectangle(8, previewRect.Bottom + 6, Width - 16, Height - previewRect.Bottom - 10);
+            TextRenderer.DrawText(e.Graphics, CardText, Font, textRect, IsActive ? Theme.Accent : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    private sealed class TipCard : Control
+    {
+        private readonly IconKind _icon;
+
+        public TipCard(IconKind icon)
+        {
+            _icon = icon;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        public string TitleText { get; set; } = string.Empty;
+        public string DescText { get; set; } = string.Empty;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            ThemePainter.FillRounded(e.Graphics, rect, 9, Theme.Surface);
+            ThemePainter.DrawRounded(e.Graphics, rect, 9, Theme.Border);
+
+            var iconBox = new Rectangle(14, (Height - 36) / 2, 36, 36);
+            ThemePainter.FillRounded(e.Graphics, iconBox, 8, Color.FromArgb(30, Theme.Accent));
+            ThemePainter.DrawRounded(e.Graphics, iconBox, 8, Color.FromArgb(90, Theme.Accent));
+            Icons.Draw(e.Graphics, _icon, new Rectangle(iconBox.X + 9, iconBox.Y + 9, 18, 18), Theme.Accent, 1.45f);
+
+            var textX = iconBox.Right + 14;
+            var textW = Math.Max(40, Width - textX - 14);
+            using var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
+            using var descFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+            TextRenderer.DrawText(e.Graphics, TitleText, titleFont, new Rectangle(textX, 11, textW, 20), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, DescText, descFont, new Rectangle(textX, 32, textW, 32), Theme.TextMuted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+        }
+    }
+}

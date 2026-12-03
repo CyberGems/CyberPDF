@@ -96,6 +96,14 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
+const onboardingDialogPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/OnboardingDialog.cs");
+const onboardingMainPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.Onboarding.cs");
+const trayControllerPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Services/TrayController.cs");
+check("onboarding dialog source exists", existsSync(onboardingDialogPath));
+check("onboarding main helper exists", existsSync(onboardingMainPath));
+const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
+check("tray pin tip gates on OnboardingCompleted", traySource.includes("OnboardingCompleted") && traySource.includes("NotifyOnboardingCompleted"));
+
 if (portable) {
   const publishDir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-portable-"));
   try {

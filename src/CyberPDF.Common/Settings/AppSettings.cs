@@ -96,6 +96,8 @@ public sealed class AppSettings
 
     public bool WindowMaximized { get; set; }
 
+    public bool OnboardingCompleted { get; set; }
+
     public bool HasSeenTrayPinTip { get; set; }
 }
 
