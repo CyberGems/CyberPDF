@@ -248,9 +248,12 @@ internal sealed class TrayPinTipForm : Form
         if (disposing)
         {
             Theme.Changed -= OnThemeChanged;
-            _appIcon?.Dispose();
         }
         base.Dispose(disposing);
+        if (disposing)
+        {
+            _appIcon?.Dispose();
+        }
     }
 
     private sealed class AccentActionButton : Control
