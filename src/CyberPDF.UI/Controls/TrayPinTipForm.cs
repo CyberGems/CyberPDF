@@ -59,7 +59,7 @@ internal sealed class TrayPinTipForm : Form
         _closeButton.Click += (_, _) => Dismiss();
         Controls.Add(_closeButton);
 
-        var y = S(15) + S(34) + S(10) + S(44) + S(10);
+        var y = S(60) + S(46) + S(8);
         _animPanel = new TrayPinAnimationPanel(_appIcon)
         {
             Bounds = new Rectangle(_pad, y, contentW, S(114)),
@@ -160,6 +160,9 @@ internal sealed class TrayPinTipForm : Form
     {
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
+        _animPanel.BackColor = Theme.Surface;
+        _dontShowRow.BackColor = Theme.Surface;
+        _openSettingsButton.BackColor = Theme.Surface;
         _closeButton.Invalidate();
         _gotItButton.Invalidate();
         _openSettingsButton.Invalidate();
@@ -214,7 +217,7 @@ internal sealed class TrayPinTipForm : Form
         }
 
         // Title
-        var titleRect = new Rectangle(badgeRect.Right + S(10), S(14), _closeButton.Left - badgeRect.Right - S(16), S(36));
+        var titleRect = new Rectangle(badgeRect.Right + S(10), S(12), _closeButton.Left - badgeRect.Right - S(16), S(42));
         using (var titleFont = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point))
         {
             TextRenderer.DrawText(
@@ -227,7 +230,7 @@ internal sealed class TrayPinTipForm : Form
         }
 
         // Description body
-        var bodyTop = badgeRect.Bottom + S(10);
+        var bodyTop = S(60);
         var bodyRect = new Rectangle(_pad, bodyTop, ClientSize.Width - _pad * 2, S(46));
         var displayText = $"{Strings.Get("TrayPinBodyBefore")}[^]{Strings.Get("TrayPinBodyAfter")}";
         TextRenderer.DrawText(
