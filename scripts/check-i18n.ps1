@@ -399,6 +399,34 @@ foreach ($code in $catalogs.Keys) {
 }
 
 # ---------------------------------------------------------------------------
+# Dead keys.
+# ---------------------------------------------------------------------------
+
+# A catalog entry nothing reads is dead weight: it keeps translating a feature
+# that no longer exists and hides renames, because a stale key and a missing one
+# look the same in the UI. The match is intentionally broad (the name as a
+# quoted token anywhere under src) so a key held in an array or chosen by a
+# ternary still counts as used; this only reports keys with no reference at all.
+$srcDir = Join-Path $Root 'src'
+if (Test-Path -LiteralPath $srcDir) {
+    $sources = Get-ChildItem -LiteralPath $srcDir -Recurse -File -Include '*.cs' |
+        Where-Object { $_.FullName -notmatch '[\\/]Locales[\\/]' }
+    if ($sources.Count -gt 0) {
+        $corpus = ($sources | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+        $dead = @($referenceKeys | Where-Object { $corpus -notmatch ('"' + [regex]::Escape($_) + '"') })
+        if ($dead.Count -gt 0) {
+            Write-Detail "$($dead.Count) catalog key(s) are not referenced by any source: $(Format-Sample $dead)"
+            Add-Failure 'Dead keys' $dead.Count
+        }
+        $script:Checked.DeadKeyScan = $true
+    }
+    else {
+        Write-Host "i18n:check: no .cs file under src; the dead-key check would be vacuous."
+        Add-Failure 'Guard coverage'
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Installer.
 # ---------------------------------------------------------------------------
 
