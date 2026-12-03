@@ -1,4 +1,5 @@
 using CyberPDF.Common.I18n;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
@@ -90,7 +91,7 @@ internal sealed class TrayPinTipForm : Form
         _openSettingsButton.Click += (_, _) =>
         {
             PersistSeenIfChecked();
-            _openExternal("ms-settings:taskbar");
+            WindowsNotificationArea.OpenIconSettings(_openExternal);
             Close();
         };
         Controls.Add(_openSettingsButton);
