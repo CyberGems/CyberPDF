@@ -103,6 +103,14 @@ check("onboarding dialog source exists", existsSync(onboardingDialogPath));
 check("onboarding main helper exists", existsSync(onboardingMainPath));
 const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
 check("tray pin tip gates on OnboardingCompleted", traySource.includes("OnboardingCompleted") && traySource.includes("NotifyOnboardingCompleted"));
+// Closing the pin tip through the field twice (Close then Dispose) crashed with
+// a NullReferenceException, because the tip's FormClosed handler had already
+// cleared the field. The tip must be released through the guarded helper.
+check("tray pin tip is closed through the guarded helper", traySource.includes("CloseTrayPinTip"));
+check(
+  "no close-then-dispose of the tray pin tip field",
+  !/_trayPinTipForm\.Close\(\);\s*_trayPinTipForm\.Dispose\(\)/.test(traySource)
+);
 
 if (portable) {
   const publishDir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-portable-"));

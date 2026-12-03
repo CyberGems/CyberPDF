@@ -447,12 +447,7 @@ public sealed class TrayController : IDisposable
         _trayPinTipTimer?.Stop();
         _trayPinTipTimer?.Dispose();
         _trayPinTipTimer = null;
-        if (_trayPinTipForm is { IsDisposed: false })
-        {
-            _trayPinTipForm.Close();
-            _trayPinTipForm.Dispose();
-            _trayPinTipForm = null;
-        }
+        CloseTrayPinTip();
 
         var form = new TrayPinTipForm(
             automatic,
@@ -611,6 +606,29 @@ public sealed class TrayController : IDisposable
         return length > 0 ? new string(buffer, 0, length) : string.Empty;
     }
 
+    /// <summary>
+    /// Closes and releases the pin tip window if it is open. The window's own
+    /// FormClosed handler clears <see cref="_trayPinTipForm"/> and disposes the
+    /// form, so the field must not be read again after Close: the window is
+    /// captured in a local and the field is cleared first. Reading the field a
+    /// second time crashed with a NullReferenceException when the app closed
+    /// while a tip was still on screen.
+    /// </summary>
+    private void CloseTrayPinTip()
+    {
+        var tip = _trayPinTipForm;
+        _trayPinTipForm = null;
+        if (tip is null || tip.IsDisposed)
+        {
+            return;
+        }
+        tip.Close();
+        if (!tip.IsDisposed)
+        {
+            tip.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -624,12 +642,7 @@ public sealed class TrayController : IDisposable
         _trayPinTipTimer?.Stop();
         _trayPinTipTimer?.Dispose();
         _trayPinTipTimer = null;
-        if (_trayPinTipForm is { IsDisposed: false })
-        {
-            _trayPinTipForm.Close();
-            _trayPinTipForm.Dispose();
-            _trayPinTipForm = null;
-        }
+        CloseTrayPinTip();
         Theme.Changed -= OnThemeChanged;
         CloseActiveMenu(clearGuard: false);
         _notifyIcon.Visible = false;
