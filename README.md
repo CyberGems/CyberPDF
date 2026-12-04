@@ -303,6 +303,8 @@ Enjoying **CyberPDF**? Leave a ⭐ on GitHub to support development and help oth
 
 CyberPDF is distributed under the terms of the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full license text. PDFium and its bundled dependencies ship under their own licenses, included with the published build.
 
+This project uses AI coding assistants. See [AI disclosure](AI-DISCLOSURE.md).
+
 Copyright (C) 2026 CyberGems
 
 ---

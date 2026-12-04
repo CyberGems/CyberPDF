@@ -303,6 +303,8 @@ CyberPDF.exe --shot salida.png documento.pdf
 
 CyberPDF se distribuye bajo los términos de la GNU General Public License v3.0. Consulta [LICENSE](LICENSE) para leer el texto completo. PDFium y sus dependencias incluidas se distribuyen con sus propias licencias, que acompañan a la compilación publicada.
 
+Este proyecto usa asistentes de programación con IA. Consulta la [declaración de uso de IA](AI-DISCLOSURE.es.md).
+
 Copyright (C) 2026 CyberGems
 
 ---
