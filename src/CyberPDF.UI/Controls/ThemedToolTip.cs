@@ -147,6 +147,16 @@ public sealed class ThemedToolTip : IDisposable
         Hide();
     }
 
+    /// <summary>Immediately displays the pending region tooltip, for tests.</summary>
+    internal void ShowPendingRegionForTest()
+    {
+        _delay.Stop();
+        if (_pendingRegion is { } region && region.Owner.IsHandleCreated && region.Owner.Visible)
+        {
+            _window.ShowAtRect(region.Owner, region.ClientBounds, region.Text, region.Shortcut);
+        }
+    }
+
     private void OnHandleDestroyed(object? sender, EventArgs e) => Hide();
 
     private void Show(Control control)
@@ -165,7 +175,7 @@ public sealed class ThemedToolTip : IDisposable
         _window.Show(control, text, entry.Shortcut?.Invoke());
     }
 
-    private void Hide() => _window.Hide();
+    private void Hide() => _window.HideNoActivate();
 
     private void HandleDisabledHover(Control? hit)
     {
@@ -309,7 +319,6 @@ public sealed class ThemedToolTip : IDisposable
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
-            TopMost = true;
             DoubleBuffered = true;
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
@@ -325,8 +334,9 @@ public sealed class ThemedToolTip : IDisposable
             get
             {
                 var parameters = base.CreateParams;
-                // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW: no focus, not in Alt+Tab.
-                parameters.ExStyle |= 0x08000000 | 0x00000080;
+                // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT:
+                // topmost without activating or intercepting pointer hover/leave events.
+                parameters.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008 | 0x00000020;
                 return parameters;
             }
         }
@@ -363,7 +373,6 @@ public sealed class ThemedToolTip : IDisposable
             }
 
             BackColor = Theme.Bg;
-            Bounds = new Rectangle(x, y, width, height);
 
             if (!IsHandleCreated)
             {
@@ -373,6 +382,21 @@ public sealed class ThemedToolTip : IDisposable
             // search buttons never steals focus or triggers placeholder flicker.
             SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate | SwpShowWindow);
             Invalidate();
+        }
+
+        public void HideNoActivate()
+        {
+            if (IsHandleCreated)
+            {
+                SetWindowPos(
+                    Handle,
+                    IntPtr.Zero,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoActivate | SwpHideWindow);
+            }
         }
 
         /// <summary>Runs OnPaint against an arbitrary surface, for verification.</summary>
@@ -438,8 +462,12 @@ public sealed class ThemedToolTip : IDisposable
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
         private const uint SwpShowWindow = 0x0040;
+        private const uint SwpHideWindow = 0x0080;
         private static readonly IntPtr HwndTopmost = new(-1);
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]

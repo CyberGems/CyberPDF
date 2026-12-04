@@ -294,6 +294,21 @@ internal sealed class TrayMenuForm : Form
         BeginInvoke(CheckDeactivation);
     }
 
+    internal void TriggerRecentTooltipForTest()
+    {
+        for (var i = 0; i < _rowSlots.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(_rowSlots[i].Row.Tooltip))
+            {
+                UpdateHoveredTooltip(i, closeHover: false);
+                _toolTip.ShowPendingRegionForTest();
+                return;
+            }
+        }
+    }
+
+    internal void DismissTooltipForTest() => _toolTip.Dismiss();
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -1309,7 +1324,9 @@ internal sealed class TrayFlyoutForm : Form
     {
         if (slotIdx >= 0 && slotIdx < _slots.Count && !string.IsNullOrWhiteSpace(_slots[slotIdx].Row?.Tooltip))
         {
-            _toolTip.ScheduleRegion(this, _slots[slotIdx].Bounds, _slots[slotIdx].Row!.Tooltip!);
+            var b = _slots[slotIdx].Bounds;
+            var shifted = new Rectangle(b.X, b.Y - _scrollOffset, b.Width, b.Height);
+            _toolTip.ScheduleRegion(this, shifted, _slots[slotIdx].Row!.Tooltip!);
             return;
         }
 

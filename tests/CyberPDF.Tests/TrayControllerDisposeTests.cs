@@ -83,6 +83,79 @@ public sealed class TrayControllerDisposeTests
         });
     }
 
+    [Fact]
+    public void TrayMenu_HoverTooltipOnRecentItem_DoesNotDeactivateOrCloseMenu()
+    {
+        RunOnStaThread(() =>
+        {
+            var tempPdf = Path.Combine(Path.GetTempPath(), $"cyberpdf-tray-hover-{Guid.NewGuid():N}.pdf");
+            File.WriteAllText(tempPdf, "%PDF-1.4\n");
+
+            try
+            {
+                using var controller = new TrayController(
+                    ownerHandle: IntPtr.Zero,
+                    icon: null,
+                    isWindowVisible: () => true,
+                    getRecentFiles: () => [tempPdf],
+                    onToggleVisibility: () => { },
+                    onShowAndOpen: () => { },
+                    onOpenRecent: _ => { },
+                    onSettings: () => { },
+                    onAbout: _ => { },
+                    onCheckUpdates: () => { },
+                    onExit: () => { });
+
+                controller.ShowContextMenuForTest();
+                var menu = controller.ActiveTrayFormForTest;
+                Assert.NotNull(menu);
+
+                var deactivated = false;
+                var visibleDuringShow = false;
+                var visibleAfterHide = false;
+                menu!.Deactivate += (_, _) => deactivated = true;
+
+                using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+                var stage = 0;
+                timer.Tick += (_, _) =>
+                {
+                    stage++;
+                    if (stage == 1)
+                    {
+                        menu.TriggerRecentTooltipForTest();
+                        Application.DoEvents();
+                        visibleDuringShow = menu.Visible && controller.ActiveTrayFormForTest is not null;
+                    }
+                    else if (stage == 2)
+                    {
+                        menu.DismissTooltipForTest();
+                        Application.DoEvents();
+                        visibleAfterHide = menu.Visible && controller.ActiveTrayFormForTest is not null;
+                    }
+                    else
+                    {
+                        timer.Stop();
+                        menu.DismissAll();
+                    }
+                };
+                menu.Activate();
+                timer.Start();
+                System.Windows.Forms.Application.Run(menu);
+
+                Assert.False(deactivated);
+                Assert.True(visibleDuringShow);
+                Assert.True(visibleAfterHide);
+            }
+            finally
+            {
+                if (File.Exists(tempPdf))
+                {
+                    File.Delete(tempPdf);
+                }
+            }
+        });
+    }
+
     private static void RunOnStaThread(Action action)
     {
         ExceptionDispatchInfo? captured = null;
