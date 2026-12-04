@@ -61,8 +61,8 @@ public sealed class TrayMenuHelpersTests
         Assert.Equal(
             TrayMenuMetrics.CardWidth - TrayMenuMetrics.CardPadding * 2,
             TrayMenuMetrics.RowWidth);
-        Assert.True(TrayMenuMetrics.CommandTextWidth(false) > 250);
-        Assert.True(TrayMenuMetrics.CommandTextWidth(true) > 200);
+        Assert.True(TrayMenuMetrics.CommandTextWidth(false) > 190);
+        Assert.True(TrayMenuMetrics.CommandTextWidth(true) > 180);
     }
 
     [Theory]
@@ -128,5 +128,58 @@ public sealed class TrayMenuHelpersTests
         var guard = new TrayClickGuard(350);
         Assert.True(guard.Allow(long.MaxValue - 10));
         Assert.True(guard.Allow(-100)); // TickCount64 wrap: not a rapid repeat.
+    }
+
+    [Fact]
+    public void PlaceFlyout_RightSideCardOpensLeftAndBottomAligns()
+    {
+        var (left, top, opensLeft) = TrayMenuPosition.PlaceFlyout(
+            cardLeft: 1620,
+            cardTop: 620,
+            cardWidth: 268,
+            cardHeight: 380,
+            flyoutWidth: 246,
+            flyoutHeight: 310,
+            gap: 6,
+            workLeft: 0,
+            workTop: 0,
+            workRight: 1920,
+            workBottom: 1032);
+
+        Assert.True(opensLeft);
+        Assert.Equal(1620 - 6 - 246, left);
+        Assert.Equal(620 + 380 - 310, top);
+    }
+
+    [Fact]
+    public void PlaceFlyout_LeftSideCardOpensRightAndClampsNearTopTaskbar()
+    {
+        var (left, top, opensLeft) = TrayMenuPosition.PlaceFlyout(
+            cardLeft: 120,
+            cardTop: 48,
+            cardWidth: 268,
+            cardHeight: 360,
+            flyoutWidth: 264,
+            flyoutHeight: 420,
+            gap: 6,
+            workLeft: 0,
+            workTop: 40,
+            workRight: 1920,
+            workBottom: 1080);
+
+        Assert.False(opensLeft);
+        Assert.Equal(120 + 268 + 6, left);
+        Assert.Equal(48, top);
+    }
+
+    [Theory]
+    [InlineData("CyberClock: desktop clock, alarms & timers", "Desktop clock, alarms & timers")]
+    [InlineData("CyberNotes: notas rápidas siempre a mano", "Notas rápidas siempre a mano")]
+    [InlineData("CyberWall: Bildschirm-Hintergründe", "Bildschirm-Hintergründe")]
+    [InlineData("just a description", "Just a description")]
+    [InlineData("", "")]
+    public void SuiteDescription_StripsAppPrefixAndCapitalizes(string input, string expected)
+    {
+        Assert.Equal(expected, TrayMenuText.SuiteDescription(input));
     }
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CyberPDF.Common.Shell;
 
 /// <summary>
@@ -33,5 +35,29 @@ public static class TrayMenuText
             return (value, string.Empty);
         }
         return (value[..marker], value[marker..].TrimStart());
+    }
+
+    /// <summary>
+    /// Formats a suite pitch string (e.g. "CyberClock: clock, calendar and timers")
+    /// into a clean secondary line ("Clock, calendar and timers") for the Suite flyout.
+    /// </summary>
+    public static string SuiteDescription(string? fullPitch)
+    {
+        if (string.IsNullOrWhiteSpace(fullPitch))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = fullPitch.Trim();
+        var colonIndex = trimmed.IndexOf(':');
+        if (colonIndex > 0 && colonIndex < 24 && trimmed[..colonIndex].StartsWith("Cyber", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[(colonIndex + 1)..].TrimStart();
+        }
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+        return char.ToUpper(trimmed[0], CultureInfo.CurrentCulture) + trimmed[1..];
     }
 }

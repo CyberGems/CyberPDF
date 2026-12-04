@@ -48,7 +48,7 @@ public sealed class TrayController : IDisposable
     private readonly TrayClickGuard _leftClickGuard = new(250);
     private readonly TrayClickGuard _menuReopenGuard = new(350);
 
-    private ThemedContextMenu? _activeMenu;
+    private TrayMenuForm? _activeMenu;
     private TrayPinTipForm? _trayPinTipForm;
     private System.Windows.Forms.Timer? _trayPinTipTimer;
     private string? _lastSegment;
@@ -116,18 +116,10 @@ public sealed class TrayController : IDisposable
             return;
         }
         UpdateTooltip(_lastSegment);
-        ApplyThemeToMenu(_activeMenu);
+        _activeMenu?.ApplyTheme();
     }
 
-    private void OnThemeChanged() => ApplyThemeToMenu(_activeMenu);
-
-    private static void ApplyThemeToMenu(ToolStripDropDownMenu? menu)
-    {
-        if (menu is not null)
-        {
-            ThemedContextMenu.ApplyTrayTheme(menu);
-        }
-    }
+    private void OnThemeChanged() => _activeMenu?.ApplyTheme();
 
     private void OnNotifyIconMouseDown(object? sender, MouseEventArgs e)
     {
@@ -159,8 +151,25 @@ public sealed class TrayController : IDisposable
     /// <summary>Shows the tray flyout, for the hidden --tray-menu probe.</summary>
     public void ShowContextMenuForTest() => ShowContextMenu();
 
-    /// <summary>The open flyout, for the hidden --tray-menu probe.</summary>
-    public ThemedContextMenu? ActiveMenuForTest => _activeMenu;
+    /// <summary>Legacy hook kept for source compatibility; replaced by <see cref="ActiveTrayFormForTest"/>.</summary>
+    public ThemedContextMenu? ActiveMenuForTest => null;
+
+    /// <summary>The open custom tray card, for tray tests and visual QA.</summary>
+    internal TrayMenuForm? ActiveTrayFormForTest => _activeMenu;
+
+    private static readonly (string Slug, string Name, string PitchKey)[] SuiteCatalog =
+    [
+        ("cyberclock", "CyberClock", "SuiteClock"),
+        ("cyberfeeds", "CyberFeeds", "SuiteFeeds"),
+        ("cyberlauncher", "CyberLauncher", "SuiteLauncher"),
+        ("cybermanager", "CyberManager", "SuiteManager"),
+        ("cybernotes", "CyberNotes", "SuiteNotes"),
+        ("cyberpaste", "CyberPaste", "SuitePaste"),
+        ("cybersnap", "CyberSnap", "SuiteSnap"),
+        ("cybertray", "CyberTray", "SuiteTray"),
+        ("cyberviewer", "CyberViewer", "SuiteViewer"),
+        ("cyberwall", "CyberWall", "SuiteWall"),
+    ];
 
     private void ShowContextMenu()
     {
@@ -193,68 +202,94 @@ public sealed class TrayController : IDisposable
         var recentRows = BuildRecentRows(recents.Take(MaxInlineRecents));
         if (recents.Count == 0)
         {
-            recentRows.Add(new ContextMenuItem(Strings.Get("TrayNoRecents"), null, IconKind.None, enabled: false));
+            recentRows.Add(TrayMenuRow.EmptyHint(Strings.Get("TrayNoRecents")));
         }
-        else
+        else if (recents.Count > MaxInlineRecents)
         {
-            recentRows.Add(new ContextMenuItem(
+            var recentsFlyout = new TrayFlyoutModel(
+                id: "recents",
+                width: TrayMenuMetrics.RecentsFlyoutWidth,
+                rows: BuildRecentRows(recents));
+            recentRows.Add(TrayMenuRow.Submenu(
                 Strings.Format("TraySeeAllRecents", recents.Count),
-                null,
                 IconKind.Recent,
-                children: BuildRecentRows(recents)));
+                recentsFlyout));
         }
 
-        var helpItems = new List<ContextMenuItem>
+        var helpRows = new List<TrayMenuRow>
         {
-            new(Strings.Get("GitHubStar"), () => StarFromTrayAsync(), IconKind.Star),
-            ContextMenuItem.Separator(),
-            new(Strings.Get("TrayPinIcon"), () => ShowTrayPinTip(automatic: false), IconKind.Pin),
-            ContextMenuItem.Separator(),
-            new(Strings.Get("TrayHelp"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
-            new(Strings.Get("TrayFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
-            new(Strings.Get("TrayChangelog"), () => OpenExternal(ReleasesUrl), IconKind.Tag),
-            ContextMenuItem.Separator(),
-            new(Strings.Get("TrayAbout"), () => _onAbout(false), IconKind.Info),
-            new(Strings.Get("TrayCheckUpdates"), _onCheckUpdates, IconKind.Reload),
+            TrayMenuRow.Action(Strings.Get("GitHubStar"), IconKind.Star, () => _ = StarFromTrayAsync()),
+            TrayMenuRow.Separator(),
+            TrayMenuRow.Action(Strings.Get("TrayHelp"), IconKind.BookOpen, () => OpenExternal(Strings.Get("DocsUrl"))),
+            TrayMenuRow.Action(Strings.Get("TrayFaq"), IconKind.Help, () => OpenExternal(Strings.Get("FaqUrl"))),
+            TrayMenuRow.Action(Strings.Get("TrayChangelog"), IconKind.Tag, () => OpenExternal(ReleasesUrl)),
+            TrayMenuRow.Separator(),
+            TrayMenuRow.Action(Strings.Get("TrayWebsite"), IconKind.Gem, () => OpenExternal(WebsiteUrl)),
+            TrayMenuRow.Action(Strings.Get("TrayDonate"), IconKind.Heart, () => OpenExternal(DonateUrl), heartAccent: true),
+            TrayMenuRow.Action(Strings.Get("TrayGitHub"), IconKind.GitHub, () => OpenExternal(RepoUrl)),
+            TrayMenuRow.Separator(),
+            TrayMenuRow.Action(Strings.Get("TrayPinIcon"), IconKind.Pin, () => ShowTrayPinTip(automatic: false)),
+            TrayMenuRow.Action(Strings.Get("TrayCheckUpdates"), IconKind.Reload, _onCheckUpdates),
+            TrayMenuRow.Action(Strings.Get("TrayAbout"), IconKind.Info, () => _onAbout(false)),
         };
-        var suiteItems = new List<ContextMenuItem>
-        {
-            new(Strings.Get("TrayWebsite"), () => OpenExternal(WebsiteUrl), IconKind.Gem),
-            new(Strings.Get("TrayGitHub"), () => OpenExternal(RepoUrl), IconKind.GitHub),
-            new(Strings.Get("TrayDonate"), () => OpenExternal(DonateUrl), IconKind.Heart),
-            new(Strings.Get("TrayAllApps"), () => OpenExternal(SuiteUrl), IconKind.Open),
-        };
+        var helpFlyout = new TrayFlyoutModel(
+            id: "help",
+            width: TrayMenuMetrics.HelpFlyoutWidth,
+            rows: helpRows);
 
-        var rows = new List<ContextMenuItem>
+        var suiteApps = new List<TraySuiteEntry>(SuiteCatalog.Length);
+        foreach (var (slug, name, pitchKey) in SuiteCatalog)
         {
-            ContextMenuItem.Header($"CyberPDF v{version}", () => _onAbout(false)),
-            ContextMenuItem.Separator(),
-            ContextMenuItem.Status(
-                visible ? Strings.Get("TrayStatusVisible") : Strings.Get("TrayStatusHidden"),
-                visible),
-            new ContextMenuItem(visible ? Strings.Get("TrayHide") : Strings.Get("TrayShow"), _onToggleVisibility, IconKind.ShowHide),
-            new ContextMenuItem(Strings.Get("TrayOpenPdf"), _onShowAndOpen, IconKind.Open),
-            new ContextMenuItem(Strings.Get("TraySettings"), _onSettings, IconKind.Settings),
-            ContextMenuItem.Separator(),
+            suiteApps.Add(new TraySuiteEntry(
+                slug,
+                name,
+                TrayMenuText.SuiteDescription(Strings.Get(pitchKey)),
+                $"{WebsiteUrl}/apps/{slug}/"));
+        }
+        var suiteFlyout = new TrayFlyoutModel(
+            id: "suite",
+            width: TrayMenuMetrics.SuiteFlyoutWidth,
+            suiteApps: suiteApps,
+            showSuiteBrandHeader: true,
+            onBrandClick: () => OpenExternal(WebsiteUrl),
+            footerButtonText: Strings.Get("TrayAllApps"),
+            onFooterClick: () => OpenExternal(SuiteUrl));
+
+        var rows = new List<TrayMenuRow>
+        {
+            TrayMenuRow.Action(visible ? Strings.Get("TrayHide") : Strings.Get("TrayShow"), IconKind.ShowHide, _onToggleVisibility),
+            TrayMenuRow.Action(Strings.Get("TrayOpenPdf"), IconKind.Open, _onShowAndOpen),
+            TrayMenuRow.Action(Strings.Get("TraySettings"), IconKind.Settings, _onSettings),
+            TrayMenuRow.Separator(),
         };
         rows.AddRange(recentRows);
         rows.AddRange(
         [
-            ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, enabled: true, children: helpItems),
-            new ContextMenuItem(Strings.Get("TrayMoreFromCyberGems"), null, IconKind.Gem, enabled: true, children: suiteItems),
-            ContextMenuItem.Separator(),
-            ContextMenuItem.DangerItem(Strings.Get("TrayExit"), _onExit, IconKind.Exit),
+            TrayMenuRow.Separator(),
+            TrayMenuRow.Submenu(Strings.Get("TrayHelp"), IconKind.Help, helpFlyout),
+            TrayMenuRow.Submenu(Strings.Get("TrayMoreFromCyberGems"), IconKind.Gem, suiteFlyout),
+            TrayMenuRow.Separator(),
+            TrayMenuRow.Action(Strings.Get("TrayExit"), IconKind.Power, _onExit, danger: true),
         ]);
-        var menu = ThemedContextMenu.CreateTray(rows.ToArray());
 
-        menu.Closed += (_, _) =>
+        var model = new TrayMenuModel(
+            appName: "CyberPDF",
+            version: version,
+            statusText: visible ? Strings.Get("TrayStatusVisible") : Strings.Get("TrayStatusHidden"),
+            statusActive: visible,
+            rows: rows,
+            onHeaderClick: () => _onAbout(false),
+            closeTooltip: Strings.Get("TrayPinClose"));
+
+        var menu = new TrayMenuForm(model);
+        menu.FormClosed += (_, _) =>
         {
             if (ReferenceEquals(_activeMenu, menu) && !_isClosing)
             {
                 _activeMenu = null;
                 _menuReopenGuard.Stamp(Environment.TickCount64);
             }
+            menu.Dispose();
         };
         _activeMenu = menu;
 
@@ -262,16 +297,9 @@ public sealed class TrayController : IDisposable
         {
             SetForegroundWindow(_ownerHandle);
         }
-        var cursor = Cursor.Position;
-        var area = Screen.FromPoint(cursor).WorkingArea;
-        var preferred = menu.PreferredSize;
-        var size = new Size(Math.Max(preferred.Width, TrayMenuMetrics.CardWidth), preferred.Height);
-        var (left, top) = TrayMenuPosition.Clamp(
-            cursor.X, cursor.Y, size.Width, size.Height,
-            area.Left, area.Top, area.Right, area.Bottom);
         try
         {
-            menu.Show(new Point(left, top));
+            menu.PresentAtCursor(Cursor.Position);
         }
         catch (Exception ex)
         {
@@ -280,7 +308,7 @@ public sealed class TrayController : IDisposable
             _activeMenu = null;
             return;
         }
-        Core.Diagnostics.AppLog.Info($"Tray flyout open at {left},{top} size {menu.Width}x{menu.Height} rows={menu.Items.Count}");
+        Core.Diagnostics.AppLog.Info($"Tray flyout open at {menu.Left},{menu.Top} size {menu.Width}x{menu.Height}");
     }
 
     private void CloseActiveMenu(bool clearGuard)
@@ -293,7 +321,10 @@ public sealed class TrayController : IDisposable
         _isClosing = true;
         try
         {
-            menu.Close();
+            if (!menu.IsDisposed)
+            {
+                menu.DismissAll();
+            }
         }
         catch (ObjectDisposedException)
         {
@@ -307,7 +338,10 @@ public sealed class TrayController : IDisposable
         {
             _activeMenu = null;
         }
-        menu.Dispose();
+        if (!menu.IsDisposed)
+        {
+            menu.Dispose();
+        }
         if (clearGuard)
         {
             _menuReopenGuard.Reset();
@@ -338,13 +372,13 @@ public sealed class TrayController : IDisposable
         return documents;
     }
 
-    private List<ContextMenuItem> BuildRecentRows(IEnumerable<(string Path, string Name)> documents)
+    private List<TrayMenuRow> BuildRecentRows(IEnumerable<(string Path, string Name)> documents)
     {
-        var rows = new List<ContextMenuItem>();
+        var rows = new List<TrayMenuRow>();
         foreach (var (path, name) in documents)
         {
             var captured = path;
-            rows.Add(new ContextMenuItem(name, () => _onOpenRecent(captured), IconKind.Document));
+            rows.Add(TrayMenuRow.Action(name, IconKind.Document, () => _onOpenRecent(captured), tooltip: captured));
         }
         return rows;
     }

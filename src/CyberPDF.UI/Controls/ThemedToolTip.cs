@@ -31,6 +31,7 @@ public sealed class ThemedToolTip : IDisposable
     private readonly DisabledHoverFilter _disabledFilter;
 
     private Control? _pending;
+    private (Control Owner, Rectangle ClientBounds, string Text, string? Shortcut)? _pendingRegion;
 
     public ThemedToolTip()
     {
@@ -41,6 +42,12 @@ public sealed class ThemedToolTip : IDisposable
             if (_pending is not null && _pending.IsHandleCreated && _pending.Visible)
             {
                 Show(_pending);
+            }
+            else if (_pendingRegion is { } region
+                && region.Owner.IsHandleCreated
+                && region.Owner.Visible)
+            {
+                _window.ShowAtRect(region.Owner, region.ClientBounds, region.Text, region.Shortcut);
             }
         };
         _disabledFilter = new DisabledHoverFilter(this);
@@ -76,6 +83,7 @@ public sealed class ThemedToolTip : IDisposable
         {
             return;
         }
+        _pendingRegion = null;
         _pending = control;
         _delay.Stop();
         _delay.Start();
@@ -88,6 +96,7 @@ public sealed class ThemedToolTip : IDisposable
             _pending = null;
             _delay.Stop();
         }
+        _pendingRegion = null;
         Hide();
     }
 
@@ -96,6 +105,44 @@ public sealed class ThemedToolTip : IDisposable
         // A click means the user already knows what the control does; leaving the
         // tip floating over the result would only hide it.
         _pending = null;
+        _pendingRegion = null;
+        _delay.Stop();
+        Hide();
+    }
+
+    /// <summary>
+    /// Schedules a themed tooltip anchored to a sub-region of an owner-drawn control.
+    /// </summary>
+    internal void ScheduleRegion(Control owner, Rectangle clientBounds, string text, string? shortcut = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Dismiss();
+            return;
+        }
+
+        if (_pendingRegion is { } current
+            && ReferenceEquals(current.Owner, owner)
+            && current.ClientBounds == clientBounds
+            && string.Equals(current.Text, text, StringComparison.Ordinal)
+            && string.Equals(current.Shortcut, shortcut, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _pending = null;
+        _pendingRegion = (owner, clientBounds, text, shortcut);
+        Hide();
+        _delay.Stop();
+        _delay.Start();
+    }
+
+    /// <summary>Cancels any pending region or control tooltip and hides the popup.</summary>
+    internal void Dismiss()
+    {
+        _pending = null;
+        _pendingRegion = null;
         _delay.Stop();
         Hide();
     }
@@ -285,6 +332,9 @@ public sealed class ThemedToolTip : IDisposable
         }
 
         public void Show(Control anchor, string text, string? shortcut)
+            => ShowAtRect(anchor, new Rectangle(Point.Empty, anchor.Size), text, shortcut);
+
+        public void ShowAtRect(Control anchor, Rectangle clientBounds, string text, string? shortcut)
         {
             _text = text;
             _shortcut = shortcut;
@@ -298,7 +348,7 @@ public sealed class ThemedToolTip : IDisposable
             var height = Math.Max(textSize.Height, chipHeight) + TextPadY * 2;
 
             var screen = Screen.FromControl(anchor).WorkingArea;
-            var anchorScreen = anchor.PointToScreen(new Point(anchor.Width / 2, anchor.Bottom));
+            var anchorScreen = anchor.PointToScreen(new Point(clientBounds.Left + clientBounds.Width / 2, clientBounds.Bottom));
 
             var x = Math.Clamp(
                 anchorScreen.X - width / 2,
@@ -309,7 +359,7 @@ public sealed class ThemedToolTip : IDisposable
             if (y + height > screen.Bottom - 2)
             {
                 // No room below: show above the control instead of clipping it.
-                y = anchor.PointToScreen(Point.Empty).Y - height - 4;
+                y = anchor.PointToScreen(clientBounds.Location).Y - height - 4;
             }
 
             BackColor = Theme.Bg;

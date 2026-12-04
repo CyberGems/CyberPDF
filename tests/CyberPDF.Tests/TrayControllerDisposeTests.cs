@@ -1,5 +1,7 @@
 using System.Runtime.ExceptionServices;
+using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
+using CyberPDF.UI.Theming;
 using Xunit;
 
 namespace CyberPDF.Tests;
@@ -28,6 +30,56 @@ public sealed class TrayControllerDisposeTests
             controller.ShowTrayPinTip(automatic: false);
             controller.Dispose();
             controller.Dispose();
+        });
+    }
+
+    [Fact]
+    public void TrayMenu_OpensFlyouts_AppliesAllThemesAndDisposesCleanly()
+    {
+        RunOnStaThread(() =>
+        {
+            using var controller = new TrayController(
+                ownerHandle: IntPtr.Zero,
+                icon: null,
+                isWindowVisible: () => true,
+                getRecentFiles: () => [@"C:\docs\sample-report.pdf"],
+                onToggleVisibility: () => { },
+                onShowAndOpen: () => { },
+                onOpenRecent: _ => { },
+                onSettings: () => { },
+                onAbout: _ => { },
+                onCheckUpdates: () => { },
+                onExit: () => { });
+
+            try
+            {
+                controller.ShowContextMenuForTest();
+                var menu = controller.ActiveTrayFormForTest;
+                Assert.NotNull(menu);
+                Assert.True(menu!.Visible);
+
+                menu.OpenFlyoutForTest("help");
+                Assert.NotNull(menu.ActiveFlyoutForTest);
+                Assert.True(menu.ActiveFlyoutForTest!.Visible);
+
+                menu.OpenFlyoutForTest("suite");
+                Assert.NotNull(menu.ActiveFlyoutForTest);
+                Assert.True(menu.ActiveFlyoutForTest!.Visible);
+
+                foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                {
+                    Theme.Apply(theme);
+                    controller.RefreshLabels();
+                }
+
+                controller.Dispose();
+                controller.Dispose();
+                Assert.Null(controller.ActiveTrayFormForTest);
+            }
+            finally
+            {
+                Theme.Apply(AppTheme.Default);
+            }
         });
     }
 
