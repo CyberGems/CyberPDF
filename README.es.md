@@ -65,6 +65,8 @@ CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Ch
 
 *Gratis y de código abierto: sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Solo abre tus PDF.*
 
+> 🌐 La interfaz admite varios idiomas. Consulta [Idiomas y localización](https://github.com/CyberGems/CyberPDF/wiki/Languages-and-Localization-es) para ver la lista actual y cómo cambiarlos.
+
 ---
 
 ## 🖼️ Capturas
