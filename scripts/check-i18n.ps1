@@ -493,6 +493,26 @@ foreach ($language in $languages) {
     }
 }
 
+# A message can reach the user two ways: `{cm:Name}` in a section, or
+# CustomMessage('Name') from the Pascal Script. Checking only the first form
+# would report CloseBeforeUninstall and AssocHint as unused; it would also miss
+# a message that is translated but never wired into the wizard.
+$installerScript = Read-Utf8Text $installerPath
+$messageReferences = @()
+foreach ($match in [regex]::Matches($installerScript, '\{cm:([A-Za-z0-9_]+)')) {
+    $messageReferences += $match.Groups[1].Value
+}
+foreach ($match in [regex]::Matches($installerScript, "CustomMessage\(\s*'([A-Za-z0-9_]+)'")) {
+    $messageReferences += $match.Groups[1].Value
+}
+$messageReferences = @($messageReferences | Sort-Object -Unique)
+foreach ($key in @('AssocGroup', 'AssocPdf', 'AssocHint', 'DesktopShortcut', 'CloseBeforeUninstall')) {
+    if ($messageReferences -notcontains $key) {
+        Write-Detail "CyberPDF.iss translates '$key' but never shows it: no {cm:$key} and no CustomMessage('$key')."
+        Add-Failure 'Unreferenced installer messages'
+    }
+}
+
 # No language outside the registry, and no message block for one.
 foreach ($declared in $installerLanguages) {
     $known = @($languages | Where-Object { $_.InnoName -eq $declared.Name })
