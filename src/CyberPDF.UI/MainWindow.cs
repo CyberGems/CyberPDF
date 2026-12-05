@@ -3868,7 +3868,6 @@ public sealed partial class MainWindow : Form
     private const int WsExComposited = 0x02000000;
 
     private bool _enableComposited;
-    private bool _inSizeMove;
     private bool _inCompositedTransition;
     private bool _silentPresentation;
     private bool _presentationCloaked;
@@ -3905,7 +3904,6 @@ public sealed partial class MainWindow : Form
     {
         base.OnHandleCreated(e);
         _enableComposited = false;
-        _inSizeMove = false;
         _inCompositedTransition = false;
         _silentPresentation = false;
         _presentationCloaked = false;
@@ -3979,19 +3977,10 @@ public sealed partial class MainWindow : Form
         else if (m.Msg == WmEnterSizeMove)
         {
             _moveLoopEntries++;
-            _inSizeMove = true;
-            SetComposited(true);
         }
         else if (m.Msg == WmExitSizeMove)
         {
             _moveLoopExits++;
-            _inSizeMove = false;
-            SetComposited(false);
-            if (IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
-            {
-                Invalidate(true);
-                Update();
-            }
         }
         else if (m.Msg == WmSize && (long)m.WParam == SizeMinimized)
         {
@@ -4056,9 +4045,7 @@ public sealed partial class MainWindow : Form
         _enableComposited = enabled;
         if (IsHandleCreated && !IsDisposed)
         {
-            // Toggle GWL_EXSTYLE directly without UpdateStyles() so clearing WS_EX_COMPOSITED
-            // does not emit SWP_FRAMECHANGED and trigger a full-window repaint flash.
-            DwmWindow.TrySetExStyleBit(Handle, WsExComposited, enabled);
+            UpdateStyles();
         }
     }
 
@@ -4104,10 +4091,7 @@ public sealed partial class MainWindow : Form
                 Update();
             }
 
-            if (!_inSizeMove)
-            {
-                SetComposited(false);
-            }
+            SetComposited(false);
 
             if (_presentationCloaked && IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
             {
@@ -4138,7 +4122,6 @@ public sealed partial class MainWindow : Form
         {
             _inCompositedTransition = true;
             SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
-            SetComposited(true);
         }
 
         SuspendLayout();
@@ -4177,13 +4160,6 @@ public sealed partial class MainWindow : Form
                             RdwInvalidate | RdwAllChildren | RdwFrame | RdwUpdateNow);
                         DwmWindow.Flush();
                     }
-                    BeginInvoke(new Action(() =>
-                    {
-                        if (!_silentPresentation && !_inSizeMove && !IsDisposed)
-                        {
-                            SetComposited(false);
-                        }
-                    }));
                 }
             }
             finally

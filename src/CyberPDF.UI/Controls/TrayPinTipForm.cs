@@ -60,7 +60,7 @@ internal sealed class TrayPinTipForm : Form
         _closeButton.Click += (_, _) => Dismiss();
         Controls.Add(_closeButton);
 
-        var y = S(60) + S(46) + S(8);
+        var y = S(60) + S(54) + S(6);
         _animPanel = new TrayPinAnimationPanel(_appIcon)
         {
             Bounds = new Rectangle(_pad, y, contentW, S(114)),
@@ -230,17 +230,110 @@ internal sealed class TrayPinTipForm : Form
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
         }
 
-        // Description body
+        // Description body with styled inline [^] chevron key chip
         var bodyTop = S(60);
-        var bodyRect = new Rectangle(_pad, bodyTop, ClientSize.Width - _pad * 2, S(46));
-        var displayText = $"{Strings.Get("TrayPinBodyBefore")}[^]{Strings.Get("TrayPinBodyAfter")}";
-        TextRenderer.DrawText(
-            g,
-            displayText,
-            Font,
-            bodyRect,
-            Theme.TextMuted,
-            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+        var bodyRect = new Rectangle(_pad, bodyTop, ClientSize.Width - _pad * 2, S(54));
+        DrawBodyWithChevronChip(g, bodyRect, S);
+    }
+
+    private void DrawBodyWithChevronChip(Graphics g, Rectangle bounds, Func<int, int> s)
+    {
+        var before = Strings.Get("TrayPinBodyBefore");
+        var after = Strings.Get("TrayPinBodyAfter");
+        var glueAfterToChip = after.Length > 0 && !char.IsWhiteSpace(after[0]);
+
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        var spaceW = Math.Max(3, TextRenderer.MeasureText(g, " ", Font, Size.Empty, flags).Width);
+        var lineH = Math.Max(s(17), Font.Height + s(2));
+        var chipW = s(18);
+        var chipH = s(15);
+
+        var items = new List<(bool IsChip, string Text, int Width, bool GluePrev)>();
+        var beforeWords = before.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var word in beforeWords)
+        {
+            var w = TextRenderer.MeasureText(g, word, Font, Size.Empty, flags).Width;
+            items.Add((false, word, w, false));
+        }
+
+        items.Add((true, string.Empty, chipW, before.Length > 0 && !char.IsWhiteSpace(before[^1])));
+
+        var afterWords = after.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < afterWords.Length; i++)
+        {
+            var word = afterWords[i];
+            var w = TextRenderer.MeasureText(g, word, Font, Size.Empty, flags).Width;
+            items.Add((false, word, w, i == 0 && glueAfterToChip));
+        }
+
+        var lines = new List<List<(bool IsChip, string Text, int Width, int OffsetX)>>();
+        var currentLine = new List<(bool IsChip, string Text, int Width, int OffsetX)>();
+        var cursorX = 0;
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var gap = currentLine.Count == 0 ? 0 : (item.GluePrev ? s(2) : spaceW);
+            var gluedWidth = 0;
+            if (item.IsChip && i + 1 < items.Count && items[i + 1].GluePrev)
+            {
+                gluedWidth = s(2) + items[i + 1].Width;
+            }
+
+            if (currentLine.Count > 0 && cursorX + gap + item.Width + gluedWidth > bounds.Width)
+            {
+                lines.Add(currentLine);
+                currentLine = [];
+                cursorX = 0;
+                gap = 0;
+            }
+
+            cursorX += gap;
+            currentLine.Add((item.IsChip, item.Text, item.Width, cursorX));
+            cursorX += item.Width;
+        }
+
+        if (currentLine.Count > 0)
+        {
+            lines.Add(currentLine);
+        }
+
+        for (var lineIdx = 0; lineIdx < lines.Count; lineIdx++)
+        {
+            var y = bounds.Top + lineIdx * lineH;
+            if (y + lineH > bounds.Bottom + s(4))
+            {
+                break;
+            }
+
+            foreach (var item in lines[lineIdx])
+            {
+                var x = bounds.Left + item.OffsetX;
+                if (item.IsChip)
+                {
+                    var chipRect = new Rectangle(x, y + Math.Max(0, (lineH - chipH) / 2), chipW, chipH);
+                    ThemePainter.FillRounded(g, chipRect, s(4), Theme.SurfaceAlt);
+                    ThemePainter.DrawRounded(g, chipRect, s(4), Theme.BorderStrong, 1f);
+                    var iconSize = s(10);
+                    var iconRect = new Rectangle(
+                        chipRect.X + (chipRect.Width - iconSize) / 2,
+                        chipRect.Y + (chipRect.Height - iconSize) / 2,
+                        iconSize,
+                        iconSize);
+                    Icons.Draw(g, IconKind.ChevronUp, iconRect, Theme.Text, 1.5f);
+                }
+                else
+                {
+                    TextRenderer.DrawText(
+                        g,
+                        item.Text,
+                        Font,
+                        new Point(x, y + Math.Max(0, (lineH - Font.Height) / 2)),
+                        Theme.TextMuted,
+                        flags);
+                }
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)
