@@ -31,12 +31,14 @@ public sealed class WelcomeView : Control
         _openButton.Icon = IconKind.Open;
         _openButton.Text = Strings.Get("OpenFile");
         _openButton.ShowBorder = true;
+        _openButton.BackColor = Theme.Canvas;
         _openButton.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         Controls.Add(_openButton);
 
         _clearRecentButton.Icon = IconKind.Delete;
         _clearRecentButton.Text = Strings.Get("ClearRecent");
         _clearRecentButton.Visible = false;
+        _clearRecentButton.BackColor = Theme.Canvas;
         _clearRecentButton.Click += (_, _) => ClearRecentRequested?.Invoke(this, EventArgs.Empty);
         Controls.Add(_clearRecentButton);
     }
@@ -80,6 +82,8 @@ public sealed class WelcomeView : Control
     public void ApplyTheme()
     {
         BackColor = Theme.Canvas;
+        _openButton.BackColor = Theme.Canvas;
+        _clearRecentButton.BackColor = Theme.Canvas;
         _openButton.Invalidate();
         _clearRecentButton.Invalidate();
         Invalidate();

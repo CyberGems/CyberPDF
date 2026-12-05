@@ -79,6 +79,36 @@ internal static class ScreenshotProbe
             await Task.Delay(400);
             Console.Error.WriteLine(
                 $"shot: minimize restored bounds={window.Bounds} backToOriginal={window.Bounds == before} visible={window.Visible}");
+            // Resize artifact check: shrink and grow the window, then capture
+            // what the screen actually shows, because an unpainted region is
+            // invisible to DrawToBitmap, which repaints on demand.
+            try
+            {
+                var normalBounds = window.Bounds;
+                window.Bounds = new Rectangle(
+                    normalBounds.X + 60, normalBounds.Y + 60, normalBounds.Width - 120, normalBounds.Height - 120);
+                await Task.Delay(400);
+                window.Bounds = normalBounds;
+                await Task.Delay(400);
+                Console.Error.WriteLine($"shot: resizeRestored={window.Bounds == normalBounds} bounds={window.Bounds}");
+                var screenRect = window.RectangleToScreen(window.ClientRectangle);
+                using var screenBitmap = new Bitmap(Math.Max(1, screenRect.Width), Math.Max(1, screenRect.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var graphics = Graphics.FromImage(screenBitmap))
+                {
+                    graphics.CopyFromScreen(screenRect.X, screenRect.Y, 0, 0, screenRect.Size);
+                }
+                var screenDir = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(screenDir))
+                {
+                    Directory.CreateDirectory(screenDir);
+                }
+                screenBitmap.Save(path, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(path)} ({screenBitmap.Width}x{screenBitmap.Height})");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("shot: resize capture failed: " + ex);
+            }
             return;
         }
 

@@ -29,13 +29,13 @@ public sealed partial class MainWindow : Form
     private readonly AnnotationSet _annotations;
     private DocumentAnnotations _currentAnnotations = new();
 
-    private readonly Panel _titleBar = new();
-    private readonly Panel _brandButton = new();
+    private readonly BufferedPanel _titleBar = new();
+    private readonly BufferedPanel _brandButton = new();
     private bool _brandHovered;
     private readonly TabStrip _tabStrip = new();
-    private readonly Panel _toolbar = new();
-    private readonly Panel _statusBar = new();
-    private readonly Panel _contentHost = new();
+    private readonly BufferedPanel _toolbar = new();
+    private readonly BufferedPanel _statusBar = new();
+    private readonly BufferedPanel _contentHost = new();
     private readonly PageViewer _viewer;
     private readonly ThinScrollBar _scrollBar = new();
     private readonly ThinScrollBar _hScrollBar = new() { Orientation = ScrollBarOrientation.Horizontal };
@@ -65,8 +65,8 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _saveAsButton = new();
     private readonly ToolButton _printButton = new();
     private readonly ToolButton _settingsButton = new();
-    private readonly Panel _searchBar = new();
-    private readonly Panel _searchBoxHost = new();
+    private readonly BufferedPanel _searchBar = new();
+    private readonly BufferedPanel _searchBoxHost = new();
     private readonly UndoableTextBox _searchField = new();
     private readonly ToolButton _matchCaseButton = new();
     private readonly ToolButton _wholeWordButton = new();
@@ -197,6 +197,12 @@ public sealed partial class MainWindow : Form
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         DoubleBuffered = true;
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer
+            | ControlStyles.ResizeRedraw
+            | ControlStyles.UserPaint,
+            true);
         KeyPreview = true;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         AllowDrop = true;
@@ -227,7 +233,7 @@ public sealed partial class MainWindow : Form
 
         _brandButton.Dock = DockStyle.Left;
         _brandButton.Width = 104;
-        _brandButton.BackColor = Color.Transparent;
+        _brandButton.BackColor = Theme.Bg;
         _brandButton.Cursor = Cursors.Hand;
         _brandButton.AccessibleName = Strings.Get("AboutTitle");
         _brandButton.MouseEnter += (_, _) => { _brandHovered = true; _brandButton.Invalidate(); };
@@ -282,7 +288,7 @@ public sealed partial class MainWindow : Form
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
         _searchResults.ForeColor = Theme.TextMuted;
-        _titleLabel.BackColor = Color.Transparent;
+        _titleLabel.BackColor = Theme.Bg;
         _titleLabel.AutoEllipsis = true;
         _titleLabel.MouseDown += TitleBarMouseDown;
         _titleLabel.MouseDoubleClick += (_, _) => ToggleMaximize();
@@ -318,6 +324,7 @@ public sealed partial class MainWindow : Form
         button.Dock = DockStyle.Right;
         button.Width = 46;
         button.Height = TitleBarHeight;
+        button.BackColor = Theme.Bg;
         button.IsWindowChrome = true;
         button.CornerRadius = 0;
         button.AccessibleName = accessibleName;
@@ -329,19 +336,20 @@ public sealed partial class MainWindow : Form
         _toolbar.Dock = DockStyle.Top;
         _toolbar.Height = ToolbarHeight;
         _toolbar.BackColor = Theme.Surface;
+        _toolbar.Padding = new Padding(0, 0, 0, 1);
         _toolbar.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
             e.Graphics.DrawLine(pen, 0, _toolbar.Height - 1, _toolbar.Width, _toolbar.Height - 1);
         };
 
-        var flow = new FlowLayoutPanel
+        var flow = new BufferedFlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            Padding = new Padding(8, 6, 8, 6),
-            BackColor = Color.Transparent,
+            Padding = new Padding(8, 6, 8, 5),
+            BackColor = Theme.Surface,
         };
 
         ConfigureButton(_openButton, IconKind.Open, Strings.Get("Open"), OpenFile);
@@ -381,6 +389,7 @@ public sealed partial class MainWindow : Form
         _settingsButton.Icon = IconKind.Settings;
         _settingsButton.Dock = DockStyle.Right;
         _settingsButton.Width = 42;
+        _settingsButton.BackColor = Theme.Surface;
         _settingsButton.AccessibleName = Strings.Get("Settings");
         _settingsButton.Click += (_, _) => ShowSettingsMenu();
 
@@ -427,6 +436,7 @@ public sealed partial class MainWindow : Form
         {
             button.Text = text;
         }
+        button.BackColor = Theme.Surface;
         button.Margin = new Padding(1, 0, 1, 0);
         button.Size = text is null ? new Size(34, 32) : button.MeasurePreferredSize();
         button.AccessibleName = text ?? icon.ToString();
@@ -439,6 +449,7 @@ public sealed partial class MainWindow : Form
         _searchBar.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         _searchBar.Size = new Size(444, 42);
         _searchBar.BackColor = Theme.Surface;
+        _searchBar.Padding = new Padding(2);
         _searchBar.Visible = false;
         _searchBar.SizeChanged += (_, _) => UpdateSearchPillRegion();
         _searchBar.Paint += (_, e) =>
@@ -495,20 +506,20 @@ public sealed partial class MainWindow : Form
         _searchResults.Height = 28;
         _searchResults.TextAlign = ContentAlignment.MiddleCenter;
         _searchResults.ForeColor = Theme.TextMuted;
-        _searchResults.BackColor = Color.Transparent;
+        _searchResults.BackColor = Theme.Surface;
 
         ConfigureButton(_searchPreviousButton, IconKind.ChevronUp, null, () => _viewer.GoToPreviousMatch());
         ConfigureButton(_searchNextButton, IconKind.ChevronDown, null, () => _viewer.GoToNextMatch());
         ConfigureButton(_searchCloseButton, IconKind.Close, null, CloseSearch);
         _searchCloseButton.AccessibleName = Strings.Get("SearchClear");
 
-        var layout = new FlowLayoutPanel
+        var layout = new BufferedFlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            Padding = new Padding(8, 6, 8, 6),
-            BackColor = Color.Transparent,
+            Padding = new Padding(6, 4, 6, 4),
+            BackColor = Theme.Surface,
         };
         layout.Controls.Add(_searchBoxHost);
         layout.Controls.Add(_matchCaseButton);
@@ -526,6 +537,7 @@ public sealed partial class MainWindow : Form
         _statusBar.Dock = DockStyle.Bottom;
         _statusBar.Height = StatusBarHeight;
         _statusBar.BackColor = Theme.Surface;
+        _statusBar.Padding = new Padding(0, 1, 0, 0);
         _statusBar.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
@@ -536,6 +548,7 @@ public sealed partial class MainWindow : Form
         _prevPageButton.Dock = DockStyle.Left;
         _prevPageButton.Width = 28;
         _prevPageButton.CornerRadius = 4;
+        _prevPageButton.BackColor = Theme.Surface;
         _prevPageButton.AccessibleName = Strings.Get("PreviousPage");
         _prevPageButton.Click += (_, _) => GoToPage(_viewer.FirstVisiblePage - 1);
 
@@ -543,6 +556,7 @@ public sealed partial class MainWindow : Form
         _nextPageButton.Dock = DockStyle.Left;
         _nextPageButton.Width = 28;
         _nextPageButton.CornerRadius = 4;
+        _nextPageButton.BackColor = Theme.Surface;
         _nextPageButton.AccessibleName = Strings.Get("NextPage");
         _nextPageButton.Click += (_, _) => GoToPage(_viewer.FirstVisiblePage + 1);
 
@@ -552,7 +566,7 @@ public sealed partial class MainWindow : Form
         _pageLabel.TextAlign = ContentAlignment.MiddleCenter;
         _pageLabel.Padding = new Padding(4, 0, 4, 0);
         _pageLabel.ForeColor = Theme.TextMuted;
-        _pageLabel.BackColor = Color.Transparent;
+        _pageLabel.BackColor = Theme.Surface;
         _pageLabel.Click += (_, _) => BeginPageJump();
 
         _pageJumpField.Visible = false;
@@ -569,7 +583,7 @@ public sealed partial class MainWindow : Form
         _zoomLabel.TextAlign = ContentAlignment.MiddleRight;
         _zoomLabel.Padding = new Padding(0, 0, 14, 0);
         _zoomLabel.ForeColor = Theme.TextMuted;
-        _zoomLabel.BackColor = Color.Transparent;
+        _zoomLabel.BackColor = Theme.Surface;
         _zoomLabel.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left && _document is not null)
@@ -3089,15 +3103,27 @@ public sealed partial class MainWindow : Form
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         _titleBar.BackColor = Theme.Bg;
+        _brandButton.BackColor = Theme.Bg;
+        _titleLabel.BackColor = Theme.Bg;
+        _titleLabel.ForeColor = Theme.Text;
+        _moreButton.BackColor = Theme.Bg;
+        _themeButton.BackColor = Theme.Bg;
+        _minimizeButton.BackColor = Theme.Bg;
+        _maximizeButton.BackColor = Theme.Bg;
+        _closeButton.BackColor = Theme.Bg;
         _toolbar.BackColor = Theme.Surface;
         _statusBar.BackColor = Theme.Surface;
         _contentHost.BackColor = Theme.Canvas;
+        _pageLabel.BackColor = Theme.Surface;
         _pageLabel.ForeColor = Theme.TextMuted;
+        _zoomLabel.BackColor = Theme.Surface;
         _zoomLabel.ForeColor = Theme.TextMuted;
-        _titleLabel.ForeColor = Theme.Text;
+        _prevPageButton.BackColor = Theme.Surface;
+        _nextPageButton.BackColor = Theme.Surface;
         _searchBar.BackColor = Theme.Surface;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
+        _searchResults.BackColor = Theme.Surface;
         _searchResults.ForeColor = Theme.TextMuted;
         _themeButton.Icon = Theme.CurrentTheme switch
         {
@@ -3112,11 +3138,20 @@ public sealed partial class MainWindow : Form
         _welcomeView.ApplyTheme();
         _searchBoxHost.BackColor = Theme.Surface;
         _searchBoxHost.Invalidate();
+        _matchCaseButton.BackColor = Theme.Surface;
         _matchCaseButton.Invalidate();
+        _wholeWordButton.BackColor = Theme.Surface;
         _wholeWordButton.Invalidate();
+        _searchPreviousButton.BackColor = Theme.Surface;
         _searchPreviousButton.Invalidate();
+        _searchNextButton.BackColor = Theme.Surface;
         _searchNextButton.Invalidate();
+        _searchCloseButton.BackColor = Theme.Surface;
         _searchCloseButton.Invalidate();
+        if (_searchBar.Controls.Count > 0 && _searchBar.Controls[0] is FlowLayoutPanel searchFlow)
+        {
+            searchFlow.BackColor = Theme.Surface;
+        }
         _prevPageButton.Invalidate();
         _nextPageButton.Invalidate();
         _pageJumpField.BackColor = Theme.Canvas;
@@ -3127,21 +3162,31 @@ public sealed partial class MainWindow : Form
         _darkPageButton.Invalidate();
         _saveAsButton.Invalidate();
         _printButton.Invalidate();
+        _settingsButton.BackColor = Theme.Surface;
         _settingsButton.Invalidate();
         _tabStrip.BackColor = Theme.Bg;
         _tabStrip.Invalidate();
         _brandButton.Invalidate();
+        _moreButton.Invalidate();
+        _themeButton.Invalidate();
+        _minimizeButton.Invalidate();
+        _maximizeButton.Invalidate();
+        _closeButton.Invalidate();
 
         foreach (Control control in _toolbar.Controls)
         {
             if (control is FlowLayoutPanel flow)
             {
-                flow.BackColor = Color.Transparent;
+                flow.BackColor = Theme.Surface;
                 foreach (Control child in flow.Controls)
                 {
                     if (child is Panel separator)
                     {
                         separator.BackColor = Theme.Border;
+                    }
+                    else
+                    {
+                        child.BackColor = Theme.Surface;
                     }
                     child.Invalidate();
                 }
@@ -3350,9 +3395,11 @@ public sealed partial class MainWindow : Form
 
     private void ToggleMaximize()
     {
-        WindowState = WindowState == FormWindowState.Maximized
-            ? FormWindowState.Normal
-            : FormWindowState.Maximized;
+        // Same flicker-free transition as the restore path: one clean frame.
+        RunWithoutPaint(() =>
+            WindowState = WindowState == FormWindowState.Maximized
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized);
     }
 
     /// <summary>
@@ -3588,7 +3635,7 @@ public sealed partial class MainWindow : Form
                 e.Handled = true;
                 break;
             case Keys.Escape when WindowState == FormWindowState.Maximized:
-                WindowState = FormWindowState.Normal;
+                RunWithoutPaint(() => WindowState = FormWindowState.Normal);
                 e.Handled = true;
                 break;
             case Keys.F11:
@@ -3626,14 +3673,22 @@ public sealed partial class MainWindow : Form
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
+        if (WindowState == FormWindowState.Minimized || ClientSize.Width <= 0 || ClientSize.Height <= 0)
+        {
+            return;
+        }
+        var desiredPadding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
+        if (Padding != desiredPadding)
+        {
+            Padding = desiredPadding;
+        }
         if (_maximizeButton.Icon != IconKind.None)
         {
             _maximizeButton.Icon = WindowState == FormWindowState.Maximized ? IconKind.Restore : IconKind.Maximize;
         }
         // Keep the page fitted to the window while the user has not chosen a zoom
         // level explicitly, which is what every reader does on resize.
-        if (!_userZoomed && !_fitPageActive && _document is not null && WindowState != FormWindowState.Minimized)
+        if (!_userZoomed && !_fitPageActive && _document is not null)
         {
             FitWidthOnOpen();
             SyncScrollBar();
@@ -3766,16 +3821,16 @@ public sealed partial class MainWindow : Form
         if (_searchBar.Controls.Count > 0 && _searchBar.Controls[0] is FlowLayoutPanel searchFlow)
         {
             searchFlow.Padding = new Padding(
-                (int)Math.Round(8 * scale),
                 (int)Math.Round(6 * scale),
-                (int)Math.Round(8 * scale),
-                (int)Math.Round(6 * scale));
+                (int)Math.Round(4 * scale),
+                (int)Math.Round(6 * scale),
+                (int)Math.Round(4 * scale));
         }
         PositionSearchPill();
         _pageLabel.Width = (int)Math.Round((_document is null || _showingStartTab ? 210 : 135) * scale);
 
         var titleHeight = (int)Math.Round(TitleBarHeight * scale);
-        foreach (var windowButton in new[] { _themeButton, _minimizeButton, _maximizeButton, _closeButton })
+        foreach (var windowButton in new[] { _moreButton, _themeButton, _minimizeButton, _maximizeButton, _closeButton })
         {
             windowButton.Size = new Size((int)Math.Round(46 * scale), titleHeight);
         }
@@ -3787,7 +3842,7 @@ public sealed partial class MainWindow : Form
             {
                 continue;
             }
-            flow.Padding = new Padding((int)(8 * scale), (int)(6 * scale), (int)(8 * scale), (int)(6 * scale));
+            flow.Padding = new Padding((int)(8 * scale), (int)(6 * scale), (int)(8 * scale), (int)(5 * scale));
             foreach (Control child in flow.Controls)
             {
                 if (child is ToolButton button)
@@ -3805,21 +3860,27 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    private const int WsExComposited = 0x02000000;
+    private const int WsClipChildren = 0x02000000;
 
-    /// <summary>
-    /// Composited painting: USER paints the window and its children into one
-    /// surface, so restoring from minimized or a state change does not flash
-    /// the background between the individual child repaints.
-    /// </summary>
+    private bool _wasMinimized;
+    private bool _paintSuspended;
+    private bool _resumeQueued;
+
     protected override CreateParams CreateParams
     {
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= WsExComposited;
+            cp.Style |= WsClipChildren;
             return cp;
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _paintSuspended = false;
+        _resumeQueued = false;
     }
 
     /// <summary>
@@ -3845,6 +3906,19 @@ public sealed partial class MainWindow : Form
             AdjustMaximizedBounds(m.LParam);
             return;
         }
+        if (m.Msg == WmSysCommand)
+        {
+            var command = m.WParam.ToInt64() & 0xFFF0;
+            if (command is ScRestore or ScMaximize)
+            {
+                // Suspend redraw before WM_WINDOWPOSCHANGING / WM_SHOWWINDOW so
+                // restoring from minimized or maximizing paints one clean frame.
+                var wrapped = m;
+                RunWithoutPaint(() => base.WndProc(ref wrapped));
+                m = wrapped;
+                return;
+            }
+        }
         if (m.Msg == WmEnterSizeMove)
         {
             _moveLoopEntries++;
@@ -3853,7 +3927,99 @@ public sealed partial class MainWindow : Form
         {
             _moveLoopExits++;
         }
+        else if (m.Msg == WmSize && (long)m.WParam == SizeMinimized)
+        {
+            _wasMinimized = true;
+            if (_paintSuspended)
+            {
+                _paintSuspended = false;
+                _resumeQueued = false;
+                if (IsHandleCreated)
+                {
+                    SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
+                }
+            }
+        }
+        else if (m.Msg == WmSize && _wasMinimized && (long)m.WParam is SizeRestored or SizeMaximized)
+        {
+            // Leaving the minimized state repaints the chrome in waves, which
+            // is the restore flicker. Paint everything suspended, let the
+            // state change finish, then show one clean frame.
+            _wasMinimized = false;
+            var wrapped = m;
+            RunWithoutPaint(() => base.WndProc(ref wrapped));
+            m = wrapped;
+            return;
+        }
         base.WndProc(ref m);
+    }
+
+    private const int WmSysCommand = 0x0112;
+    private const long ScRestore = 0xF120;
+    private const long ScMaximize = 0xF030;
+    private const int WmSetRedraw = 0x000B;
+    private const int WmSize = 0x0005;
+    private const long SizeMinimized = 1;
+    private const long SizeRestored = 0;
+    private const long SizeMaximized = 2;
+
+    private const uint RdwInvalidate = 0x0001;
+    private const uint RdwAllChildren = 0x0080;
+    private const uint RdwUpdateNow = 0x0100;
+    private const uint RdwFrame = 0x0400;
+
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
+
+    private void SuspendPaint()
+    {
+        if (_paintSuspended || !IsHandleCreated)
+        {
+            return;
+        }
+        _paintSuspended = true;
+        SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void ResumePaint()
+    {
+        _resumeQueued = false;
+        if (!_paintSuspended || !IsHandleCreated)
+        {
+            return;
+        }
+        _paintSuspended = false;
+        SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
+        if (WindowState != FormWindowState.Minimized && Visible)
+        {
+            RedrawWindow(
+                Handle,
+                IntPtr.Zero,
+                IntPtr.Zero,
+                RdwInvalidate | RdwAllChildren | RdwFrame | RdwUpdateNow);
+        }
+    }
+
+    /// <summary>
+    /// Runs a state change with painting suspended. The resume is posted, so
+    /// it fires after the change and any deferred WinForms work has settled,
+    /// and the user sees one clean frame instead of the intermediate waves.
+    /// </summary>
+    private void RunWithoutPaint(Action action)
+    {
+        SuspendPaint();
+        try
+        {
+            action();
+        }
+        finally
+        {
+            if (IsHandleCreated && !_resumeQueued)
+            {
+                _resumeQueued = true;
+                BeginInvoke(new Action(ResumePaint));
+            }
+        }
     }
 
     private void AdjustMaximizedBounds(IntPtr lParam)
@@ -4114,7 +4280,7 @@ public sealed partial class MainWindow : Form
         }
         if (WindowState == FormWindowState.Minimized)
         {
-            WindowState = FormWindowState.Normal;
+            RunWithoutPaint(() => WindowState = FormWindowState.Normal);
         }
         Activate();
         _trayController.ShowTrayUnavailableBalloon();
@@ -4144,7 +4310,7 @@ public sealed partial class MainWindow : Form
         }
         if (WindowState == FormWindowState.Minimized)
         {
-            WindowState = FormWindowState.Normal;
+            RunWithoutPaint(() => WindowState = FormWindowState.Normal);
         }
         Activate();
     }
