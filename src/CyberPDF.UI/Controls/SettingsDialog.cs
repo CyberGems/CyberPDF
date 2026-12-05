@@ -31,17 +31,17 @@ public sealed class SettingsDialog : Form
     private readonly Action _onSettingsSaved;
     private readonly Action? _onAboutRequested;
 
-    private readonly Panel _header = new();
+    private readonly BufferedPanel _header = new();
     private readonly Label _titleLabel = new();
     private readonly Label _subtitleLabel = new();
     private readonly ToolButton _closeButton = new();
 
-    private readonly Panel _navPanel = new();
+    private readonly BufferedPanel _navPanel = new();
     private readonly List<ToolButton> _navButtons = new();
-    private readonly Panel _autosavePill = new();
+    private readonly BufferedPanel _autosavePill = new();
     private readonly ToolButton _closeNavButton = new();
 
-    private readonly Panel _bodyPanel = new();
+    private readonly BufferedPanel _bodyPanel = new();
 
     private readonly ToolButton _restoreSessionBtn = new();
     private readonly ToolButton _rememberPosBtn = new();
@@ -62,6 +62,8 @@ public sealed class SettingsDialog : Form
     private readonly Dictionary<Control, int> _sectionOf = new();
     private bool _showDefaultPdfHint;
     private int _activeSection;
+    private bool _cloaked;
+    private bool _hasActivatedOnce;
 
     public SettingsDialog(
         AppSettings settings,
@@ -85,10 +87,16 @@ public sealed class SettingsDialog : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         DoubleBuffered = true;
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer
+            | ControlStyles.UserPaint,
+            true);
         KeyPreview = true;
 
         ClientSize = new Size(DesignWidth, DesignHeight);
 
+        SuspendLayout();
         BuildHeader();
         BuildNav();
         BuildBody();
@@ -101,6 +109,53 @@ public sealed class SettingsDialog : Form
 
         SelectSection(0);
         RefreshContent();
+        ResumeLayout(false);
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // Fixed-size dialog: clip children and composite off-screen so first-open
+            // layout and section controls never paint progressively.
+            cp.Style |= 0x02000000;
+            cp.ExStyle |= 0x02000000;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            PerformLayout();
+            LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
+            Invalidate(true);
+            Update();
+            DwmWindow.Flush();
+        }
+        finally
+        {
+            UncloakIfNeeded();
+        }
+    }
+
+    private void UncloakIfNeeded()
+    {
+        if (_cloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+        }
+        _cloaked = false;
     }
 
     // --- Construction -------------------------------------------------------
@@ -109,6 +164,7 @@ public sealed class SettingsDialog : Form
     {
         _header.Dock = DockStyle.Top;
         _header.Height = 58;
+        _header.Padding = new Padding(0, 0, 0, 1);
         _header.MouseDown += TitleBarMouseDown;
         _header.Paint += (_, e) =>
         {
@@ -121,14 +177,14 @@ public sealed class SettingsDialog : Form
         };
 
         _titleLabel.AutoSize = false;
-        _titleLabel.BackColor = Color.Transparent;
+        _titleLabel.BackColor = Theme.Surface;
         _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
         _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
         _titleLabel.Bounds = new Rectangle(46, 9, 620, 22);
         _titleLabel.MouseDown += TitleBarMouseDown;
 
         _subtitleLabel.AutoSize = false;
-        _subtitleLabel.BackColor = Color.Transparent;
+        _subtitleLabel.BackColor = Theme.Surface;
         _subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
         _subtitleLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
         _subtitleLabel.Bounds = new Rectangle(46, 32, 620, 18);
@@ -137,6 +193,7 @@ public sealed class SettingsDialog : Form
         _closeButton.Icon = IconKind.Close;
         _closeButton.Dock = DockStyle.Right;
         _closeButton.Width = 42;
+        _closeButton.BackColor = Theme.Surface;
         _closeButton.IsWindowChrome = true;
         _closeButton.CornerRadius = 0;
         _closeButton.IsDanger = true;
@@ -151,6 +208,7 @@ public sealed class SettingsDialog : Form
     {
         _navPanel.Dock = DockStyle.Left;
         _navPanel.Width = NavWidth;
+        _navPanel.Padding = new Padding(0, 0, 1, 0);
         _navPanel.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
@@ -167,6 +225,7 @@ public sealed class SettingsDialog : Form
             {
                 Icon = kinds[i],
                 ShowBorder = false,
+                BackColor = Theme.Surface,
                 Bounds = new Rectangle(10, 12 + i * 40, NavWidth - 20, 34),
             };
             var index = i;
@@ -176,9 +235,11 @@ public sealed class SettingsDialog : Form
         }
 
         _autosavePill.Bounds = new Rectangle(10, 0, NavWidth - 20, 24);
+        _autosavePill.BackColor = Theme.Surface;
         _autosavePill.Paint += RenderAutosavePill;
 
         _closeNavButton.ShowBorder = true;
+        _closeNavButton.BackColor = Theme.Surface;
         _closeNavButton.Bounds = new Rectangle(10, 0, NavWidth - 20, 32);
         _closeNavButton.Click += (_, _) => Close();
 
@@ -195,8 +256,10 @@ public sealed class SettingsDialog : Form
     private void BuildBody()
     {
         _bodyPanel.Dock = DockStyle.Fill;
+        _bodyPanel.Size = new Size(DesignWidth - NavWidth, DesignHeight);
         _bodyPanel.AutoScroll = true;
         _bodyPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
+        _bodyPanel.SizeChanged += (_, _) => LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
 
         var width = DesignWidth - NavWidth - BodyPaddingX * 2;
         BuildGeneralSection(width);
@@ -365,7 +428,7 @@ public sealed class SettingsDialog : Form
             AutoSize = false,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Color.Transparent,
+            BackColor = Theme.Bg,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = Theme.Text,
             Bounds = new Rectangle(0, y, width - 120, 20),
@@ -375,7 +438,7 @@ public sealed class SettingsDialog : Form
             AutoSize = false,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Color.Transparent,
+            BackColor = Theme.Bg,
             Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Theme.TextMuted,
             // A row with a control on the right keeps its description clear of it,
@@ -491,23 +554,36 @@ public sealed class SettingsDialog : Form
         _header.BackColor = Theme.Surface;
         _navPanel.BackColor = Theme.Surface;
         _bodyPanel.BackColor = Theme.Bg;
+        foreach (Control child in _bodyPanel.Controls)
+        {
+            if (child is not ThemeCard)
+            {
+                child.BackColor = Theme.Bg;
+            }
+        }
         _footerLabel.BackColor = Theme.Surface;
 
+        _titleLabel.BackColor = Theme.Surface;
         _titleLabel.Text = Strings.Get("Settings");
         _titleLabel.ForeColor = Theme.Text;
+        _subtitleLabel.BackColor = Theme.Surface;
         _subtitleLabel.Text = Strings.Get("SettingsSubtitle");
         _subtitleLabel.ForeColor = Theme.TextMuted;
+        _closeButton.BackColor = Theme.Surface;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
 
         var navKeys = new[] { "SettingsNavGeneral", "SettingsNavAppearance", "SettingsNavPerformance", "SettingsNavSystem" };
         for (var i = 0; i < _navButtons.Count; i++)
         {
+            _navButtons[i].BackColor = Theme.Surface;
             _navButtons[i].Text = Strings.Get(navKeys[i]);
             _navButtons[i].IsActive = i == _activeSection;
             _navButtons[i].AccessibleName = _navButtons[i].Text;
             _navButtons[i].Invalidate();
         }
 
+        _autosavePill.BackColor = Theme.Surface;
+        _closeNavButton.BackColor = Theme.Surface;
         _closeNavButton.Text = Strings.Get("SettingsClose");
         _closeNavButton.AccessibleName = Strings.Get("SettingsClose");
         _autosavePill.Invalidate();
@@ -622,7 +698,27 @@ public sealed class SettingsDialog : Form
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
+        if (!_hasActivatedOnce)
+        {
+            _hasActivatedOnce = true;
+            return;
+        }
         RefreshContent();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        UncloakIfNeeded();
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            UncloakIfNeeded();
+        }
+        base.Dispose(disposing);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
