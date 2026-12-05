@@ -71,6 +71,7 @@ internal sealed class TrayPinTipForm : Form
         _dontShowRow = new PinCheckRow(_scale)
         {
             Bounds = new Rectangle(_pad, y, contentW, S(24)),
+            Checked = _automatic,
             Visible = _automatic,
         };
         Controls.Add(_dontShowRow);
@@ -208,13 +209,11 @@ internal sealed class TrayPinTipForm : Form
         ThemePainter.FillRounded(g, cardRect, S(14), Theme.Surface);
         ThemePainter.DrawRounded(g, cardRect, S(14), Theme.BorderStrong);
 
-        // App badge
+        // App icon rendered directly without an outer badge container
         var badgeRect = new Rectangle(_pad, S(15), S(34), S(34));
-        ThemePainter.FillRounded(g, badgeRect, S(9), Color.FromArgb(32, Theme.Accent));
-        ThemePainter.DrawRounded(g, badgeRect, S(9), Color.FromArgb(95, Theme.Accent));
         if (_appIcon != null)
         {
-            g.DrawImage(_appIcon, new Rectangle(badgeRect.X + S(6), badgeRect.Y + S(6), S(22), S(22)));
+            g.DrawImage(_appIcon, badgeRect);
         }
 
         // Title
