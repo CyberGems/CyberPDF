@@ -279,6 +279,7 @@ public sealed class TrayController : IDisposable
             statusActive: visible,
             rows: rows,
             onHeaderClick: () => _onAbout(false),
+            headerTooltip: Strings.Get("TrayAboutTooltip"),
             closeTooltip: Strings.Get("TrayPinClose"));
 
         var menu = new TrayMenuForm(model);

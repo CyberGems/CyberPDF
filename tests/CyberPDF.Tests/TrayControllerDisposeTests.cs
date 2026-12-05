@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
@@ -128,6 +129,12 @@ public sealed class TrayControllerDisposeTests
                     }
                     else if (stage == 2)
                     {
+                        menu.TriggerHeaderTooltipForTest();
+                        Application.DoEvents();
+                        visibleDuringShow = visibleDuringShow && menu.Visible && controller.ActiveTrayFormForTest is not null;
+                    }
+                    else if (stage == 3)
+                    {
                         menu.DismissTooltipForTest();
                         Application.DoEvents();
                         visibleAfterHide = menu.Visible && controller.ActiveTrayFormForTest is not null;
@@ -142,6 +149,7 @@ public sealed class TrayControllerDisposeTests
                 timer.Start();
                 System.Windows.Forms.Application.Run(menu);
 
+                Assert.False(string.IsNullOrWhiteSpace(Strings.Get("TrayAboutTooltip")));
                 Assert.False(deactivated);
                 Assert.True(visibleDuringShow);
                 Assert.True(visibleAfterHide);

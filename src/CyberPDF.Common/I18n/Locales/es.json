@@ -241,6 +241,7 @@
   "TrayWebsite": "Sitio web",
   "TrayDonate": "Donar",
   "TrayAbout": "Acerca de...",
+  "TrayAboutTooltip": "Acerca de CyberPDF...",
   "TrayCheckUpdates": "Buscar actualizaciones...",
   "TrayExit": "Salir",
   "TrayStatusVisible": "Ventana visible",

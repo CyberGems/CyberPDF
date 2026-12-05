@@ -117,6 +117,7 @@ internal sealed class TrayMenuModel
         bool statusActive,
         IReadOnlyList<TrayMenuRow> rows,
         Action? onHeaderClick,
+        string headerTooltip,
         string closeTooltip)
     {
         AppName = appName;
@@ -125,6 +126,7 @@ internal sealed class TrayMenuModel
         StatusActive = statusActive;
         Rows = rows;
         OnHeaderClick = onHeaderClick;
+        HeaderTooltip = headerTooltip;
         CloseTooltip = closeTooltip;
     }
 
@@ -134,6 +136,7 @@ internal sealed class TrayMenuModel
     public bool StatusActive { get; }
     public IReadOnlyList<TrayMenuRow> Rows { get; }
     public Action? OnHeaderClick { get; }
+    public string HeaderTooltip { get; }
     public string CloseTooltip { get; }
 }
 
@@ -300,11 +303,17 @@ internal sealed class TrayMenuForm : Form
         {
             if (!string.IsNullOrWhiteSpace(_rowSlots[i].Row.Tooltip))
             {
-                UpdateHoveredTooltip(i, closeHover: false);
+                UpdateHoveredTooltip(i, headerHover: false, closeHover: false);
                 _toolTip.ShowPendingRegionForTest();
                 return;
             }
         }
+    }
+
+    internal void TriggerHeaderTooltipForTest()
+    {
+        UpdateHoveredTooltip(rowIndex: -1, headerHover: true, closeHover: false);
+        _toolTip.ShowPendingRegionForTest();
     }
 
     internal void DismissTooltipForTest() => _toolTip.Dismiss();
@@ -374,7 +383,7 @@ internal sealed class TrayMenuForm : Form
             }
         }
 
-        UpdateHoveredTooltip(rowIndex, closeHover);
+        UpdateHoveredTooltip(rowIndex, headerHover, closeHover);
 
         if (changed)
         {
@@ -704,11 +713,17 @@ internal sealed class TrayMenuForm : Form
         return -1;
     }
 
-    private void UpdateHoveredTooltip(int rowIndex, bool closeHover)
+    private void UpdateHoveredTooltip(int rowIndex, bool headerHover, bool closeHover)
     {
         if (closeHover && !string.IsNullOrWhiteSpace(_model.CloseTooltip))
         {
             _toolTip.ScheduleRegion(this, _closeHitRect, _model.CloseTooltip);
+            return;
+        }
+
+        if (headerHover && !string.IsNullOrWhiteSpace(_model.HeaderTooltip))
+        {
+            _toolTip.ScheduleRegion(this, _headerHitRect, _model.HeaderTooltip);
             return;
         }
 
