@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
@@ -74,11 +75,15 @@ public sealed class AboutDialog : Form
     private readonly ToolButton _donateBtn = new();
     private readonly ToolButton _starBtn = new();
     private string _starStatusKey = "GitHubStar";
-    private readonly Panel _footerBar = new();
+    private readonly BufferedPanel _footerBar = new();
 
     private string? _availableReleaseUrl;
     private bool _checking;
     private bool _diagCopied;
+    private bool _cloaked;
+    private Bitmap? _backdropCache;
+    private AppTheme _backdropTheme;
+    private Size _backdropSize;
 
     public AboutDialog(bool autoCheckUpdates = false)
     {
@@ -94,6 +99,11 @@ public sealed class AboutDialog : Form
         ForeColor = Theme.Text;
         Padding = new Padding(1);
         DoubleBuffered = true;
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer
+            | ControlStyles.UserPaint,
+            true);
         KeyPreview = true;
         Text = Strings.Get("AboutTitle");
 
@@ -114,12 +124,59 @@ public sealed class AboutDialog : Form
         var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
         ClientSize = new Size((int)Math.Round(440 * scale), (int)Math.Round(556 * scale));
 
+        SuspendLayout();
         BuildContent(scale);
+        ResumeLayout(false);
 
         if (autoCheckUpdates)
         {
             Shown += (_, _) => _ = CheckForUpdatesAsync();
         }
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // Fixed-size modal: clip children and composite once off-screen so
+            // sections never draw progressively when opened.
+            cp.Style |= 0x02000000;
+            cp.ExStyle |= 0x02000000;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            PerformLayout();
+            Invalidate(true);
+            Update();
+            DwmWindow.Flush();
+        }
+        finally
+        {
+            UncloakIfNeeded();
+        }
+    }
+
+    private void UncloakIfNeeded()
+    {
+        if (_cloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+        }
+        _cloaked = false;
     }
 
     private void BuildContent(float scale)
@@ -341,6 +398,7 @@ public sealed class AboutDialog : Form
         _footerBar.Dock = DockStyle.Bottom;
         _footerBar.Height = S(48);
         _footerBar.BackColor = Theme.Surface;
+        _footerBar.Padding = new Padding(0, 1, 0, 0);
         _footerBar.Paint += (_, e) =>
         {
             using var border = new Pen(Theme.Border);
@@ -352,6 +410,7 @@ public sealed class AboutDialog : Form
         {
             Text = "© CyberGems · 2026",
             CornerRadius = 6,
+            BackColor = Theme.Surface,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
         };
         var brandSize = brandBtn.MeasurePreferredSize(scale);
@@ -380,6 +439,7 @@ public sealed class AboutDialog : Form
             var entry = linkButtons[i];
             entry.Button.Icon = entry.Icon;
             entry.Button.CornerRadius = 6;
+            entry.Button.BackColor = Theme.Surface;
             entry.Button.Bounds = new Rectangle(rightX, (_footerBar.Height - iconBtnSize) / 2, iconBtnSize, iconBtnSize);
             entry.Button.AccessibleName = Strings.Get(entry.TooltipKey);
             var action = entry.OnClick;
@@ -655,28 +715,59 @@ public sealed class AboutDialog : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var g = e.Graphics;
-        ThemePainter.PrepareHighQuality(g);
-
-        // Soft ambient radial glow at the top matching CyberNotes's About dialog.
-        var glowRect = new Rectangle(-ClientSize.Width / 4, -ClientSize.Height / 4, ClientSize.Width, ClientSize.Height / 2);
-        using (var path = new GraphicsPath())
+        if (ClientSize.Width <= 1 || ClientSize.Height <= 1)
         {
-            path.AddEllipse(glowRect);
-            using var pgb = new PathGradientBrush(path)
-            {
-                CenterColor = Color.FromArgb(Theme.IsDark ? 36 : 28, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B),
-                SurroundColors = [Color.Transparent],
-            };
-            g.FillPath(pgb, path);
+            return;
+        }
+        EnsureBackdropCache();
+        if (_backdropCache is not null)
+        {
+            e.Graphics.DrawImageUnscaled(_backdropCache, 0, 0);
+        }
+    }
+
+    private void EnsureBackdropCache()
+    {
+        if (_backdropCache is not null
+            && _backdropSize == ClientSize
+            && _backdropTheme == Theme.CurrentTheme)
+        {
+            return;
         }
 
-        using var border = new Pen(Theme.BorderStrong);
-        g.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        _backdropCache?.Dispose();
+        var w = Math.Max(2, ClientSize.Width);
+        var h = Math.Max(2, ClientSize.Height);
+        var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Theme.Bg);
+            ThemePainter.PrepareHighQuality(g);
 
-        var highlightMargin = ClientSize.Width / 10;
-        using var hairline = new Pen(Color.FromArgb(100, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
-        g.DrawLine(hairline, highlightMargin, 1, ClientSize.Width - highlightMargin, 1);
+            // Soft ambient radial glow at the top matching CyberNotes's About dialog.
+            var glowRect = new Rectangle(-w / 4, -h / 4, w, h / 2);
+            using (var path = new GraphicsPath())
+            {
+                path.AddEllipse(glowRect);
+                using var pgb = new PathGradientBrush(path)
+                {
+                    CenterColor = Color.FromArgb(Theme.IsDark ? 36 : 28, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B),
+                    SurroundColors = [Color.Transparent],
+                };
+                g.FillPath(pgb, path);
+            }
+
+            using var border = new Pen(Theme.BorderStrong);
+            g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+
+            var highlightMargin = w / 10;
+            using var hairline = new Pen(Color.FromArgb(100, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
+            g.DrawLine(hairline, highlightMargin, 1, w - highlightMargin, 1);
+        }
+
+        _backdropCache = bmp;
+        _backdropSize = ClientSize;
+        _backdropTheme = Theme.CurrentTheme;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -704,10 +795,19 @@ public sealed class AboutDialog : Form
         SendMessage(Handle, 0x00A1, 2, IntPtr.Zero);
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        UncloakIfNeeded();
+        base.OnFormClosing(e);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            UncloakIfNeeded();
+            _backdropCache?.Dispose();
+            _backdropCache = null;
             _checkCts?.Cancel();
             _checkCts?.Dispose();
             _copiedTimer.Dispose();

@@ -3395,8 +3395,8 @@ public sealed partial class MainWindow : Form
 
     private void ToggleMaximize()
     {
-        // Same flicker-free transition as the restore path: one clean frame.
-        RunWithoutPaint(() =>
+        // Composite while frozen so maximize/restore presents in one clean frame.
+        RunCompositedTransition(() =>
             WindowState = WindowState == FormWindowState.Maximized
                 ? FormWindowState.Normal
                 : FormWindowState.Maximized);
@@ -3635,7 +3635,7 @@ public sealed partial class MainWindow : Form
                 e.Handled = true;
                 break;
             case Keys.Escape when WindowState == FormWindowState.Maximized:
-                RunWithoutPaint(() => WindowState = FormWindowState.Normal);
+                RunCompositedTransition(() => WindowState = FormWindowState.Normal);
                 e.Handled = true;
                 break;
             case Keys.F11:
@@ -3861,10 +3861,26 @@ public sealed partial class MainWindow : Form
     }
 
     private const int WsClipChildren = 0x02000000;
+    private const int WsExComposited = 0x02000000;
 
-    private bool _wasMinimized;
-    private bool _paintSuspended;
-    private bool _resumeQueued;
+    private bool _enableComposited;
+    private bool _inSizeMove;
+    private bool _silentPresentation;
+    private bool _presentationCloaked;
+    private bool _endPresentationPosted;
+    private FormWindowState _lastWindowState = FormWindowState.Normal;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPos
+    {
+        public IntPtr Hwnd;
+        public IntPtr HwndInsertAfter;
+        public int X;
+        public int Y;
+        public int Cx;
+        public int Cy;
+        public uint Flags;
+    }
 
     protected override CreateParams CreateParams
     {
@@ -3872,6 +3888,10 @@ public sealed partial class MainWindow : Form
         {
             var cp = base.CreateParams;
             cp.Style |= WsClipChildren;
+            if (_enableComposited)
+            {
+                cp.ExStyle |= WsExComposited;
+            }
             return cp;
         }
     }
@@ -3879,8 +3899,13 @@ public sealed partial class MainWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        _paintSuspended = false;
-        _resumeQueued = false;
+        _enableComposited = false;
+        _inSizeMove = false;
+        _silentPresentation = false;
+        _presentationCloaked = false;
+        _endPresentationPosted = false;
+        // Frameless WinForms chrome otherwise morphs an unpainted HWND out of the taskbar.
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
     }
 
     /// <summary>
@@ -3909,56 +3934,101 @@ public sealed partial class MainWindow : Form
         if (m.Msg == WmSysCommand)
         {
             var command = m.WParam.ToInt64() & 0xFFF0;
-            if (command is ScRestore or ScMaximize)
+            if (command == ScRestore
+                && (WindowState == FormWindowState.Minimized || _lastWindowState == FormWindowState.Minimized))
             {
-                // Suspend redraw before WM_WINDOWPOSCHANGING / WM_SHOWWINDOW so
-                // restoring from minimized or maximizing paints one clean frame.
+                BeginSilentPresentation();
+            }
+            else if (command is ScMaximize or ScRestore
+                && WindowState != FormWindowState.Minimized
+                && _lastWindowState != FormWindowState.Minimized)
+            {
                 var wrapped = m;
-                RunWithoutPaint(() => base.WndProc(ref wrapped));
+                RunCompositedTransition(() => base.WndProc(ref wrapped));
                 m = wrapped;
                 return;
             }
         }
-        if (m.Msg == WmEnterSizeMove)
+        else if (m.Msg == WmShowWindow
+            && m.WParam != IntPtr.Zero
+            && (WindowState == FormWindowState.Minimized || _lastWindowState == FormWindowState.Minimized))
+        {
+            BeginSilentPresentation();
+        }
+        else if (m.Msg == WmWindowPosChanging && IsHandleCreated)
+        {
+            var pos = Marshal.PtrToStructure<WindowPos>(m.LParam);
+            if ((pos.Flags & SwpShowWindow) != 0
+                && (WindowState == FormWindowState.Minimized || _lastWindowState == FormWindowState.Minimized))
+            {
+                BeginSilentPresentation();
+            }
+        }
+        else if (m.Msg == WmEraseBkgnd && _silentPresentation)
+        {
+            // Suppress parent erase flash while painting the cloaked restore frame.
+            m.Result = (IntPtr)1;
+            return;
+        }
+        else if (m.Msg == WmEnterSizeMove)
         {
             _moveLoopEntries++;
+            _inSizeMove = true;
+            SetComposited(true);
         }
         else if (m.Msg == WmExitSizeMove)
         {
             _moveLoopExits++;
+            _inSizeMove = false;
+            SetComposited(false);
+            if (IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
+            {
+                Invalidate(true);
+                Update();
+            }
         }
         else if (m.Msg == WmSize && (long)m.WParam == SizeMinimized)
         {
-            _wasMinimized = true;
-            if (_paintSuspended)
+            _lastWindowState = FormWindowState.Minimized;
+            if (_presentationCloaked && IsHandleCreated && !IsDisposed)
             {
-                _paintSuspended = false;
-                _resumeQueued = false;
-                if (IsHandleCreated)
-                {
-                    SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
-                }
+                DwmWindow.TrySetCloaked(Handle, false);
             }
+            _presentationCloaked = false;
+            _silentPresentation = false;
+            _endPresentationPosted = false;
+            SetComposited(false);
         }
-        else if (m.Msg == WmSize && _wasMinimized && (long)m.WParam is SizeRestored or SizeMaximized)
+        else if (m.Msg == WmSize && _lastWindowState == FormWindowState.Minimized
+            && (long)m.WParam is SizeRestored or SizeMaximized)
         {
-            // Leaving the minimized state repaints the chrome in waves, which
-            // is the restore flicker. Paint everything suspended, let the
-            // state change finish, then show one clean frame.
-            _wasMinimized = false;
-            var wrapped = m;
-            RunWithoutPaint(() => base.WndProc(ref wrapped));
-            m = wrapped;
-            return;
+            BeginSilentPresentation();
         }
+
         base.WndProc(ref m);
+
+        if ((m.Msg == WmWindowPosChanged || m.Msg == WmSize)
+            && _silentPresentation
+            && WindowState != FormWindowState.Minimized)
+        {
+            ScheduleEndSilentPresentation();
+        }
+        if (m.Msg == WmSize && (long)m.WParam is SizeRestored or SizeMaximized)
+        {
+            _lastWindowState = WindowState;
+        }
     }
 
     private const int WmSysCommand = 0x0112;
     private const long ScRestore = 0xF120;
     private const long ScMaximize = 0xF030;
     private const int WmSetRedraw = 0x000B;
+    private const int WmEraseBkgnd = 0x0014;
+    private const int WmShowWindow = 0x0018;
+    private const int WmWindowPosChanging = 0x0046;
+    private const int WmWindowPosChanged = 0x0047;
     private const int WmSize = 0x0005;
+    private const uint SwpShowWindow = 0x0040;
     private const long SizeMinimized = 1;
     private const long SizeRestored = 0;
     private const long SizeMaximized = 2;
@@ -3971,53 +4041,123 @@ public sealed partial class MainWindow : Form
     [DllImport("user32.dll")]
     private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
 
-    private void SuspendPaint()
+    private void SetComposited(bool enabled)
     {
-        if (_paintSuspended || !IsHandleCreated)
+        if (_enableComposited == enabled)
         {
             return;
         }
-        _paintSuspended = true;
-        SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
-    }
-
-    private void ResumePaint()
-    {
-        _resumeQueued = false;
-        if (!_paintSuspended || !IsHandleCreated)
+        _enableComposited = enabled;
+        if (IsHandleCreated && !IsDisposed)
         {
-            return;
-        }
-        _paintSuspended = false;
-        SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
-        if (WindowState != FormWindowState.Minimized && Visible)
-        {
-            RedrawWindow(
-                Handle,
-                IntPtr.Zero,
-                IntPtr.Zero,
-                RdwInvalidate | RdwAllChildren | RdwFrame | RdwUpdateNow);
+            UpdateStyles();
         }
     }
 
     /// <summary>
-    /// Runs a state change with painting suspended. The resume is posted, so
-    /// it fires after the change and any deferred WinForms work has settled,
-    /// and the user sees one clean frame instead of the intermediate waves.
+    /// Cloaks and composites the HWND during a minimized-to-visible restore so
+    /// layout and every child repaint finish off-screen before DWM reveals one
+    /// finished frame.
     /// </summary>
-    private void RunWithoutPaint(Action action)
+    private void BeginSilentPresentation()
     {
-        SuspendPaint();
+        if (_silentPresentation || !IsHandleCreated || IsDisposed)
+        {
+            return;
+        }
+        _silentPresentation = true;
+        SetComposited(true);
+        _presentationCloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    private void ScheduleEndSilentPresentation()
+    {
+        if (!_silentPresentation || _endPresentationPosted || !IsHandleCreated || IsDisposed)
+        {
+            return;
+        }
+        _endPresentationPosted = true;
+        BeginInvoke(new Action(EndSilentPresentation));
+    }
+
+    private void EndSilentPresentation()
+    {
+        if (!_silentPresentation)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
+            {
+                PerformLayout();
+                Invalidate(true);
+                Update();
+            }
+
+            if (!_inSizeMove)
+            {
+                SetComposited(false);
+            }
+
+            if (_presentationCloaked && IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
+            {
+                Update();
+                DwmWindow.Flush();
+            }
+        }
+        finally
+        {
+            if (_presentationCloaked && IsHandleCreated && !IsDisposed)
+            {
+                DwmWindow.TrySetCloaked(Handle, false);
+            }
+            _presentationCloaked = false;
+            _silentPresentation = false;
+            _endPresentationPosted = false;
+        }
+    }
+
+    /// <summary>
+    /// Composites a visible maximize/restore while redraw is frozen, then
+    /// updates synchronously in one frame before turning compositing back off.
+    /// </summary>
+    private void RunCompositedTransition(Action action)
+    {
+        var freezePaint = IsHandleCreated && !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
+        if (freezePaint)
+        {
+            SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+            SetComposited(true);
+        }
+
+        SuspendLayout();
         try
         {
             action();
         }
         finally
         {
-            if (IsHandleCreated && !_resumeQueued)
+            ResumeLayout(true);
+            if (freezePaint && IsHandleCreated && !IsDisposed)
             {
-                _resumeQueued = true;
-                BeginInvoke(new Action(ResumePaint));
+                SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
+                if (WindowState != FormWindowState.Minimized && Visible)
+                {
+                    RedrawWindow(
+                        Handle,
+                        IntPtr.Zero,
+                        IntPtr.Zero,
+                        RdwInvalidate | RdwAllChildren | RdwFrame | RdwUpdateNow);
+                }
+                BeginInvoke(new Action(() =>
+                {
+                    if (!_silentPresentation && !_inSizeMove && !IsDisposed)
+                    {
+                        SetComposited(false);
+                    }
+                }));
             }
         }
     }
@@ -4276,12 +4416,15 @@ public sealed partial class MainWindow : Form
         }
         if (!Visible)
         {
+            BeginSilentPresentation();
             Show();
         }
         if (WindowState == FormWindowState.Minimized)
         {
-            RunWithoutPaint(() => WindowState = FormWindowState.Normal);
+            BeginSilentPresentation();
+            WindowState = FormWindowState.Normal;
         }
+        ScheduleEndSilentPresentation();
         Activate();
         _trayController.ShowTrayUnavailableBalloon();
         return false;
@@ -4306,12 +4449,15 @@ public sealed partial class MainWindow : Form
     {
         if (!Visible)
         {
+            BeginSilentPresentation();
             Show();
         }
         if (WindowState == FormWindowState.Minimized)
         {
-            RunWithoutPaint(() => WindowState = FormWindowState.Normal);
+            BeginSilentPresentation();
+            WindowState = FormWindowState.Normal;
         }
+        ScheduleEndSilentPresentation();
         Activate();
     }
 
@@ -4371,6 +4517,11 @@ public sealed partial class MainWindow : Form
         {
             Application.RemoveMessageFilter(_resizeFilter);
             _resizeFilter = null;
+        }
+        if (_presentationCloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+            _presentationCloaked = false;
         }
         _appIconBitmap?.Dispose();
         base.OnFormClosing(e);
