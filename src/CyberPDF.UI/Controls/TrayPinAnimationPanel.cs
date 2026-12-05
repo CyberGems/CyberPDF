@@ -123,21 +123,8 @@ internal sealed class TrayPinAnimationPanel : Panel
             g.DrawLine(tbLine, 0, taskbarY, size.Width, taskbarY);
         }
 
-        // Two subtle app pills on the left side of the taskbar
-        var leftPillY = taskbarY + S(7);
-        var leftPillSize = S(17);
-        using (var leftPillFill = new SolidBrush(Color.FromArgb(Theme.IsDark ? 36 : 26, Theme.TextMuted)))
-        using (var leftPillStroke = new Pen(Color.FromArgb(140, Theme.Border), 1f))
-        {
-            for (var i = 0; i < 2; i++)
-            {
-                var px = S(10) + i * (leftPillSize + S(5));
-                var r = Rectangle.Round(new RectangleF(px, leftPillY, leftPillSize, leftPillSize));
-                using var pillPath = ThemePainter.RoundedRect(r, Si(4));
-                g.FillPath(leftPillFill, pillPath);
-                g.DrawPath(leftPillStroke, pillPath);
-            }
-        }
+        // No left-side app pills: they read as extra checkboxes next to the
+        // real "Don't show again" one. The taskbar strip stays empty there.
 
         // Right-anchored system tray cluster (right-to-left: clock, wifi+volume, expanding slot, chevron)
         var rowTop = taskbarY + S(5);

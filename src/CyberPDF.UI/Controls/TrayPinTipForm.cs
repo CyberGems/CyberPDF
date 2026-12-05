@@ -460,7 +460,7 @@ internal sealed class TrayPinTipForm : Form
                 LabelText,
                 Font,
                 textRect,
-                Theme.TextMuted,
+                _hovered ? Theme.Text : Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
