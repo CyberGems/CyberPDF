@@ -31,7 +31,11 @@ public sealed class TabStrip : Control
 
     private readonly System.Windows.Forms.Timer _animationTimer;
     private readonly System.Windows.Forms.Timer _holdScrollTimer;
+    private readonly System.Windows.Forms.Timer _hoverRevealTimer;
     private int _holdScrollDirection;
+    private int _pendingRevealTab = -1;
+    private bool _suppressRevealUntilMove;
+    private Point? _revealOrigin;
 
     private Rectangle _viewport;
     private Rectangle _chevronLeftRect;
@@ -73,6 +77,19 @@ public sealed class TabStrip : Control
         _animationTimer.Tick += (_, _) => StepAnimation();
         _holdScrollTimer = new System.Windows.Forms.Timer { Interval = 40 };
         _holdScrollTimer.Tick += (_, _) => StepHoldScroll();
+        _hoverRevealTimer = new System.Windows.Forms.Timer { Interval = TabStripHoverReveal.HoverRevealDelayMs };
+        _hoverRevealTimer.Tick += (_, _) => OnHoverRevealTick();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _animationTimer.Dispose();
+            _holdScrollTimer.Dispose();
+            _hoverRevealTimer.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     public event EventHandler<int>? TabSelected;
@@ -140,6 +157,7 @@ public sealed class TabStrip : Control
             _slideStartX.Add(SlotX(_slideStartX.Count));
         }
         Visible = _tabs.Count > 0;
+        ResetHoverReveal();
         RevealActiveTab();
         Invalidate();
     }
@@ -597,6 +615,7 @@ public sealed class TabStrip : Control
 
         if (_drag is { } drag)
         {
+            StopHoverRevealTimer();
             _drag = (drag.Index, drag.GrabOffset, e.X);
             UpdateDropPreview();
             StartAnimation();
@@ -605,6 +624,7 @@ public sealed class TabStrip : Control
 
         if (_dragPending is { } pending)
         {
+            StopHoverRevealTimer();
             var moved = Math.Abs(e.X - pending.Point.X) > Scaled(DragThreshold)
                 || Math.Abs(e.Y - pending.Point.Y) > Scaled(DragThreshold);
             if (moved)
@@ -612,6 +632,15 @@ public sealed class TabStrip : Control
                 BeginDrag(pending.Index, e.Location);
             }
             return;
+        }
+
+        if (_suppressRevealUntilMove &&
+            (_revealOrigin is null ||
+             Math.Abs(e.X - _revealOrigin.Value.X) >= TabStripHoverReveal.MoveThreshold ||
+             Math.Abs(e.Y - _revealOrigin.Value.Y) >= TabStripHoverReveal.MoveThreshold))
+        {
+            _suppressRevealUntilMove = false;
+            _revealOrigin = null;
         }
 
         var hoverTab = TabAt(e.Location);
@@ -624,12 +653,22 @@ public sealed class TabStrip : Control
         if (hoverTab != _hoverTab || hoverClose != _hoverClose || hoverAdd != _hoverAdd
             || hoverList != _hoverList || hoverChevronLeft != _hoverChevronLeft || hoverChevronRight != _hoverChevronRight)
         {
+            var tabChanged = hoverTab != _hoverTab;
             _hoverTab = hoverTab;
             _hoverClose = hoverClose;
             _hoverAdd = hoverAdd;
             _hoverList = hoverList;
             _hoverChevronLeft = hoverChevronLeft;
             _hoverChevronRight = hoverChevronRight;
+            if (tabChanged)
+            {
+                StopHoverRevealTimer();
+                if (hoverTab >= 0 && _overflowing && !_suppressRevealUntilMove && !_holdScrollTimer.Enabled && _scrollOffset == _scrollTarget)
+                {
+                    _pendingRevealTab = hoverTab;
+                    _hoverRevealTimer.Start();
+                }
+            }
             Cursor = hoverTab >= 0 || hoverAdd || hoverList || hoverChevronLeft || hoverChevronRight
                 ? Cursors.Hand
                 : Cursors.Default;
@@ -640,6 +679,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        ResetHoverReveal();
         _hoverTab = -1;
         _hoverClose = -1;
         _hoverAdd = false;
@@ -654,6 +694,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        StopHoverRevealTimer();
         Focus();
 
         var tabIndex = TabAt(e.Location);
@@ -747,6 +788,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        StopHoverRevealTimer();
         if (_tabs.Count == 0 || MaxScroll <= 0)
         {
             return;
@@ -923,9 +965,55 @@ public sealed class TabStrip : Control
         Invalidate();
     }
 
+    private void StopHoverRevealTimer()
+    {
+        _hoverRevealTimer.Stop();
+        _pendingRevealTab = -1;
+    }
+
+    private void ResetHoverReveal()
+    {
+        StopHoverRevealTimer();
+        _suppressRevealUntilMove = false;
+        _revealOrigin = null;
+    }
+
+    private void OnHoverRevealTick()
+    {
+        _hoverRevealTimer.Stop();
+        var tabIndex = _pendingRevealTab;
+        _pendingRevealTab = -1;
+        if (tabIndex < 0 || tabIndex != _hoverTab || tabIndex >= _tabRects.Count || _tabRects[tabIndex].IsEmpty)
+        {
+            return;
+        }
+        if (!_overflowing || _drag is not null || _holdScrollTimer.Enabled || _suppressRevealUntilMove || _scrollOffset != _scrollTarget)
+        {
+            return;
+        }
+
+        var rect = _tabRects[tabIndex];
+        var delta = TabStripHoverReveal.ComputeClippedTabScrollDelta(
+            rect.Left,
+            rect.Right,
+            _viewport.Left,
+            _viewport.Right,
+            Scaled(TabStripHoverReveal.DefaultPadding));
+        if (delta == 0)
+        {
+            return;
+        }
+
+        _suppressRevealUntilMove = true;
+        _revealOrigin = PointToClient(Cursor.Position);
+        _scrollTarget = Math.Clamp(_scrollTarget + delta, 0, MaxScroll);
+        StartAnimation();
+    }
+
     /// <summary>One 3/4 viewport step per click, animated like the web bar.</summary>
     private void ScrollByViewport(int direction)
     {
+        StopHoverRevealTimer();
         _scrollTarget = Math.Clamp(_scrollTarget + (int)(direction * _viewport.Width * 0.75), 0, MaxScroll);
         StartAnimation();
     }
@@ -933,6 +1021,7 @@ public sealed class TabStrip : Control
     /// <summary>Hold-to-scroll: repeated steps while a chevron is held down.</summary>
     private void StartHoldScroll(int direction)
     {
+        StopHoverRevealTimer();
         _holdScrollDirection = direction;
         _holdScrollTimer.Start();
     }
@@ -958,6 +1047,7 @@ public sealed class TabStrip : Control
 
     private void BeginDrag(int index, Point location)
     {
+        StopHoverRevealTimer();
         var rect = !_tabRects[index].IsEmpty
             ? _tabRects[index]
             : new Rectangle(SlotX(index) - _scrollOffset, 0, TabWidth, Height);
