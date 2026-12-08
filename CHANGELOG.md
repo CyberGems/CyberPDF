@@ -4,15 +4,19 @@ All notable changes to CyberPDF are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-07
 
 ### 🇺🇸 English
 
 - Added German, French, Italian and Brazilian Portuguese interfaces alongside English and Spanish, with live switching from Settings, the onboarding wizard and the tray menu, and an installer that offers all six languages on every interactive install
+- The installer now selects the `.pdf` association by default, which is what the README and the wiki already described
+- Added a privacy policy covering the files the app writes and the single network request of the update check
 
 ### 🇪🇸 Español
 
 - Añadidos los idiomas alemán, francés, italiano y portugués de Brasil junto al inglés y el español, con cambio en vivo desde Ajustes, el asistente inicial y el menú de la bandeja, y un instalador que ofrece los seis idiomas en cada instalación interactiva
+- El instalador ahora marca por defecto la asociación `.pdf`, que es lo que ya describían el README y la wiki
+- Añadida una política de privacidad con los archivos que escribe la app y la única petición de red de la comprobación de actualizaciones
 
 ## [0.3.1] - 2026-11-27
 
