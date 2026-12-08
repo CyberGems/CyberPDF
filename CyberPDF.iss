@@ -96,12 +96,12 @@ brazilianportuguese.CloseBeforeUninstall=O CyberPDF ainda está em execução. F
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "assocpdf"; Description: "{cm:AssocPdf}"; GroupDescription: "{cm:AssocGroup}"
+Name: "assocpdf"; Description: "{cm:AssocPdf}"; GroupDescription: "{cm:AssocGroup}"; Flags: checkedonce
 
 [Files]
 ; The publish folder carries the self-contained runtime plus pdfium.dll and its
 ; licenses. The installer compresses it, so the downloaded size is far smaller
-; than the ~117 MB on disk.
+; than the ~122 MB on disk.
 Source: "publish-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

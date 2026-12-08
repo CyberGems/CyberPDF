@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Licencia-GPL--3.0-1F2428.svg?style=flat-square&color=334155" alt="Licencia" />&nbsp;
+  <img src="https://img.shields.io/badge/Licencia-GPL--3.0--only-1F2428.svg?style=flat-square&color=334155" alt="Licencia: GPL-3.0-only" />&nbsp;
   <img src="https://img.shields.io/badge/Plataforma-Windows_10%2F11-1F2428.svg?style=flat-square&color=334155" alt="Plataforma" />&nbsp;
   <img src="https://img.shields.io/badge/.NET-10-1F2428.svg?style=flat-square&logo=dotnet&logoColor=white&color=334155" alt=".NET 10" />&nbsp;
   <a href="https://github.com/CyberGems/CyberPDF/wiki"><img src="https://img.shields.io/badge/Wiki-Documentación-1F2428?style=flat-square&logo=gitbook&logoColor=white&color=334155" alt="Wiki" /></a>&nbsp;
@@ -63,7 +63,7 @@
 
 CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas, seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
-*Gratis y de código abierto: sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Solo abre tus PDF.*
+*Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. La comprobación automática de actualizaciones solo contacta con GitHub y se puede desactivar. Solo abre tus PDF.*
 
 > 🌐 La interfaz admite varios idiomas. Consulta [Idiomas y localización](https://github.com/CyberGems/CyberPDF/wiki/Languages-and-Localization-es) para ver la lista actual y cómo cambiarlos.
 
@@ -118,7 +118,7 @@ Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usa
 
 ### Versión portátil
 
-- Descarga `CyberPDF-<version>-Portable-win-x64.zip` desde la [última versión](https://github.com/CyberGems/CyberPDF/releases/latest).
+- Descarga `CyberPDF-v<version>-Portable-win-x64.zip` desde la [última versión](https://github.com/CyberGems/CyberPDF/releases/latest).
 - Descomprime en cualquier carpeta y ejecuta `CyberPDF.exe`.
 - La publicación incluye un archivo vacío `portable.marker`: los ajustes, resaltados y logs se guardan junto al ejecutable, así que la carpeta puede viajar en un USB. Borra ese archivo (o usa el instalador) para una instalación por usuario, donde los datos viven en `%LOCALAPPDATA%\CyberPDF`.
 
@@ -169,7 +169,7 @@ Los detalles completos y las alternativas descartadas están en [docs/architectu
 
 ### Compilar desde el código
 
-Requisitos: Windows 10 1803 o posterior, .NET SDK 10 y PowerShell 5.1 o posterior.
+Requisitos: Windows 10 o posterior (64 bits), .NET SDK 10 y PowerShell 5.1 o posterior.
 
 ```powershell
 # Restaurar el motor nativo (descarga y verifica PDFium)
@@ -239,6 +239,7 @@ CyberPDF.exe --shot salida.png documento.pdf
 | `Alt+L` | Resaltar la selección |
 | `Ctrl+B` | Alternar marcador en la página actual |
 | `Ctrl+T` | Abrir una nueva pestaña de inicio |
+| `Ctrl+Shift+T` | Reabrir la última pestaña cerrada |
 | `Ctrl+Tab` | Siguiente pestaña abierta |
 | `Ctrl+W` | Cerrar pestaña activa o ventana |
 | `F11` | Maximizar / restaurar |
@@ -306,9 +307,9 @@ CyberPDF.exe --shot salida.png documento.pdf
 
 ## 📄 Licencia
 
-CyberPDF se distribuye bajo los términos de la GNU General Public License v3.0. Consulta [LICENSE](LICENSE) para leer el texto completo. PDFium y sus dependencias incluidas se distribuyen con sus propias licencias, que acompañan a la compilación publicada.
+CyberPDF se distribuye bajo los términos de la GNU General Public License v3.0 únicamente (GPL-3.0-only). Consulta [LICENSE](LICENSE) para leer el texto completo. PDFium y sus dependencias incluidas se distribuyen con sus propias licencias, que acompañan a la compilación publicada.
 
-Este proyecto usa asistentes de programación con IA. Consulta la [declaración de uso de IA](AI-DISCLOSURE.es.md).
+Este proyecto usa asistentes de programación con IA. Consulta la [declaración de uso de IA](AI-DISCLOSURE.es.md). Lo que la app guarda en disco y la única petición de red que puede hacer se describen en la [política de privacidad](PRIVACY.es.md).
 
 Copyright (C) 2026 CyberGems
 

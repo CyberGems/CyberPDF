@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/License-GPL--3.0-1F2428.svg?style=flat-square&color=334155" alt="License" />&nbsp;
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-1F2428.svg?style=flat-square&color=334155" alt="License: GPL-3.0-only" />&nbsp;
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-1F2428.svg?style=flat-square&color=334155" alt="Platform" />&nbsp;
   <img src="https://img.shields.io/badge/.NET-10-1F2428.svg?style=flat-square&logo=dotnet&logoColor=white&color=334155" alt=".NET 10" />&nbsp;
   <a href="https://github.com/CyberGems/CyberPDF/wiki"><img src="https://img.shields.io/badge/Wiki-Documentation-1F2428?style=flat-square&logo=gitbook&logoColor=white&color=334155" alt="Wiki" /></a>&nbsp;
@@ -63,7 +63,7 @@
 
 CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document. Three themes, six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
-*Free and open source: no ads, no tracking, no telemetry and no analytics SDK. Just open your PDFs.*
+*Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. The automatic update check only contacts GitHub, and it can be turned off. Just open your PDFs.*
 
 > 🌐 The interface supports multiple languages. See [Languages and localization](https://github.com/CyberGems/CyberPDF/wiki/Languages-and-Localization) for the current list and how to switch.
 
@@ -118,7 +118,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 
 ### Portable Version
 
-- Download `CyberPDF-<version>-Portable-win-x64.zip` from the [latest release](https://github.com/CyberGems/CyberPDF/releases/latest).
+- Download `CyberPDF-v<version>-Portable-win-x64.zip` from the [latest release](https://github.com/CyberGems/CyberPDF/releases/latest).
 - Extract it to any folder and run `CyberPDF.exe`.
 - The publish ships an empty `portable.marker` file: settings, highlights and logs are stored beside the executable, so the folder travels on a USB drive. Delete that file (or use the installer) for a per-user install, where data lives in `%LOCALAPPDATA%\CyberPDF`.
 
@@ -169,7 +169,7 @@ See [docs/architecture.md](docs/architecture.md) for the full measurements and t
 
 ### Building from source
 
-Requirements: Windows 10 1803 or later, .NET SDK 10, and PowerShell 5.1 or later.
+Requirements: Windows 10 or later (64-bit), .NET SDK 10, and PowerShell 5.1 or later.
 
 ```powershell
 # Restore the native engine (downloads and verifies PDFium)
@@ -239,6 +239,7 @@ Found a wording issue or a better translation? Open a pull request against one l
 | `Alt+L` | Highlight the selection |
 | `Ctrl+B` | Toggle bookmark on current page |
 | `Ctrl+T` | Open a new start tab |
+| `Ctrl+Shift+T` | Reopen the last closed tab |
 | `Ctrl+Tab` | Next open tab |
 | `Ctrl+W` | Close active tab or window |
 | `F11` | Maximize / restore |
@@ -306,9 +307,9 @@ Enjoying **CyberPDF**? Leave a ⭐ on GitHub to support development and help oth
 
 ## 📄 License
 
-CyberPDF is distributed under the terms of the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full license text. PDFium and its bundled dependencies ship under their own licenses, included with the published build.
+CyberPDF is distributed under the terms of the GNU General Public License v3.0 only (GPL-3.0-only). See [LICENSE](LICENSE) for the full license text. PDFium and its bundled dependencies ship under their own licenses, included with the published build.
 
-This project uses AI coding assistants. See [AI disclosure](AI-DISCLOSURE.md).
+This project uses AI coding assistants. See [AI disclosure](AI-DISCLOSURE.md). What the app stores on disk and the one network request it can make are described in the [privacy policy](PRIVACY.md).
 
 Copyright (C) 2026 CyberGems
 

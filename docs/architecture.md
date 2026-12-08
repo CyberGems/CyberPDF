@@ -1,8 +1,7 @@
 # CyberPDF architecture
 
-Phase 0 skeleton: the decisions that govern the code, and the measurements they
-were based on. Every number here was measured on the development machine, not
-estimated.
+The decisions that govern the code, and the measurements they were based on.
+Every number here was measured on the development machine, not estimated.
 
 ## Why this shape
 
@@ -90,13 +89,26 @@ a folder publish. The single-file host keeps the extracted runtime mappings
 alive. Since the suite already ships folder publishes and an installer compresses
 them, the single-file bundle was dropped.
 
+## Shipped since phase 0
+
+Phase 0 was a working reader. These arrived afterwards and are part of the
+current build:
+
+- Tabs, with a Start tab for recent documents
+- Password entry for protected files
+- Clickable internal and external links
+- Printing and document properties
+- The suite-standard More menu and settings modal
+- An in-app updater. The About dialog and the tray check GitHub releases, the
+  app downloads the installer for the platform and launches it, and the
+  download is verified against the SHA-256 published with the release. The
+  check runs once per session, three seconds after startup, and can be turned
+  off in Settings.
+
 ## What is not implemented yet
 
-Phase 0 is a working reader; tabs, password entry, clickable links,
-printing and the suite-standard More menu and settings modal all shipped
-since then. Still missing, in rough order of value:
+Still missing, in rough order of value:
 
-- Updater (the About dialog checks GitHub releases, but installs stay manual)
 - Form filling and signature verification
 - Document editing beyond highlights and personal bookmarks
 - Session restore of per-tab scroll positions across restarts (paths and
