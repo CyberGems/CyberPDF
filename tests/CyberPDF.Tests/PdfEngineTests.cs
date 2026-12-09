@@ -169,6 +169,73 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void TextExtractionCapsPathologicalPages()
+    {
+        // 600k glyphs across 40 text shows: the layer must come back capped
+        // instead of putting a hundreds-of-megabytes array and a million
+        // native calls on the shared engine thread.
+        var path = Path.Combine(_tempDir, $"huge-{Guid.NewGuid():N}.pdf");
+        WriteHugeTextDoc(path, 600_000);
+
+        var document = OpenDoc(path).Document!;
+        var layer = WaitForResult<PageTextLayer>(
+            completed => _engine.GetTextLayer(document, 0, completed));
+
+        Assert.Equal(500_000, layer.Characters.Count);
+    }
+
+    /// <summary>
+    /// A one-page document with 40 separate text shows. A single show cannot
+    /// cross the cap: PDFium stops extracting one text object at 32767 glyphs,
+    /// so the characters have to be spread over many objects to exceed it.
+    /// </summary>
+    private static void WriteHugeTextDoc(string path, int glyphs)
+    {
+        var content = new System.Text.StringBuilder();
+        var perObject = Math.Max(1, glyphs / 40);
+        for (var i = 0; i < 40; i++)
+        {
+            content.Append("BT /F1 11 Tf 20 ").Append(800 - i * 14).Append(" Td (")
+                   .Append(new string('a', perObject)).Append(") Tj ET\n");
+        }
+        var contentBytes = System.Text.Encoding.ASCII.GetBytes(content.ToString());
+        var objects = new SortedDictionary<int, byte[]>
+        {
+            [1] = System.Text.Encoding.ASCII.GetBytes("<</Type/Catalog/Pages 2 0 R>>"),
+            [2] = System.Text.Encoding.ASCII.GetBytes("<</Type/Pages/Kids[3 0 R]/Count 1>>"),
+            [3] = System.Text.Encoding.ASCII.GetBytes(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]" +
+                "/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>"),
+            [5] = System.Text.Encoding.ASCII.GetBytes("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"),
+        };
+
+        var stream = new List<byte>();
+        stream.AddRange(System.Text.Encoding.ASCII.GetBytes($"<</Length {contentBytes.Length}>>stream\n"));
+        stream.AddRange(contentBytes);
+        stream.AddRange(System.Text.Encoding.ASCII.GetBytes("\nendstream"));
+        objects[4] = stream.ToArray();
+
+        using var output = new FileStream(path, FileMode.Create, FileAccess.Write);
+        output.Write(System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\n"));
+        var offsets = new Dictionary<int, long>();
+        foreach (var (id, body) in objects)
+        {
+            offsets[id] = output.Position;
+            output.Write(System.Text.Encoding.ASCII.GetBytes($"{id} 0 obj\n"));
+            output.Write(body);
+            output.Write(System.Text.Encoding.ASCII.GetBytes("\nendobj\n"));
+        }
+        var xref = output.Position;
+        var maxId = objects.Keys.Max();
+        output.Write(System.Text.Encoding.ASCII.GetBytes($"xref\n0 {maxId + 1}\n0000000000 65535 f \n"));
+        for (var id = 1; id <= maxId; id++)
+        {
+            output.Write(System.Text.Encoding.ASCII.GetBytes($"{offsets[id]:D10} 00000 n \n"));
+        }
+        output.Write(System.Text.Encoding.ASCII.GetBytes($"trailer\n<</Size {maxId + 1}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n"));
+    }
+
+    [Fact]
     public void BulkTextExtraction_YieldsToInteractiveWork()
     {
         var document = OpenDoc(WriteDoc(pages: 2)).Document!;
