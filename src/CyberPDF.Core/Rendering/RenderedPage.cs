@@ -87,6 +87,7 @@ public sealed class RenderedPage : IDisposable
             ImageLockMode.WriteOnly,
             PixelFormat.Format32bppRgb);
 
+        var succeeded = false;
         try
         {
             // CreateEx wraps the bitmap's memory: PDFium writes into it and
@@ -123,15 +124,20 @@ public sealed class RenderedPage : IDisposable
             {
                 PdfiumNative.FPDFBitmap_Destroy(native);
             }
-        }
-        catch
-        {
-            bitmap.Dispose();
-            throw;
+
+            succeeded = true;
         }
         finally
         {
+            // GDI+ requires the bits to be released before the bitmap dies:
+            // disposing while LockBits holds it violates the contract, and
+            // unlocking a disposed bitmap throws a secondary exception that
+            // masks the real failure. Unlock first, dispose second, rethrow.
             bitmap.UnlockBits(data);
+            if (!succeeded)
+            {
+                bitmap.Dispose();
+            }
         }
 
         return new RenderedPage(bitmap, tileOffsetY);
