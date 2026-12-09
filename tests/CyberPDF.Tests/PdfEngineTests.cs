@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
 using CyberPDF.Core.Text;
@@ -166,6 +167,45 @@ public sealed class PdfEngineTests : IDisposable
 
         Assert.NotEmpty(layer.Characters);
         Assert.NotEmpty(layer.Text.Trim());
+    }
+
+    [Fact]
+    public void ThrowingRenderCallbackReleasesTheRefAndKeepsThePumpAlive()
+    {
+        var document = OpenDoc(WriteDoc(pages: 1)).Document!;
+        RenderedPage? captured = null;
+
+        Assert.True(_engine.Render(document, 0, 64, 64, 0, r =>
+        {
+            // The callback takes ownership of the page when it returns
+            // normally; throwing here must release it instead of stranding it.
+            captured = r.Page;
+            throw new InvalidOperationException("callback boom");
+        }, _ => { }));
+
+        // The pump is sequential, so a later request completing proves the
+        // throwing item was processed and the pump survived it.
+        var layer = WaitForResult<PageTextLayer>(
+            completed => _engine.GetTextLayer(document, 0, completed));
+        Assert.NotNull(layer);
+
+        Assert.NotNull(captured);
+        // The cache still owns its ref, so the bitmap is alive at this point.
+        Assert.False(captured!.IsDisposed);
+
+        // Closing the document drops the cache's ref on the pump thread. Only
+        // then should the bitmap be fully released: a stranded caller ref from
+        // the throwing callback would keep it alive forever.
+        _engine.CloseDocument(document);
+
+        var closeSeen = Stopwatch.StartNew();
+        while (!document.IsDisposed && closeSeen.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Thread.Sleep(20);
+        }
+        Assert.True(document.IsDisposed, "CloseDocument did not run");
+
+        Assert.True(captured.IsDisposed, "a throwing callback stranded the caller's bitmap ref");
     }
 
     [Fact]
