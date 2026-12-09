@@ -41,6 +41,13 @@ public sealed class PdfEngine : IDisposable
     private readonly PageBitmapCache _cache;
     private volatile bool _disposed;
 
+    /// <summary>
+    /// True once the pump thread has left its loop. Only then is a native call
+    /// on the engine thread impossible, which is what makes disposing a
+    /// document from the caller's thread safe.
+    /// </summary>
+    private volatile bool _pumpFinished;
+
     public PdfEngine(long cacheBudgetBytes)
     {
         _cache = new PageBitmapCache(cacheBudgetBytes);
@@ -151,8 +158,11 @@ public sealed class PdfEngine : IDisposable
             // The pump drains the queue after CompleteAdding, so a close
             // enqueued here still runs on the engine thread instead of racing
             // a render that is finishing from the caller's thread. If adding
-            // fails outright the pump is gone and nothing can touch the
-            // document any more, which makes the direct dispose safe.
+            // fails outright, the pump is either gone (a direct dispose is
+            // safe) or still inside a native call on this document, where a
+            // dispose from this thread would race it and crash inside PDFium.
+            // A shutdown that outlives the two-second join lets the process
+            // exit reclaim the document instead.
             try
             {
                 _work.Add(new CloseWorkItem(document));
@@ -161,13 +171,20 @@ public sealed class PdfEngine : IDisposable
             catch (InvalidOperationException)
             {
             }
-            document.Dispose();
+            if (_pumpFinished)
+            {
+                document.Dispose();
+            }
             return;
         }
         if (!Enqueue(new CloseWorkItem(document)))
         {
-            // Engine already stopped: nothing else touches the document now.
-            document.Dispose();
+            if (_pumpFinished)
+            {
+                // Engine stopped and the pump exited: nothing else touches the
+                // document now.
+                document.Dispose();
+            }
         }
     }
 
@@ -289,6 +306,13 @@ public sealed class PdfEngine : IDisposable
             // finish and then disposes the queues under this loop. The pump
             // must not die from that: the process is exiting, pending callers
             // already gave up, and an unhandled exception here would crash it.
+        }
+        finally
+        {
+            // From this point no native call can be in flight on the engine
+            // thread, which is what CloseDocument's direct-dispose path relies
+            // on.
+            _pumpFinished = true;
         }
     }
 
