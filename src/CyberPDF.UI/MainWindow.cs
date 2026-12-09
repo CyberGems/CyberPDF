@@ -2749,13 +2749,13 @@ public sealed partial class MainWindow : Form
         menu.ShowClamped(new Point(anchor.X, anchor.Y - menu.PreferredSize.Height));
     }
 
-    private void PrintDocument()
+    private async void PrintDocument()
     {
         if (_document is null)
         {
             return;
         }
-        PdfPrintService.Print(this, _engine, _document, _documentPath, _viewer.Rotation);
+        await PdfPrintService.PrintAsync(this, _engine, _document, _documentPath, _viewer.Rotation);
     }
 
     private void SaveAsDocument()
