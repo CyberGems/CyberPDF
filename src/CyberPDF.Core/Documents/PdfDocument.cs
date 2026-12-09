@@ -21,14 +21,13 @@ public sealed class PdfDocument : IDisposable
     private readonly PageSize[] _sizes;
     private bool _disposed;
 
-    private PdfDocument(SafePdfDocument document, FileStream? stream, PageSize[] sizes, string? path, string? title, uint permissions)
+    private PdfDocument(SafePdfDocument document, FileStream? stream, PageSize[] sizes, string? path, uint permissions)
     {
         Id = Interlocked.Increment(ref _nextId);
         _document = document;
         _stream = stream;
         _sizes = sizes;
         FilePath = path;
-        Title = title;
         Permissions = permissions;
     }
 
@@ -37,9 +36,6 @@ public sealed class PdfDocument : IDisposable
 
     /// <summary>Full path of the open file, or null when loaded from memory.</summary>
     public string? FilePath { get; }
-
-    /// <summary>Document title from metadata, when present.</summary>
-    public string? Title { get; }
 
     public int PageCount => _sizes.Length;
 
@@ -164,7 +160,7 @@ public sealed class PdfDocument : IDisposable
             }
 
             var permissions = PdfiumNative.FPDF_GetDocPermissions(docHandle);
-            var document = new PdfDocument(safe, stream, sizes, path, null, permissions);
+            var document = new PdfDocument(safe, stream, sizes, path, permissions);
 
             // The callback delegate and the access struct memory must outlive the
             // document: the constructor takes ownership of both.

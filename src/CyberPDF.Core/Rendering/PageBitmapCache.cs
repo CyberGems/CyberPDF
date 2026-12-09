@@ -163,23 +163,6 @@ public sealed class PageBitmapCache : IDisposable
         }
     }
 
-    /// <summary>Drops entries for one page across every scale and rotation.</summary>
-    public void RemovePage(int pageIndex)
-    {
-        lock (_lock)
-        {
-            var doomed = _map.Where(kv => kv.Key.PageIndex == pageIndex).Select(kv => kv.Key).ToList();
-            foreach (var key in doomed)
-            {
-                var node = _map[key];
-                _lru.Remove(node);
-                _map.Remove(key);
-                _currentBytes -= node.Value.Page.ByteSize;
-                node.Value.Page.Dispose();
-            }
-        }
-    }
-
     /// <summary>Drops every cached page belonging to a document being closed.</summary>
     public void RemovePagesOf(Documents.PdfDocument document)
     {

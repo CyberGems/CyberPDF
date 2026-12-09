@@ -27,9 +27,8 @@ internal static partial class PdfiumNative
     internal const int RenderNoNativeText = 0x04;
     internal const int RenderGreyscale = 0x08;
 
-    // Bitmap formats accepted by FPDFBitmap_Create.
+    // Bitmap format accepted by FPDFBitmap_CreateEx.
     internal const int BitmapFormatBgra = 4;
-    internal const int BitmapFormatBgr = 2;
 
     /// <summary>Stops PDFium from reading wall-clock time from documents.</summary>
     internal const int PolicyMachineTimeAccess = 0;
@@ -40,9 +39,6 @@ internal static partial class PdfiumNative
     internal static partial void FPDF_InitLibrary();
 
     [LibraryImport(Library)]
-    internal static partial void FPDF_DestroyLibrary();
-
-    [LibraryImport(Library)]
     internal static partial void FPDF_SetSandBoxPolicy(int policy, [MarshalAs(UnmanagedType.Bool)] bool enable);
 
     [LibraryImport(Library)]
@@ -50,14 +46,8 @@ internal static partial class PdfiumNative
 
     // --- Documents ----------------------------------------------------------
 
-    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint FPDF_LoadDocument(string path, string? password);
-
     [LibraryImport(Library)]
     internal static partial nint FPDF_LoadCustomDocument(nint fileAccess, [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
-
-    [LibraryImport(Library)]
-    internal static partial nint FPDF_LoadMemDocument(nint data, int size, [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
 
     [LibraryImport(Library)]
     internal static partial void FPDF_CloseDocument(nint document);
@@ -71,9 +61,6 @@ internal static partial class PdfiumNative
     [LibraryImport(Library)]
     internal static partial uint FPDF_GetDocPermissions(nint document);
 
-    [LibraryImport(Library)]
-    internal static partial int FPDF_GetSecurityHandlerRevision(nint document);
-
     // --- Pages --------------------------------------------------------------
 
     [LibraryImport(Library)]
@@ -82,19 +69,7 @@ internal static partial class PdfiumNative
     [LibraryImport(Library)]
     internal static partial void FPDF_ClosePage(nint page);
 
-    [LibraryImport(Library)]
-    internal static partial float FPDF_GetPageWidthF(nint page);
-
-    [LibraryImport(Library)]
-    internal static partial float FPDF_GetPageHeightF(nint page);
-
-    [LibraryImport(Library)]
-    internal static partial int FPDFPage_GetRotation(nint page);
-
     // --- Bitmaps ------------------------------------------------------------
-
-    [LibraryImport(Library)]
-    internal static partial nint FPDFBitmap_Create(int width, int height, int alpha);
 
     /// <summary>
     /// Wraps caller-owned pixel memory as a PDFium bitmap. Used to render
@@ -116,12 +91,6 @@ internal static partial class PdfiumNative
     internal static partial void FPDFBitmap_FillRect(nint bitmap, int left, int top, int width, int height, uint color);
 
     [LibraryImport(Library)]
-    internal static partial nint FPDFBitmap_GetBuffer(nint bitmap);
-
-    [LibraryImport(Library)]
-    internal static partial int FPDFBitmap_GetStride(nint bitmap);
-
-    [LibraryImport(Library)]
     internal static partial void FPDF_RenderPageBitmap(
         nint bitmap, nint page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
 
@@ -138,9 +107,6 @@ internal static partial class PdfiumNative
 
     [LibraryImport(Library)]
     internal static partial uint FPDFText_GetUnicode(nint textPage, int index);
-
-    [LibraryImport(Library)]
-    internal static partial int FPDFText_GetCharIndexAtPos(nint textPage, double x, double y, double xTolerance, double yTolerance);
 
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -167,9 +133,6 @@ internal static partial class PdfiumNative
 
     [LibraryImport(Library)]
     internal static partial nint FPDFBookmark_GetAction(nint bookmark);
-
-    [LibraryImport(Library)]
-    internal static partial int FPDFBookmark_GetCount(nint bookmark);
 
     [LibraryImport(Library)]
     internal static partial nint FPDFAction_GetDest(nint document, nint action);

@@ -32,21 +32,6 @@ internal sealed class SafePdfPage : SafeHandleZeroOrMinusOneIsInvalid
     }
 }
 
-/// <summary>Owns an FPDF_BITMAP handle.</summary>
-internal sealed class SafePdfBitmap : SafeHandleZeroOrMinusOneIsInvalid
-{
-    internal SafePdfBitmap(nint handle) : base(ownsHandle: true)
-    {
-        SetHandle(handle);
-    }
-
-    protected override bool ReleaseHandle()
-    {
-        PdfiumNative.FPDFBitmap_Destroy(handle);
-        return true;
-    }
-}
-
 /// <summary>Owns an FPDF_TEXTPAGE handle.</summary>
 internal sealed class SafePdfTextPage : SafeHandleZeroOrMinusOneIsInvalid
 {

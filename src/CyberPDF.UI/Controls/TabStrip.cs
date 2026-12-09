@@ -123,9 +123,6 @@ public sealed class TabStrip : Control
     /// <summary>Whether the closed-tab stack has entries, so Reopen is offered.</summary>
     public bool CanReopenClosed { get; set; }
 
-    /// <summary>Raised to close every tab whose path is open more than once, keeping the first.</summary>
-    public event EventHandler? CloseDuplicatesRequested;
-
     /// <summary>True when at least one document path is open in two tabs.</summary>
     public bool HasDuplicateTabs => _tabs
         .GroupBy(tab => tab.FullPath, StringComparer.OrdinalIgnoreCase)
@@ -164,9 +161,11 @@ public sealed class TabStrip : Control
 
     // --- Layout -------------------------------------------------------------
 
-    private float Scale => DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+    // Named apart from Control.Scale(float) on purpose: hiding an inherited
+    // member with the same name is a trap for whoever reads this next.
+    private float ScaleFactor => DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
 
-    private int Scaled(int value) => (int)Math.Round(value * Scale);
+    private int Scaled(int value) => (int)Math.Round(value * ScaleFactor);
 
     private int TabWidth => Math.Clamp(Scaled(TabWidthNominal), Scaled(TabWidthMin), Scaled(TabWidthMax));
 
