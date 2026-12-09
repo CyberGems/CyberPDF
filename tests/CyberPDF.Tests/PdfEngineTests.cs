@@ -174,33 +174,48 @@ public sealed class PdfEngineTests : IDisposable
         var document = OpenDoc(WriteDoc(pages: 2)).Document!;
         var order = new List<string>();
         var done = new ManualResetEventSlim(false);
+        const int bulkCount = 50;
 
         void Record(string entry)
         {
             lock (order)
             {
                 order.Add(entry);
-                if (order.Count == 202)
+                if (order.Count == bulkCount + 2)
                 {
                     done.Set();
                 }
             }
         }
 
-        // While this render occupies the pump, the test thread queues a burst
-        // of bulk extractions plus one interactive render behind it. The
-        // blocker takes milliseconds, the burst microseconds, so the queue
-        // order when the pump comes back for work is deterministic: the
-        // interactive render must run before any bulk extraction, and a plain
-        // FIFO would have run it last.
-        Assert.True(_engine.Render(document, 0, 1024, 1024, 0, _ => Record("blocker"), _ => Record("blocker-failed")));
-        for (var i = 0; i < 200; i++)
+        // The pump blocks inside the blocker until the test thread has queued
+        // the whole burst, so no machine speed can interleave: the queue order
+        // at release is fixed by construction. A plain FIFO would still have
+        // run the interactive render last. The waits are generous because the
+        // only thing they guard against is a starved thread, not a design
+        // race; the burst is small enough to enqueue in well under a
+        // millisecond even on a loaded machine.
+        var release = new ManualResetEventSlim(false);
+        try
         {
-            Assert.True(_engine.GetTextLayer(document, 0, _ => Record("text"), null, bulk: true));
-        }
-        Assert.True(_engine.Render(document, 0, 64, 64, 0, _ => Record("late"), _ => Record("late-failed")));
+            Assert.True(_engine.Render(document, 0, 64, 64, 0, _ =>
+            {
+                release.Wait(TimeSpan.FromSeconds(30));
+                Record("blocker");
+            }, _ => Record("blocker-failed")));
 
-        Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "queued work did not complete");
+            for (var i = 0; i < bulkCount; i++)
+            {
+                Assert.True(_engine.GetTextLayer(document, 0, _ => Record("text"), null, bulk: true));
+            }
+            Assert.True(_engine.Render(document, 0, 64, 64, 0, _ => Record("late"), _ => Record("late-failed")));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "queued work did not complete");
 
         lock (order)
         {
