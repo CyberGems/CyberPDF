@@ -14,7 +14,10 @@ public sealed class PageTextLayerGridTests
 {
     private static readonly PageSize SmallPage = new(200, 100);
 
-    // --- Reference implementations (the pre-grid algorithms, verbatim) ------
+    // --- Reference implementations (the documented query semantics) ---------
+    // Both skip characters with no geometry: failed box extraction returns
+    // (0,0,0,0), which under clamped-area scoring would win every query near
+    // the page origin.
 
     private static TextCharacter? ReferenceHitTest(IReadOnlyList<TextCharacter> characters, double x, double y, double tolerance)
     {
@@ -25,6 +28,10 @@ public sealed class PageTextLayerGridTests
 
         foreach (var candidate in characters)
         {
+            if (candidate.Width <= 0 && candidate.Height <= 0)
+            {
+                continue;
+            }
             var inside = x >= candidate.Left && x <= candidate.Right
                 && y >= candidate.Bottom && y <= candidate.Top;
             var close = x >= candidate.Left - tolerance && x <= candidate.Right + tolerance
@@ -58,6 +65,10 @@ public sealed class PageTextLayerGridTests
         var result = new List<int>();
         foreach (var c in characters)
         {
+            if (c.Width <= 0 && c.Height <= 0)
+            {
+                continue;
+            }
             if (c.Right < left || c.Left > right || c.Top < bottom || c.Bottom > top)
             {
                 continue;
@@ -318,6 +329,36 @@ public sealed class PageTextLayerGridTests
         Assert.Empty(empty.CharactersIn(-100, -100, 1000, 1000));
         Assert.Equal(-1, TextSelectionEngine.ClosestCharacterIndex(empty, 10, 10));
         Assert.Equal(-1, TextSelectionEngine.ClosestCharacterIndex(empty, 10, 10, 24));
+    }
+
+    [Fact]
+    public void ZeroBoxCharactersNeverWinQueries()
+    {
+        // A layer whose only glyphs near the origin are failed-extraction
+        // boxes: their clamped area used to win every hit test and every
+        // selection rectangle touching the origin.
+        var layer = PageTextLayer.Create(
+            new[]
+            {
+                new TextCharacter(0, 'x', 0, 0, 0, 0),
+                new TextCharacter(1, 'y', 0, 0, 0, 0),
+                new TextCharacter(2, 'A', 100, 110, 80, 92),
+            },
+            SmallPage);
+
+        Assert.Null(layer.HitTest(1, 1));
+        Assert.Empty(layer.CharactersIn(-1, -1, 1, 1));
+
+        // The same contract holds when a NaN box forces the linear path.
+        var linear = PageTextLayer.Create(
+            new[]
+            {
+                new TextCharacter(0, 'x', 0, 0, 0, 0),
+                new TextCharacter(1, 'y', double.NaN, 10, 10, 20),
+            },
+            SmallPage);
+        Assert.Null(linear.HitTest(1, 1));
+        Assert.DoesNotContain(0, linear.CharactersIn(-1, -1, 1, 1));
     }
 
     [Fact]
