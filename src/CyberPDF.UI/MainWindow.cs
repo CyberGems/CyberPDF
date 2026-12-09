@@ -439,7 +439,13 @@ public sealed partial class MainWindow : Form
         button.BackColor = Theme.Surface;
         button.Margin = new Padding(1, 0, 1, 0);
         button.Size = text is null ? new Size(34, 32) : button.MeasurePreferredSize();
-        button.AccessibleName = text ?? icon.ToString();
+        // Icon-only buttons take their accessible name from
+        // RefreshLocalization, in every shipped locale; falling back to the
+        // enum name here would leak English to screen readers.
+        if (text is not null)
+        {
+            button.AccessibleName = text;
+        }
         button.Click += (_, _) => onClick();
     }
 
@@ -3075,6 +3081,18 @@ public sealed partial class MainWindow : Form
         _bookmarkButton.AccessibleName = Strings.Get("ToggleBookmark");
         _handToolButton.AccessibleName = Strings.Get("HandTool");
         _selectToolButton.AccessibleName = Strings.Get("SelectTool");
+        // Icon-only controls: without these the screen reader falls back to
+        // the English enum name ConfigureButton leaves behind.
+        _zoomOutButton.AccessibleName = Strings.Get("ZoomOut");
+        _zoomInButton.AccessibleName = Strings.Get("ZoomIn");
+        _fitWidthButton.AccessibleName = Strings.Get("FitWidth");
+        _fitPageButton.AccessibleName = Strings.Get("FitPage");
+        _rotateLeftButton.AccessibleName = Strings.Get("RotateLeft");
+        _rotateRightButton.AccessibleName = Strings.Get("RotateRight");
+        _searchButton.AccessibleName = Strings.Get("Search");
+        _sidePanelButton.AccessibleName = Strings.Get("ToggleSidePanel");
+        _searchPreviousButton.AccessibleName = Strings.Get("SearchPrevious");
+        _searchNextButton.AccessibleName = Strings.Get("SearchNext");
 
         _welcomeView.RefreshLocalization();
         _sidePanel.Invalidate();
