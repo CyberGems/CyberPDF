@@ -175,7 +175,7 @@ public sealed class UpdateServiceTests
             0123456789abcdef
             """;
 
-        var notes = ReleaseNotes.Peek(body, Lang.English);
+        var notes = ReleaseNotes.Highlights(body, Lang.English);
 
         Assert.Contains(notes, note => note.Contains("Faster first paint", StringComparison.Ordinal));
         Assert.Contains(notes, note => note.Contains("text selection", StringComparison.Ordinal));
@@ -202,9 +202,37 @@ public sealed class UpdateServiceTests
             </details>
             """;
 
-        var notes = ReleaseNotes.Peek(body, Lang.Spanish);
+        var notes = ReleaseNotes.Highlights(body, Lang.Spanish);
 
         Assert.Contains(notes, note => note.Contains("Primera pintura", StringComparison.Ordinal));
         Assert.DoesNotContain(notes, note => note.Contains("English highlight", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReleaseNotes_KeepsEveryHighlightInsteadOfCuttingTheList()
+    {
+        const string body = """
+            ### What's new in this release
+
+            - First highlight.
+            - Second highlight.
+            - Third highlight.
+            - Fourth highlight.
+            - Fifth highlight.
+            - Sixth highlight.
+            """;
+
+        var notes = ReleaseNotes.Highlights(body, Lang.English);
+
+        Assert.Equal(
+            [
+                "First highlight.",
+                "Second highlight.",
+                "Third highlight.",
+                "Fourth highlight.",
+                "Fifth highlight.",
+                "Sixth highlight.",
+            ],
+            notes);
     }
 }

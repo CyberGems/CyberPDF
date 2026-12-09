@@ -50,7 +50,9 @@ internal static class ScreenshotProbe
         int? panelTab = null,
         bool aboutDialog = false,
         bool closeDialog = false,
-        bool settingsDialog = false)
+        bool settingsDialog = false,
+        bool updateNotice = false,
+        int noticeScroll = 0)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -225,6 +227,56 @@ internal static class ScreenshotProbe
             return;
         }
 
+        if (updateNotice)
+        {
+            // The notice only exists when a release is newer than the build, and
+            // the probe must not depend on the network or on the installed
+            // version. The sample body keeps the real release shape (bilingual
+            // details, install section, download table) so the parser runs on it
+            // exactly as it runs on GitHub.
+            var result = new Services.UpdateCheckResult(
+                new Version(0, 4, 0),
+                new Version(0, 5, 0),
+                "0.5.0",
+                "https://github.com/CyberGems/CyberPDF/releases",
+                "https://github.com/CyberGems/CyberPDF/releases/download/v0.5.0/CyberPDF-Setup-0.5.0.exe",
+                "CyberPDF-Setup-0.5.0.exe",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                SampleReleaseBody,
+                DateTimeOffset.UnixEpoch,
+                false,
+                Services.UpdateCheckStatus.Available);
+            using var notice = new Controls.UpdateNoticeWindow();
+            notice.StartPosition = FormStartPosition.Manual;
+            notice.Location = window.Location;
+            notice.Show(window);
+            notice.Render(result, Controls.UpdateNoticePhase.Available, default, false, null);
+            await Task.Delay(200);
+            Application.DoEvents();
+            if (noticeScroll != 0)
+            {
+                notice.ScrollNotesForTest(noticeScroll);
+                await Task.Delay(120);
+                Application.DoEvents();
+            }
+
+            var noticeSize = notice.ClientSize;
+            using var noticeBitmap = new Bitmap(
+                Math.Max(1, noticeSize.Width),
+                Math.Max(1, noticeSize.Height),
+                PixelFormat.Format32bppArgb);
+            notice.DrawToBitmap(noticeBitmap, new Rectangle(0, 0, noticeBitmap.Width, noticeBitmap.Height));
+            var noticeDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(noticeDir))
+            {
+                Directory.CreateDirectory(noticeDir);
+            }
+            noticeBitmap.Save(path, ImageFormat.Png);
+            Console.WriteLine($"saved {Path.GetFullPath(path)} ({noticeBitmap.Width}x{noticeBitmap.Height})");
+            notice.Close();
+            return;
+        }
+
         if (settingsDialog || aboutDialog || closeDialog)
         {
             using Form modal = closeDialog
@@ -324,4 +376,50 @@ internal static class ScreenshotProbe
         bitmap.Save(path, ImageFormat.Png);
         Console.WriteLine($"saved {Path.GetFullPath(path)} ({bitmap.Width}x{bitmap.Height})");
     }
+
+    /// <summary>
+    /// Release body used by <c>--update-notice</c>. It mirrors the shape the
+    /// suite publishes: a bilingual details block, an install section and a
+    /// download table, all of which the parser has to drop.
+    /// </summary>
+    private const string SampleReleaseBody = """
+        ## CyberPDF v0.5.0: Release Notes
+
+        ### What's new in this release
+
+        - The first page paints before the rest of the document finishes loading, so opening a large file no longer shows an empty canvas.
+        - Text selection keeps its order across pages and copies as a single block instead of one fragment per page.
+        - Search highlights stay anchored to their page after a zoom change, a rotation or a jump to another tab.
+        - The side panel remembers its width, its active tab and the scroll position of the thumbnails for every document.
+        - Bookmarks can be renamed in place, and the rename is undone with a single Ctrl+Z like any other edit.
+        - Printing reports the page it is working on, and cancelling a job releases the printer without leaving a ghost process behind.
+        - The update notice shows the full list of changes for the release instead of the first few lines.
+        - Portable builds keep their settings next to the executable, so moving the folder keeps the profile.
+
+        <details>
+        <summary>Ver notas de la versión en Español</summary>
+
+        ### Novedades de esta versión
+
+        - La primera página se pinta antes de que el resto del documento termine de cargar, así que abrir un archivo grande ya no muestra un lienzo vacío.
+        - La selección de texto conserva su orden entre páginas y se copia como un solo bloque en lugar de un fragmento por página.
+        - Las coincidencias de búsqueda siguen ancladas a su página después de cambiar el zoom, girar la vista o saltar a otra pestaña.
+        - El panel lateral recuerda su ancho, su pestaña activa y la posición de las miniaturas para cada documento.
+        - Los marcadores se pueden renombrar en el sitio, y el cambio se deshace con un solo Ctrl+Z como cualquier otra edición.
+        - La impresión informa la página en la que trabaja, y cancelar un trabajo libera la impresora sin dejar un proceso fantasma.
+        - El aviso de actualización muestra la lista completa de cambios de la versión en lugar de las primeras líneas.
+        - Las versiones portables guardan su configuración junto al ejecutable, así que mover la carpeta conserva el perfil.
+
+        </details>
+
+        ### Before you install
+
+        - This release is not code-signed.
+
+        ### Downloads & Packages
+
+        | File | Description |
+        | :--- | :--- |
+        | CyberPDF-Setup-0.5.0.exe | Installer |
+        """;
 }

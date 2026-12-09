@@ -137,9 +137,15 @@ internal static class Program
             var aboutDialog = args.Any(a => a.Equals("--about", StringComparison.OrdinalIgnoreCase));
             var closeDialog = args.Any(a => a.Equals("--close-modal", StringComparison.OrdinalIgnoreCase));
             var settingsDialog = args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase));
+            var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
             var searchTerm = searchArg?.Substring("--search=".Length);
             var panelArg = args.FirstOrDefault(a => a.StartsWith("--panel=", StringComparison.OrdinalIgnoreCase));
+            var noticeScrollArg = args.FirstOrDefault(a => a.StartsWith("--notice-scroll=", StringComparison.OrdinalIgnoreCase));
+            var noticeScroll = noticeScrollArg is not null
+                && int.TryParse(noticeScrollArg.AsSpan("--notice-scroll=".Length), CultureInfo.InvariantCulture, out var parsedScroll)
+                    ? parsedScroll
+                    : 0;
             // A malformed dev flag is ignored like an absent one: an unguarded
             // parse would crash the process before the window ever shows.
             int? panelTab = panelArg is not null
@@ -161,7 +167,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll);
                 window.Close();
             };
         }

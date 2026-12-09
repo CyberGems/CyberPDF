@@ -6,13 +6,13 @@ using CyberPDF.Common.I18n;
 namespace CyberPDF.UI.Services;
 
 /// <summary>
-/// Extracts the four most useful highlight lines from a GitHub release body.
+/// Extracts every highlight line from a GitHub release body.
 /// The full body also carries download tables, checksums and both languages,
 /// which are noise inside the update notice.
 /// </summary>
 internal static class ReleaseNotes
 {
-    internal static string[] Peek(string? body, Lang language)
+    internal static string[] Highlights(string? body, Lang language)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
@@ -75,7 +75,6 @@ internal static class ReleaseNotes
 
         return (topLevel.Count > 0 ? topLevel : nested.Count > 0 ? nested : paragraphs)
             .Distinct()
-            .Take(4)
             .ToArray();
     }
 
