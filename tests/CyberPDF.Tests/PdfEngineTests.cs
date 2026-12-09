@@ -240,6 +240,27 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void RotatedPageCopiedTextMatchesUnrotatedReadingOrder()
+    {
+        // PDFium flips the line enumeration of rotated pages; the extractor
+        // restores the document's reading order, so copying text from a
+        // /Rotate 90 document yields the same text as the unrotated copy of
+        // the same content stream, and a full-page selection copies in that
+        // order too.
+        var plain = OpenDoc(WriteDoc(pages: 1)).Document!;
+        var rotated = OpenDoc(WriteDoc(pages: 1, rotate: 90)).Document!;
+
+        var plainLayer = WaitForResult<PageTextLayer>(completed => _engine.GetTextLayer(plain, 0, completed));
+        var rotatedLayer = WaitForResult<PageTextLayer>(completed => _engine.GetTextLayer(rotated, 0, completed));
+
+        Assert.StartsWith("Page 1 line 1:", plainLayer.Text);
+        Assert.Equal(plainLayer.Text, rotatedLayer.Text);
+
+        var selection = new TextSelection(0, 0, rotatedLayer.Characters.Count);
+        Assert.Equal(plainLayer.Text, TextSelectionEngine.BuildText(rotatedLayer, selection));
+    }
+
+    [Fact]
     public void ThrowingRenderCallbackReleasesTheRefAndKeepsThePumpAlive()
     {
         var document = OpenDoc(WriteDoc(pages: 1)).Document!;
