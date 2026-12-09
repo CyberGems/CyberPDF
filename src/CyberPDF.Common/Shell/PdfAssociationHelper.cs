@@ -58,13 +58,37 @@ public static class PdfAssociationHelper
             return string.Equals(userChoiceProgId.Trim(), ProgId, StringComparison.OrdinalIgnoreCase);
         }
 
+        // The command branch exists for callers that report only the full
+        // command line. Take its executable token, quoted or not, and compare
+        // paths exactly: a substring match accepts any command that merely
+        // contains the current path inside a longer one, such as a backup
+        // folder named after the executable.
         if (!string.IsNullOrEmpty(currentExe) &&
-            !string.IsNullOrEmpty(queriedCommand) &&
-            queriedCommand.Contains(currentExe, StringComparison.OrdinalIgnoreCase))
+            !string.IsNullOrWhiteSpace(queriedCommand) &&
+            string.Equals(
+                NormalizeExecutablePath(ExtractCommandExecutable(queriedCommand!)),
+                currentExe,
+                StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
         return false;
+    }
+
+    private static readonly char[] TokenSeparators = { ' ', '\t' };
+
+    /// <summary>The first token of a command line: the quoted part or up to whitespace.</summary>
+    private static string ExtractCommandExecutable(string command)
+    {
+        var trimmed = command.TrimStart();
+        if (trimmed.StartsWith('"'))
+        {
+            var end = trimmed.IndexOf('"', 1);
+            return end > 1 ? trimmed[1..end] : trimmed[1..];
+        }
+
+        var space = trimmed.IndexOfAny(TokenSeparators);
+        return space < 0 ? trimmed : trimmed[..space];
     }
 }

@@ -47,4 +47,18 @@ public sealed class PdfAssociationHelperTests
             "\"C:\\Apps\\CyberPDF\\CyberPDF.exe\" \"%1\"",
             @"c:\apps\cyberpdf\CyberPDF.exe"));
     }
+
+    [Fact]
+    public void MatchesDefaultHandler_RejectsCommandThatOnlyContainsThePath()
+    {
+        // A different executable whose path merely contains the current one as
+        // a substring is not the default handler; the command branch compares
+        // the executable token exactly instead.
+        Assert.False(PdfAssociationHelper.MatchesDefaultHandler(
+            null,
+            null,
+            null,
+            "\"C:\\Tools\\CyberPDF.exe.bak\\CyberPDF.exe\" \"%1\"",
+            @"C:\Tools\CyberPDF.exe"));
+    }
 }
