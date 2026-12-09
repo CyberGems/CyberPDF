@@ -222,6 +222,7 @@ internal static class UpdateService
 
         var directory = Path.Combine(Path.GetTempPath(), "CyberPDF", "updates");
         Directory.CreateDirectory(directory);
+        PruneStaleUpdates(directory);
         var destination = Path.Combine(directory, Path.GetFileName(assetName));
         var temporary = destination + ".part";
         if (File.Exists(temporary))
@@ -287,6 +288,38 @@ internal static class UpdateService
             UseShellExecute = true,
         };
         using var installer = Process.Start(start) ?? throw new InvalidOperationException("The installer could not start.");
+    }
+
+    /// <summary>
+    /// Removes update packages left by older downloads. The package of the
+    /// current update may still be loading in a running installer, so only
+    /// files older than a day are touched and every failure is best effort:
+    /// pruning must never break a download.
+    /// </summary>
+    private static void PruneStaleUpdates(string directory)
+    {
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddDays(-1);
+            foreach (var file in Directory.GetFiles(directory))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < cutoff)
+                    {
+                        File.Delete(file);
+                    }
+                }
+                catch (IOException)
+                {
+                    // Locked or already gone: not worth failing over.
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The directory may be unavailable; the download proceeds anyway.
+        }
     }
 
     public static void OpenReleasePage(string url)
