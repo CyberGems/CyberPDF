@@ -19,7 +19,24 @@ namespace CyberPDF.Core.Rendering;
 /// </remarks>
 public sealed class PdfEngine : IDisposable
 {
+    /// <summary>
+    /// Work the user is waiting on: opens, renders, closes, cache clears.
+    /// </summary>
     private readonly BlockingCollection<WorkItem> _work = new(new ConcurrentQueue<WorkItem>());
+
+    /// <summary>
+    /// Bulk extractions a search queued for pages nobody has looked at yet.
+    /// The pump only takes from here once the interactive queue is empty, so a
+    /// thousand-page text scan can never starve the render of visible pages.
+    /// </summary>
+    private readonly ConcurrentQueue<WorkItem> _bulk = new();
+
+    /// <summary>
+    /// Wake-up hint for the pump, set by every enqueue and by shutdown. The
+    /// pump only ever reads the queues themselves, so a spurious wake-up costs
+    /// one empty check and a lost one would deadlock the engine.
+    /// </summary>
+    private readonly ManualResetEventSlim _workSignal = new(false);
     private readonly Thread _thread;
     private readonly PageBitmapCache _cache;
     private volatile bool _disposed;
@@ -82,12 +99,16 @@ public sealed class PdfEngine : IDisposable
     }
 
     /// <summary>
-    /// Extracts the text layer on the PDFium thread.
+    /// Extracts the text layer on the PDFium thread. Bulk extractions, the ones
+    /// a full-document search queues for pages nobody has looked at yet, go to
+    /// the background queue and yield to every interactive request; the default
+    /// is interactive because the caller usually needs the layer of a page the
+    /// user can see or is about to select from.
     /// </summary>
-    public bool GetTextLayer(PdfDocument document, int pageIndex, Action<PageTextLayer> completed, Action<Exception>? onError = null)
+    public bool GetTextLayer(PdfDocument document, int pageIndex, Action<PageTextLayer> completed, Action<Exception>? onError = null, bool bulk = false)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return Enqueue(new TextWorkItem(document, pageIndex, completed, onError));
+        return Enqueue(new TextWorkItem(document, pageIndex, completed, onError), bulk);
     }
 
     /// <summary>
@@ -170,17 +191,30 @@ public sealed class PdfEngine : IDisposable
         {
             item.Cancel();
         }
+        while (_bulk.TryDequeue(out var bulkItem))
+        {
+            bulkItem.Cancel();
+        }
     }
 
-    private bool Enqueue(WorkItem item)
+    private bool Enqueue(WorkItem item) => Enqueue(item, bulk: false);
+
+    private bool Enqueue(WorkItem item, bool bulk)
     {
         if (_disposed)
         {
             return false;
         }
+        if (bulk)
+        {
+            _bulk.Enqueue(item);
+            _workSignal.Set();
+            return true;
+        }
         try
         {
             _work.Add(item);
+            _workSignal.Set();
             return true;
         }
         catch (InvalidOperationException)
@@ -189,12 +223,50 @@ public sealed class PdfEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes the next unit of work: the interactive queue first, the bulk queue
+    /// only when nothing the user waits on is left.
+    /// </summary>
+    private bool TryTakeNext(out WorkItem item)
+    {
+        if (_work.TryTake(out var interactive))
+        {
+            item = interactive;
+            return true;
+        }
+        if (_bulk.TryDequeue(out var bulk))
+        {
+            item = bulk;
+            return true;
+        }
+        item = null!;
+        return false;
+    }
+
     private void Pump()
     {
         try
         {
-            foreach (var item in _work.GetConsumingEnumerable())
+            while (true)
             {
+                if (!TryTakeNext(out var item))
+                {
+                    // Reset before the second look: an enqueue between the two
+                    // checks leaves its item in the queue, and one after the
+                    // reset re-arms the signal for the wait below, so no wakeup
+                    // is ever lost.
+                    _workSignal.Reset();
+                    if (!TryTakeNext(out item))
+                    {
+                        if (_disposed)
+                        {
+                            break;
+                        }
+                        _workSignal.Wait();
+                        continue;
+                    }
+                }
+
                 if (item.IsCanceled || _disposed)
                 {
                     item.Cancel();
@@ -216,7 +288,7 @@ public sealed class PdfEngine : IDisposable
         catch (ObjectDisposedException)
         {
             // Dispose() completes adding, waits two seconds for a long render to
-            // finish and then disposes the queue under this enumeration. The pump
+            // finish and then disposes the queues under this loop. The pump
             // must not die from that: the process is exiting, pending callers
             // already gave up, and an unhandled exception here would crash it.
         }
@@ -230,8 +302,12 @@ public sealed class PdfEngine : IDisposable
         }
         _disposed = true;
         _work.CompleteAdding();
+        // Wake the pump so it can observe the shutdown flag and drain both
+        // queues instead of sleeping on an empty one.
+        _workSignal.Set();
         _thread.Join(TimeSpan.FromSeconds(2));
         _work.Dispose();
+        _workSignal.Dispose();
         _cache.Dispose();
     }
 

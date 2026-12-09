@@ -538,7 +538,9 @@ public sealed class PageViewer : Control
     /// Text extraction is asynchronous, so this walks the pages one at a time
     /// and reports progress through <see cref="SearchChanged"/>. Pages already
     /// cached are searched immediately; the rest arrive as their text layer
-    /// finishes, which is what makes the count climb instead of freezing.
+    /// finishes, which is what makes the count climb instead of freezing. The
+    /// extractions go to the engine's bulk queue, so scanning a huge document
+    /// never delays the render of the pages the user can see.
     /// </remarks>
     public void Search(string term, SearchOptions? options = null)
     {
@@ -560,7 +562,7 @@ public sealed class PageViewer : Control
         for (var page = 0; page < _document.PageCount; page++)
         {
             var pageIndex = page;
-            EnsureTextLayer(pageIndex, () => SearchPage(pageIndex));
+            EnsureTextLayer(pageIndex, () => SearchPage(pageIndex), bulk: true);
         }
 
         SearchChanged?.Invoke(this, EventArgs.Empty);
@@ -744,7 +746,7 @@ public sealed class PageViewer : Control
     /// Fetches the text layer of a page once, then runs the continuation with it
     /// available. Extraction happens on the PDFium thread like everything else.
     /// </summary>
-    private void EnsureTextLayer(int pageIndex, Action continuation)
+    private void EnsureTextLayer(int pageIndex, Action continuation, bool bulk = false)
     {
         if (_document is null)
         {
@@ -828,7 +830,8 @@ public sealed class PageViewer : Control
                 catch (InvalidOperationException)
                 {
                 }
-            });
+            },
+            bulk);
     }
 
     private void SetSelection(TextSelection selection)
