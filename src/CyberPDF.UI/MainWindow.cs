@@ -4330,7 +4330,8 @@ public sealed partial class MainWindow : Form
 
     internal Controls.ThemedContextMenu? ActiveStripMenuForTest => _tabStrip.LastMenuForTest;
 
-    internal Controls.ThemedContextMenu? ActiveTrayMenuForTest => _trayController?.ActiveMenuForTest;
+    /// <summary>The open tray card, for the --tray-menu probe and visual QA.</summary>
+    internal Controls.TrayMenuForm? ActiveTrayMenuForTest => _trayController?.ActiveTrayFormForTest;
 
     private void InitializeTrayController()
     {
