@@ -47,7 +47,15 @@ public sealed class PageViewer : Control
     private readonly PdfEngine _engine;
     private readonly Dictionary<CacheKey, RenderedPage> _tiles = new();
     private readonly HashSet<CacheKey> _inFlight = new();
-    private readonly HashSet<int> _failedPages = new();
+
+    /// <summary>
+    /// Render failures per page. A transient failure (the engine busy at open,
+    /// a band lost in a layout rebuild) must not leave the page blank forever,
+    /// so each page gets a bounded number of retries and a success resets the
+    /// count; a genuinely broken page stops retrying after the cap.
+    /// </summary>
+    private readonly Dictionary<int, int> _failedPages = new();
+    private const int MaxPageRenderRetries = 3;
 
     /// <summary>
     /// Text layers, fetched lazily on first use per page. Selection is an
@@ -996,7 +1004,7 @@ public sealed class PageViewer : Control
             {
                 EnsureTextLayer(slot.PageIndex, Invalidate);
             }
-            if (_failedPages.Contains(slot.PageIndex))
+            if (_failedPages.TryGetValue(slot.PageIndex, out var failures) && failures >= MaxPageRenderRetries)
             {
                 continue;
             }
@@ -1075,6 +1083,9 @@ public sealed class PageViewer : Control
                     _tiles[key] = result.Page;
                     adopted = true;
                     _inFlight.Remove(key);
+                    // A page that renders is a page that renders: reset any
+                    // retry budget a transient failure had spent on it.
+                    _failedPages.Remove(key.PageIndex);
                     Invalidate();
                 }
                 finally
@@ -1125,7 +1136,8 @@ public sealed class PageViewer : Control
             BeginInvoke(() =>
             {
                 _inFlight.Remove(key);
-                _failedPages.Add(key.PageIndex);
+                _failedPages[key.PageIndex] =
+                    _failedPages.TryGetValue(key.PageIndex, out var failures) ? failures + 1 : 1;
                 Invalidate();
             });
         }
