@@ -123,6 +123,7 @@ public sealed class PdfDocument : IDisposable
         };
 
         var accessPtr = Marshal.AllocHGlobal(Marshal.SizeOf<FpdfFileAccess>());
+        SafePdfDocument? safe = null;
         try
         {
             Marshal.StructureToPtr(accessStruct, accessPtr, false);
@@ -134,7 +135,7 @@ public sealed class PdfDocument : IDisposable
                 return PdfOpenResult.Fail(MapError(code, password), code);
             }
 
-            var safe = new SafePdfDocument(handle);
+            safe = new SafePdfDocument(handle);
             var pageCount = PdfiumNative.FPDF_GetPageCount(safe.DangerousGetHandle());
             if (pageCount <= 0)
             {
@@ -163,13 +164,25 @@ public sealed class PdfDocument : IDisposable
             var document = new PdfDocument(safe, stream, sizes, path, permissions);
 
             // The callback delegate and the access struct memory must outlive the
-            // document: the constructor takes ownership of both.
+            // document: the constructor takes ownership of both, so the catch
+            // below must not touch them again.
+            safe = null;
             document.AttachNativeAccess(callback, accessPtr);
+            accessPtr = IntPtr.Zero;
             return PdfOpenResult.Ok(document);
         }
         catch
         {
-            Marshal.FreeHGlobal(accessPtr);
+            // A failure between creating the native document and attaching the
+            // access struct would otherwise leave the document alive, pointing
+            // at freed memory, with its finalizer closing it later on a thread
+            // PDFium never agreed to. Close it here, on the thread that owns
+            // PDFium in both call paths, before releasing the struct.
+            safe?.Dispose();
+            if (accessPtr != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(accessPtr);
+            }
             throw;
         }
     }
