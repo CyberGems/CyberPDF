@@ -693,8 +693,7 @@ public sealed class PageViewer : Control
                 new TextSelection(match.PageIndex, match.Start, match.Length));
             if (rects.Count > 0)
             {
-                var size = _document.GetPageSize(match.PageIndex);
-                var transform = new PageTransform(size, slot.Width, slot.Height, _rotation);
+                var transform = BuildTransform(slot);
                 var cornerA = transform.PdfToView(rects[0].Left, rects[0].Top);
                 var cornerB = transform.PdfToView(rects[0].Right, rects[0].Bottom);
                 matchOffsetY = (int)Math.Floor(Math.Min(cornerA.Y, cornerB.Y));
@@ -874,6 +873,23 @@ public sealed class PageViewer : Control
     }
 
     /// <summary>
+    /// Transform for one layout slot. PDFium's page size already includes the
+    /// page's own /Rotate, while text boxes and link rects live in the
+    /// unrotated user space, so the mapping normalizes there and rotates by the
+    /// document turn plus the reader's.
+    /// </summary>
+    private PageTransform BuildTransform(PageSlot slot)
+    {
+        var pdfiumSize = _document!.GetPageSize(slot.PageIndex);
+        return PageTransform.ForRotatedPage(
+            pdfiumSize,
+            _document.GetPageRotationDegrees(slot.PageIndex),
+            _rotation,
+            slot.Width,
+            slot.Height);
+    }
+
+    /// <summary>
     /// Maps a control-space point to a page and PDF coordinates, or null when the
     /// point is outside every page.
     /// </summary>
@@ -903,8 +919,7 @@ public sealed class PageViewer : Control
                 continue;
             }
 
-            var size = _document.GetPageSize(slot.PageIndex);
-            var transform = new PageTransform(size, slot.Width, slot.Height, _rotation);
+            var transform = BuildTransform(slot);
             var (pdfX, pdfY) = transform.ViewToPdf(location.X - left, location.Y - top);
             return (slot.PageIndex, pdfX, pdfY);
         }
@@ -1274,8 +1289,7 @@ public sealed class PageViewer : Control
             return;
         }
 
-        var size = _document.GetPageSize(slot.PageIndex);
-        var transform = new PageTransform(size, slot.Width, slot.Height, _rotation);
+        var transform = BuildTransform(slot);
         var brushes = new Dictionary<string, SolidBrush>(StringComparer.Ordinal);
         try
         {
@@ -1372,8 +1386,7 @@ public sealed class PageViewer : Control
             return;
         }
 
-        var size = _document.GetPageSize(slot.PageIndex);
-        var transform = new PageTransform(size, slot.Width, slot.Height, _rotation);
+        var transform = BuildTransform(slot);
 
         using var normal = new SolidBrush(Theme.SearchMatch);
         using var active = new SolidBrush(Theme.SearchMatchActive);
@@ -1423,8 +1436,7 @@ public sealed class PageViewer : Control
             _highlightCache[slot.PageIndex] = rects;
         }
 
-        var size = _document.GetPageSize(slot.PageIndex);
-        var transform = new PageTransform(size, slot.Width, slot.Height, _rotation);
+        var transform = BuildTransform(slot);
 
         using var brush = new SolidBrush(Theme.PageSelection);
         foreach (var rect in rects)

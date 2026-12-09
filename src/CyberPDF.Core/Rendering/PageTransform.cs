@@ -43,8 +43,34 @@ public readonly struct PageTransform
     /// <summary>Rotation in degrees, one of 0, 90, 180 or 270.</summary>
     public int Rotation { get; }
 
-    /// <summary>Page size in points, as reported by PDFium (rotation included).</summary>
+    /// <summary>
+    /// Page size in points in the space the input coordinates live in: the
+    /// unrotated user space, which for a page with its own /Rotate is PDFium's
+    /// reported size with the axes swapped back.
+    /// </summary>
     public PageSize PageSize => _pageSize;
+
+    /// <summary>
+    /// Builds the transform for a page whose size PDFium reports with its own
+    /// /Rotate already applied. Text boxes and annotation rects live in the
+    /// unrotated user space, so the normalization uses that space, and the view
+    /// mapping uses the total rotation: the document's /Rotate plus whatever
+    /// the reader applied on top of it.
+    /// </summary>
+    public static PageTransform ForRotatedPage(
+        PageSize pdfiumSize,
+        int pageRotationDegrees,
+        int userRotationDegrees,
+        int targetWidth,
+        int targetHeight)
+    {
+        var pageRotation = ((pageRotationDegrees % 360) + 360) % 360;
+        var total = (((pageRotation + userRotationDegrees) % 360) + 360) % 360;
+        var unrotated = pageRotation is 90 or 270
+            ? new PageSize(pdfiumSize.Height, pdfiumSize.Width)
+            : pdfiumSize;
+        return new PageTransform(unrotated, targetWidth, targetHeight, total);
+    }
 
     /// <summary>
     /// Converts a point in PDF space to a point in the drawn page's pixels,

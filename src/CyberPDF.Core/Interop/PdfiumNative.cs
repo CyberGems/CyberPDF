@@ -69,6 +69,10 @@ internal static partial class PdfiumNative
     [LibraryImport(Library)]
     internal static partial void FPDF_ClosePage(nint page);
 
+    /// <summary>The page's own /Rotate, as quarter turns: 0, 1, 2 or 3.</summary>
+    [LibraryImport(Library)]
+    internal static partial int FPDFPage_GetRotation(nint page);
+
     // --- Bitmaps ------------------------------------------------------------
 
     /// <summary>
