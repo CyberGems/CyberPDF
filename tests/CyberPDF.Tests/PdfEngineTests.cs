@@ -261,6 +261,78 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void SidewaysStoredScanCopiesInDisplayReadingOrder()
+    {
+        // A landscape scan stored in a portrait MediaBox draws its text lines
+        // as columns in user space and relies on /Rotate 90 to display them
+        // upright. The reading order a copier must produce is the authored one,
+        // line by line, not the user-space row clustering a horizontal document
+        // gets: clustering sideways glyphs by their baseline shreds every line.
+        var path = Path.Combine(_tempDir, $"sideways-{Guid.NewGuid():N}.pdf");
+        WriteSidewaysTextDoc(path, 5);
+
+        var document = OpenDoc(path).Document!;
+        var layer = WaitForResult<PageTextLayer>(
+            completed => _engine.GetTextLayer(document, 0, completed));
+
+        Assert.StartsWith("Line 1 of the sideways scan", layer.Text);
+        var first = layer.Text.IndexOf("Line 1 of the sideways scan", StringComparison.Ordinal);
+        var last = layer.Text.IndexOf("Line 5 of the sideways scan", StringComparison.Ordinal);
+        Assert.True(first >= 0 && last > first, $"sideways lines out of order: first={first} last={last}");
+    }
+
+    /// <summary>
+    /// A portrait page with /Rotate 90 whose text lines are drawn as columns in
+    /// user space (rotated text matrix), the shape a landscape scan takes when
+    /// stored upright-rotated.
+    /// </summary>
+    private static void WriteSidewaysTextDoc(string path, int lines)
+    {
+        var content = new System.Text.StringBuilder();
+        for (var i = 1; i <= lines; i++)
+        {
+            content.Append(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "BT /F1 11 Tf 0 1 -1 0 {0} 100 Tm (Line {1} of the sideways scan) Tj ET\n",
+                50 + (i - 1) * 14, i));
+        }
+        var contentBytes = System.Text.Encoding.ASCII.GetBytes(content.ToString());
+        var objects = new SortedDictionary<int, byte[]>
+        {
+            [1] = System.Text.Encoding.ASCII.GetBytes("<</Type/Catalog/Pages 2 0 R>>"),
+            [2] = System.Text.Encoding.ASCII.GetBytes($"<</Type/Pages/Kids[3 0 R]/Count 1>>"),
+            [3] = System.Text.Encoding.ASCII.GetBytes(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate 90" +
+                "/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>"),
+            [5] = System.Text.Encoding.ASCII.GetBytes("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"),
+        };
+
+        var stream = new List<byte>();
+        stream.AddRange(System.Text.Encoding.ASCII.GetBytes($"<</Length {contentBytes.Length}>>stream\n"));
+        stream.AddRange(contentBytes);
+        stream.AddRange(System.Text.Encoding.ASCII.GetBytes("\nendstream"));
+        objects[4] = stream.ToArray();
+
+        using var output = new FileStream(path, FileMode.Create, FileAccess.Write);
+        output.Write(System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\n"));
+        var offsets = new Dictionary<int, long>();
+        foreach (var (id, body) in objects)
+        {
+            offsets[id] = output.Position;
+            output.Write(System.Text.Encoding.ASCII.GetBytes($"{id} 0 obj\n"));
+            output.Write(body);
+            output.Write(System.Text.Encoding.ASCII.GetBytes("\nendobj\n"));
+        }
+        var xref = output.Position;
+        var maxId = objects.Keys.Max();
+        output.Write(System.Text.Encoding.ASCII.GetBytes($"xref\n0 {maxId + 1}\n0000000000 65535 f \n"));
+        for (var id = 1; id <= maxId; id++)
+        {
+            output.Write(System.Text.Encoding.ASCII.GetBytes($"{offsets[id]:D10} 00000 n \n"));
+        }
+        output.Write(System.Text.Encoding.ASCII.GetBytes($"trailer\n<</Size {maxId + 1}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n"));
+    }
+
+    [Fact]
     public void ThrowingRenderCallbackReleasesTheRefAndKeepsThePumpAlive()
     {
         var document = OpenDoc(WriteDoc(pages: 1)).Document!;
