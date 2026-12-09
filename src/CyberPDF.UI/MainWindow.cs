@@ -1097,8 +1097,10 @@ public sealed partial class MainWindow : Form
 
         // A clipped tab title only exists while it is hovered, so the text
         // function reads the strip's hover state and stays empty otherwise.
-        _toolTip.Attach(_tabStrip, () => _tabStrip.HoveredTruncatedTitle);
-        _toolTip.Attach(_sidePanel, () => _sidePanel.HoveredTruncatedTabTitle);
+        // An empty title means "nothing truncated under the cursor"; the tip
+        // stays hidden for it, so the nullable property collapses to "".
+        _toolTip.Attach(_tabStrip, () => _tabStrip.HoveredTruncatedTitle ?? string.Empty);
+        _toolTip.Attach(_sidePanel, () => _sidePanel.HoveredTruncatedTabTitle ?? string.Empty);
         _toolTip.Attach(_openButton, () => Strings.Get("Open"), () => "Ctrl+O");
         _toolTip.Attach(_zoomOutButton, () => Strings.Get("ZoomOut"), () => "Ctrl+-");
         _toolTip.Attach(_zoomInButton, () => Strings.Get("ZoomIn"), () => "Ctrl++");
@@ -1215,7 +1217,6 @@ public sealed partial class MainWindow : Form
         _tabStrip.CloseRightRequested += (_, index) => CloseTabsToTheRight(index);
         _tabStrip.CloseAllRequested += (_, _) => CloseAllTabs();
         _tabStrip.ReopenClosedRequested += (_, _) => ReopenClosedTab();
-        _tabStrip.CloseDuplicatesRequested += (_, _) => CloseDuplicateTabs();
         _tabStrip.OpenDocumentRequested += (_, _) => OpenFile();
         _tabStrip.SwitcherRequested += (_, _) => ShowTabSwitcher();
         _tabStrip.FilesDroppedAt += (_, drop) => InsertDocumentsAt(drop.Paths, drop.Index);
@@ -1862,12 +1863,12 @@ public sealed partial class MainWindow : Form
         SyncTabStrip();
     }
 
-    /// <summary>Fits the page width on the first view, clamped to a 100% maximum.</summary>
     /// <summary>
-    /// Zoom that fits a page's width inside the viewport. ClientSize is in
-    /// device pixels while page sizes are in points, so the viewport is
-    /// converted to 96 DPI units first: mixing the two over-zooms by the DPI
-    /// factor on every monitor that is not at 100%.
+    /// Zoom that fits a page's width inside the viewport, clamped to a 100%
+    /// maximum on the first view. ClientSize is in device pixels while page
+    /// sizes are in points, so the viewport is converted to 96 DPI units
+    /// first: mixing the two over-zooms by the DPI factor on every monitor
+    /// that is not at 100%.
     /// </summary>
     private float FitWidthZoomFor(int pageIndex)
     {

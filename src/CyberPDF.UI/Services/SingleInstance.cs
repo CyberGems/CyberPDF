@@ -215,7 +215,7 @@ public sealed class SingleInstance : IDisposable
                     return true;
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 // Gone before it could be inspected: not our owner.
                 return true;

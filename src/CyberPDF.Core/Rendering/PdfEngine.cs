@@ -72,14 +72,12 @@ public sealed class PdfEngine : IDisposable
     }
 
     /// <summary>
-    /// Queues a page render. All callbacks run on the PDFium thread.
-    /// Returns false when the engine is shutting down.
-    /// </summary>
-    /// <summary>
-    /// Queues a page render. When <paramref name="tileOffsetY"/> is set the
-    /// bitmap holds one horizontal band of a taller page: <paramref name="pixelHeight"/>
-    /// is the band height and <paramref name="fullPixelHeight"/> the whole page,
-    /// which is what PDFium needs to place the slice.
+    /// Queues a page render. All callbacks run on the PDFium thread and the
+    /// return value is false when the engine is shutting down. When
+    /// <paramref name="tileOffsetY"/> is set the bitmap holds one horizontal
+    /// band of a taller page: <paramref name="pixelHeight"/> is the band height
+    /// and <paramref name="fullPixelHeight"/> the whole page, which is what
+    /// PDFium needs to place the slice.
     /// </summary>
     public bool Render(
         PdfDocument document,

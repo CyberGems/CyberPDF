@@ -15,7 +15,11 @@
     <NuGetAuditMode>all</NuGetAuditMode>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Warnings fail the build on CI (GitHub runners export CI=true), so the
+         tree cannot rot back into a wall of analyzer noise; locally they stay
+         warnings so iterative work is not blocked mid-change. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors Condition="'$(CI)' == 'true'">true</TreatWarningsAsErrors>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 </Project>

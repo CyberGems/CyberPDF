@@ -5,13 +5,15 @@ using CyberPDF.Common.Settings;
 namespace CyberPDF.Core.Interop;
 
 /// <summary>
-/// Loads pdfium.dll and owns its global lifetime. PDFium must be initialized
-/// once before any other call and destroyed once at exit; doing it per document
-/// leaks the font cache and is measurably slower on reopen.
+/// Loads pdfium.dll and guarantees a single global initialization. PDFium must
+/// be initialized once before any other call; doing it per document leaks the
+/// font cache and is measurably slower on reopen. The library is never torn
+/// down: process exit reclaims it, and an explicit FPDF_DestroyLibrary during
+/// shutdown would race renders still in flight on the engine thread.
 /// </summary>
 /// <remarks>
 /// PDFium is not thread-safe. This type only guarantees a single initialization;
-/// callers must serialize every other call through <see cref="Rendering.RenderQueue"/>.
+/// callers must serialize every other call through <see cref="Rendering.PdfEngine"/>.
 /// </remarks>
 public static class PdfiumLibrary
 {
