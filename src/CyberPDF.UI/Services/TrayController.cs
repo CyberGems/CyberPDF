@@ -151,9 +151,6 @@ public sealed class TrayController : IDisposable
     /// <summary>Shows the tray flyout, for the hidden --tray-menu probe.</summary>
     public void ShowContextMenuForTest() => ShowContextMenu();
 
-    /// <summary>Legacy hook kept for source compatibility; replaced by <see cref="ActiveTrayFormForTest"/>.</summary>
-    public ThemedContextMenu? ActiveMenuForTest => null;
-
     /// <summary>The open custom tray card, for tray tests and visual QA.</summary>
     internal TrayMenuForm? ActiveTrayFormForTest => _activeMenu;
 
