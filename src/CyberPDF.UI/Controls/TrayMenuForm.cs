@@ -623,9 +623,7 @@ internal sealed class TrayMenuForm : Form
             _statusCardRect.Y + (_statusCardRect.Height - dotSize) / 2,
             dotSize,
             dotSize);
-        var dotColor = _model.StatusActive
-            ? (Theme.IsDark ? Color.FromArgb(74, 222, 128) : Color.FromArgb(22, 163, 74))
-            : Theme.TextMuted;
+        var dotColor = _model.StatusActive ? Theme.StatusSuccess : Theme.TextMuted;
         using (var dotBrush = new SolidBrush(dotColor))
         {
             g.FillEllipse(dotBrush, dotRect);
