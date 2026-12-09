@@ -112,6 +112,15 @@ check(
   !/_trayPinTipForm\.Close\(\);\s*_trayPinTipForm\.Dispose\(\)/.test(traySource)
 );
 
+// The publish folder doubles as the portable ZIP source and the installer
+// source. The portable marker must ship in the ZIP but never in an installed
+// build, or the app resolves portable mode and writes settings beside the exe.
+const issSource = existsSync(resolve(import.meta.dirname, "../CyberPDF.iss"))
+  ? readFileSync(resolve(import.meta.dirname, "../CyberPDF.iss"), "utf8")
+  : "";
+const issFilesLine = issSource.split("\n").find((line) => line.includes('Source: "publish-win64'));
+check("installer excludes the portable marker", issFilesLine !== undefined && issFilesLine.includes('Excludes: "portable.marker"'));
+
 if (portable) {
   const publishDir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-portable-"));
   try {
