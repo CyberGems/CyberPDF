@@ -102,10 +102,27 @@ public sealed class SettingsStore
             }
 
             // Write to a temporary file and replace, so a crash mid-write cannot
-            // leave a truncated settings file behind.
-            var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(settings, WriteInfo));
-            File.Move(temp, FilePath, overwrite: true);
+            // leave a truncated settings file behind. The temp name carries a
+            // GUID: a fixed name interleaves between concurrent processes and
+            // survives a failed write as debris in the settings folder.
+            var temp = $"{FilePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(settings, WriteInfo));
+                File.Move(temp, FilePath, overwrite: true);
+            }
+            catch
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
+                    // The debris holds a half-written file nobody reads.
+                }
+                throw;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
