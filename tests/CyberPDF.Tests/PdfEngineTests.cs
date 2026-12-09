@@ -278,6 +278,38 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void CloseDocument_DoesNotDisposeWhileThePumpIsStillRunning()
+    {
+        var document = OpenDoc(WriteDoc(pages: 1)).Document!;
+        var entered = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
+
+        // A render whose callback parks the pump thread: Dispose's two-second
+        // join times out while the engine thread is still inside a request.
+        Assert.True(_engine.Render(document, 0, 64, 64, 0, _ =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        }, _ =>
+        {
+            entered.Set();
+            release.Set();
+        }));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "render callback did not start");
+
+        _engine.Dispose();
+        _engine.CloseDocument(document);
+
+        // Disposing here would race FPDF_CloseDocument against whatever the
+        // pump is still touching; the document must survive until the pump
+        // exits, and letting the process reclaim it is the accepted cost.
+        Assert.False(document.IsDisposed);
+
+        release.Set();
+        Thread.Sleep(300);
+    }
+
+    [Fact]
     public void Render_AfterDisposeIsRejected()
     {
         var document = OpenDoc(WriteDoc(pages: 1)).Document!;
