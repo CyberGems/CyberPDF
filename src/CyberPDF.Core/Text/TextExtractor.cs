@@ -10,6 +10,16 @@ namespace CyberPDF.Core.Text;
 public static class TextExtractor
 {
     /// <summary>
+    /// Sanity cap on the characters of one page. FPDFText_CountChars is
+    /// document-controlled and every character costs a struct plus two native
+    /// calls on the shared engine thread, so a pathological page must not turn
+    /// into a hundreds-of-megabytes spike that stalls every other request.
+    /// The page beyond the cap keeps the first <see cref="MaxCharacters"/>
+    /// glyphs: selection and search stay usable on it instead of failing.
+    /// </summary>
+    private const int MaxCharacters = 500_000;
+
+    /// <summary>
     /// Builds the text layer for one page. A page without extractable text (a
     /// scan, for example) returns an empty layer, never null.
     /// </summary>
@@ -42,6 +52,10 @@ public static class TextExtractor
         if (count <= 0)
         {
             return PageTextLayer.Empty(size);
+        }
+        if (count > MaxCharacters)
+        {
+            count = MaxCharacters;
         }
 
         var characters = new TextCharacter[count];
