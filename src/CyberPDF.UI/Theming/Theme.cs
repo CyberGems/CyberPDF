@@ -41,7 +41,8 @@ public static class Theme
         string HighlightGreen,
         string HighlightBlue,
         string HighlightPink,
-        string DonateHeart);
+        string DonateHeart,
+        string StatusSuccess);
 
     private static readonly Dictionary<AppTheme, Palette> Palettes = new()
     {
@@ -75,7 +76,8 @@ public static class Theme
             HighlightGreen: "#7849C97E",
             HighlightBlue: "#7848B8E8",
             HighlightPink: "#78E874B0",
-            DonateHeart: "#F43F5E"),
+            DonateHeart: "#F43F5E",
+            StatusSuccess: "#4ADE80"),
 
         [AppTheme.Gray] = new Palette(
             Bg: "#151517",
@@ -107,7 +109,8 @@ public static class Theme
             HighlightGreen: "#7857B882",
             HighlightBlue: "#785EAEE0",
             HighlightPink: "#78DA77A6",
-            DonateHeart: "#F43F5E"),
+            DonateHeart: "#F43F5E",
+            StatusSuccess: "#8FB49B"),
 
         [AppTheme.Light] = new Palette(
             Bg: "#F4F1EC",
@@ -139,7 +142,8 @@ public static class Theme
             HighlightGreen: "#764BC47C",
             HighlightBlue: "#7646ABE0",
             HighlightPink: "#76E26FA8",
-            DonateHeart: "#E11D48"),
+            DonateHeart: "#E11D48",
+            StatusSuccess: "#15803D"),
     };
 
     public static AppTheme CurrentTheme { get; private set; } = AppTheme.Default;
@@ -231,6 +235,12 @@ public static class Theme
 
     /// <summary>Heart accent color for donate links and buttons.</summary>
     public static Color DonateHeart => FromHex(Current.DonateHeart);
+
+    /// <summary>
+    /// Success-state color of the tray status card dot: tuned per theme so the
+    /// dot reads as "working" on both dark and warm light surfaces.
+    /// </summary>
+    public static Color StatusSuccess => FromHex(Current.StatusSuccess);
 
     /// <summary>User highlight color by identifier (<c>yellow</c>, <c>green</c>, <c>blue</c>, <c>pink</c>).</summary>
     public static Color HighlightColor(string? colorKey)
