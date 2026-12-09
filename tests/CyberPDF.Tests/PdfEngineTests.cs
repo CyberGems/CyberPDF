@@ -169,6 +169,48 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void BulkTextExtraction_YieldsToInteractiveWork()
+    {
+        var document = OpenDoc(WriteDoc(pages: 2)).Document!;
+        var order = new List<string>();
+        var done = new ManualResetEventSlim(false);
+
+        void Record(string entry)
+        {
+            lock (order)
+            {
+                order.Add(entry);
+                if (order.Count == 202)
+                {
+                    done.Set();
+                }
+            }
+        }
+
+        // While this render occupies the pump, the test thread queues a burst
+        // of bulk extractions plus one interactive render behind it. The
+        // blocker takes milliseconds, the burst microseconds, so the queue
+        // order when the pump comes back for work is deterministic: the
+        // interactive render must run before any bulk extraction, and a plain
+        // FIFO would have run it last.
+        Assert.True(_engine.Render(document, 0, 1024, 1024, 0, _ => Record("blocker"), _ => Record("blocker-failed")));
+        for (var i = 0; i < 200; i++)
+        {
+            Assert.True(_engine.GetTextLayer(document, 0, _ => Record("text"), null, bulk: true));
+        }
+        Assert.True(_engine.Render(document, 0, 64, 64, 0, _ => Record("late"), _ => Record("late-failed")));
+
+        Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "queued work did not complete");
+
+        lock (order)
+        {
+            Assert.Equal("blocker", order[0]);
+            Assert.Equal("late", order[1]);
+            Assert.All(order.Skip(2), entry => Assert.Equal("text", entry));
+        }
+    }
+
+    [Fact]
     public void EveryCallbackRunsOnTheSameEngineThread()
     {
         var document = OpenDoc(WriteDoc(pages: 3)).Document!;
