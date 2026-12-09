@@ -199,19 +199,6 @@ public sealed class PdfEngine : IDisposable
         Enqueue(new ClearCacheWorkItem());
     }
 
-    /// <summary>Drops queued work that has not started yet.</summary>
-    public void DropPending()
-    {
-        while (_work.TryTake(out var item))
-        {
-            item.Cancel();
-        }
-        while (_bulk.TryDequeue(out var bulkItem))
-        {
-            bulkItem.Cancel();
-        }
-    }
-
     private bool Enqueue(WorkItem item) => Enqueue(item, bulk: false);
 
     private bool Enqueue(WorkItem item, bool bulk)
