@@ -193,10 +193,13 @@ public sealed class PdfEngineTests : IDisposable
     {
         var content = new System.Text.StringBuilder();
         var perObject = Math.Max(1, glyphs / 40);
+        var glyphRun = new string('a', perObject);
         for (var i = 0; i < 40; i++)
         {
-            content.Append("BT /F1 11 Tf 20 ").Append(800 - i * 14).Append(" Td (")
-                   .Append(new string('a', perObject)).Append(") Tj ET\n");
+            // One Append(string) per line: chained Appends with mixed argument
+            // types trip CA1830 on some analyzer versions.
+            content.Append(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "BT /F1 11 Tf 20 {0} Td ({1}) Tj ET\n", 800 - i * 14, glyphRun));
         }
         var contentBytes = System.Text.Encoding.ASCII.GetBytes(content.ToString());
         var objects = new SortedDictionary<int, byte[]>
