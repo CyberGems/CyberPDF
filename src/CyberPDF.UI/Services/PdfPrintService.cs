@@ -98,36 +98,8 @@ public static class PdfPrintService
             return;
         }
 
-        var pageIndex = 0;
-        printDoc.PrintPage += (_, e) =>
-        {
-            if (e.Graphics is null || pageIndex >= rendered.Count)
-            {
-                e.HasMorePages = false;
-                return;
-            }
-
-            // Drawn, not disposed: the spooler may redraw a page and an
-            // aborted job stops early. The finally below releases every
-            // bitmap exactly once, after the job is over.
-            var bitmap = rendered[pageIndex];
-            var target = e.MarginBounds.Width > 0 && e.MarginBounds.Height > 0
-                ? e.MarginBounds
-                : e.PageBounds;
-            var fitRatio = Math.Min(
-                target.Width / Math.Max(1f, bitmap.Width),
-                target.Height / Math.Max(1f, bitmap.Height));
-            var drawWidth = Math.Max(1f, bitmap.Width * fitRatio);
-            var drawHeight = Math.Max(1f, bitmap.Height * fitRatio);
-            var drawX = target.X + (target.Width - drawWidth) / 2f;
-            var drawY = target.Y + (target.Height - drawHeight) / 2f;
-
-            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            e.Graphics.DrawImage(bitmap, drawX, drawY, drawWidth, drawHeight);
-
-            pageIndex++;
-            e.HasMorePages = pageIndex < rendered.Count;
-        };
+        var cursor = new PrintPageCursor();
+        printDoc.PrintPage += (_, e) => HandlePrintPage(rendered, cursor, e);
 
         try
         {
@@ -140,10 +112,57 @@ public static class PdfPrintService
         }
         finally
         {
-            foreach (var bitmap in rendered)
-            {
-                bitmap.Dispose();
-            }
+            ReleasePrintBitmaps(rendered);
+        }
+    }
+
+    /// <summary>
+    /// The print job's page cursor, extracted from the lambda so the page
+    /// handler can be unit-tested without a printer or a spooler.
+    /// </summary>
+    internal sealed class PrintPageCursor
+    {
+        public int Index;
+    }
+
+    /// <summary>
+    /// Paints one page of a prerendered job. Drawn, not disposed: the spooler
+    /// may redraw a page and an aborted job stops early, so
+    /// <see cref="ReleasePrintBitmaps"/> owns the release, once, after the job.
+    /// </summary>
+    internal static void HandlePrintPage(List<Bitmap> rendered, PrintPageCursor cursor, PrintPageEventArgs e)
+    {
+        if (e.Graphics is null || cursor.Index >= rendered.Count)
+        {
+            e.HasMorePages = false;
+            return;
+        }
+
+        var bitmap = rendered[cursor.Index];
+        var target = e.MarginBounds.Width > 0 && e.MarginBounds.Height > 0
+            ? e.MarginBounds
+            : e.PageBounds;
+        var fitRatio = Math.Min(
+            target.Width / Math.Max(1f, bitmap.Width),
+            target.Height / Math.Max(1f, bitmap.Height));
+        var drawWidth = Math.Max(1f, bitmap.Width * fitRatio);
+        var drawHeight = Math.Max(1f, bitmap.Height * fitRatio);
+        var drawX = target.X + (target.Width - drawWidth) / 2f;
+        var drawY = target.Y + (target.Height - drawHeight) / 2f;
+
+        e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        e.Graphics.DrawImage(bitmap, drawX, drawY, drawWidth, drawHeight);
+
+        cursor.Index++;
+        e.HasMorePages = cursor.Index < rendered.Count;
+    }
+
+    /// <summary>Releases every prerendered bitmap exactly once, after the job is over.</summary>
+    internal static void ReleasePrintBitmaps(List<Bitmap> rendered)
+    {
+        foreach (var bitmap in rendered)
+        {
+            bitmap.Dispose();
         }
     }
 
@@ -153,7 +172,7 @@ public static class PdfPrintService
     /// owns the error dialog. Runs on a pool thread: every wait here targets
     /// the engine, not the UI.
     /// </summary>
-    private static List<Bitmap>? Prerender(
+    internal static List<Bitmap>? Prerender(
         PdfEngine engine,
         PdfDocument document,
         int firstIndex,
