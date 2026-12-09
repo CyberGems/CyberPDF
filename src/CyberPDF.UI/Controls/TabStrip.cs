@@ -285,7 +285,6 @@ public sealed class TabStrip : Control
 
         var slideProgress = SlideProgress();
         var dragging = _drag is not null;
-        var paintFills = 0;
         _duplicateTabs.Clear();
         foreach (var group in _tabs
             .Select((tab, index) => (tab.FullPath, index))
@@ -321,11 +320,6 @@ public sealed class TabStrip : Control
             if (!rect.IsEmpty && rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
             {
                 _tabRects[tabIndex] = rect;
-                paintFills++;
-            }
-            else
-            {
-                Console.Error.WriteLine($"paint: skip tab={tabIndex} rect={rect} viewport={_viewport}");
             }
 
             var isActive = tabIndex == _activeIndex;
@@ -451,7 +445,6 @@ public sealed class TabStrip : Control
         }
 
         g.Restore(state);
-        Console.Error.WriteLine($"paint: fills={paintFills} preview={_previewOrder.Count} tabs={_tabs.Count}");
 
         DrawChevron(g, _chevronLeftRect, IconKind.ChevronLeft, _hoverChevronLeft, canScroll: _scrollOffset > 1);
         DrawChevron(g, _chevronRightRect, IconKind.ChevronRight, _hoverChevronRight, canScroll: _scrollOffset < MaxScroll - 1);
@@ -1178,7 +1171,6 @@ public sealed class TabStrip : Control
         RealizeLayoutForTest();
         if (_tabRects.All(rect => rect.IsEmpty))
         {
-            Console.Error.WriteLine("probe: strip rects still empty, skipping menu");
             return;
         }
         ShowTabContextMenu(0);
@@ -1186,7 +1178,6 @@ public sealed class TabStrip : Control
 
     private void ShowTabContextMenu(int tabIndex)
     {
-        Console.Error.WriteLine("probe: ctx enter");
         var rect = !_tabRects[tabIndex].IsEmpty
             ? _tabRects[tabIndex]
             : new Rectangle(SlotX(tabIndex) - _scrollOffset, 0, TabWidth, Height);
@@ -1197,7 +1188,6 @@ public sealed class TabStrip : Control
             new ContextMenuItem(Strings.Get("TabsCloseAll"), () => CloseAllRequested?.Invoke(this, EventArgs.Empty), IconKind.Close),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TabsReopen"), () => ReopenClosedRequested?.Invoke(this, EventArgs.Empty), IconKind.Reload, enabled: CanReopenClosed));
-        Console.Error.WriteLine("probe: ctx created items=" + menu.Items.Count);
         LastMenuForTest = menu;
         menu.ShowClamped(PointToScreen(new Point(rect.Left + Scaled(8), Height)));
     }

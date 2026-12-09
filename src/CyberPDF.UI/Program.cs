@@ -62,7 +62,6 @@ internal static class Program
         window.TabMenuProbeRequested = args.Any(a => a.Equals("--tab-menu", StringComparison.OrdinalIgnoreCase));
         window.SwitcherProbeRequested = args.Any(a => a.Equals("--switcher", StringComparison.OrdinalIgnoreCase));
         window.MaximizeProbeRequested = args.Any(a => a.Equals("--maximize", StringComparison.OrdinalIgnoreCase));
-        Console.Error.WriteLine($"PROBE flag={window.TrayMenuProbeRequested} args=[{string.Join(", ", args)}]");
 
         var diag = DiagnosticsProbe.IsRequested(args);
         var shotPath = ScreenshotProbe.OutputPath(args);
@@ -70,6 +69,9 @@ internal static class Program
         var isAutomatedProbe = diag || shotPath is not null || selfTest || window.TrayMenuProbeRequested || window.TabMenuProbeRequested || window.SwitcherProbeRequested || window.MaximizeProbeRequested;
         if (isAutomatedProbe)
         {
+            // The probe banner only matters to whoever runs the probes; a
+            // normal launch must not write to stderr on every start.
+            Console.Error.WriteLine($"PROBE flag={window.TrayMenuProbeRequested} args=[{string.Join(", ", args)}]");
             window.SuppressPersistenceOnClose();
         }
         var initial = diag

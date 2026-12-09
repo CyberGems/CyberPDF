@@ -1,5 +1,6 @@
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.Core.Diagnostics;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
 using CyberPDF.UI.Theming;
@@ -210,7 +211,7 @@ public sealed class SidePanel : Control
                     Invalidate();
                 });
             },
-            error => Console.Error.WriteLine($"BOOKMARKS: {error.Message}"));
+            error => AppLog.Error("Bookmark load failed", error));
     }
 
     /// <summary>Replaces the personal user bookmarks shown in the panel and thumbnail ribbons.</summary>
@@ -424,7 +425,7 @@ public sealed class SidePanel : Control
                 {
                     // The window closed before the retry could be queued.
                 }
-                Console.Error.WriteLine($"THUMB {pageIndex}: {error.Message}");
+                AppLog.Error($"Thumbnail render failed for page {pageIndex}", error);
             });
     }
 
