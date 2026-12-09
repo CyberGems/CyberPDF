@@ -140,9 +140,12 @@ internal static class Program
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
             var searchTerm = searchArg?.Substring("--search=".Length);
             var panelArg = args.FirstOrDefault(a => a.StartsWith("--panel=", StringComparison.OrdinalIgnoreCase));
-            int? panelTab = panelArg is null
-                ? null
-                : int.Parse(panelArg.AsSpan("--panel=".Length), CultureInfo.InvariantCulture);
+            // A malformed dev flag is ignored like an absent one: an unguarded
+            // parse would crash the process before the window ever shows.
+            int? panelTab = panelArg is not null
+                && int.TryParse(panelArg.AsSpan("--panel=".Length), CultureInfo.InvariantCulture, out var parsedPanel)
+                    ? parsedPanel
+                    : null;
             window.Shown += async (_, _) =>
             {
                 // Opening is asynchronous (the document is loaded on the PDFium
