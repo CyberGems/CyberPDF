@@ -37,8 +37,8 @@ public sealed class PdfEngineTests : IDisposable
         }
     }
 
-    private string WriteDoc(int pages)
-        => PdfWriter.Write(Path.Combine(_tempDir, $"doc-{Guid.NewGuid():N}.pdf"), pages);
+    private string WriteDoc(int pages, int rotate = 0)
+        => PdfWriter.Write(Path.Combine(_tempDir, $"doc-{Guid.NewGuid():N}.pdf"), pages, 20, rotate);
 
     /// <summary>Opens a document and waits for the pump thread callback.</summary>
     private PdfOpenResult OpenDoc(string path)
@@ -276,6 +276,28 @@ public sealed class PdfEngineTests : IDisposable
         Assert.True(document.IsDisposed, "CloseDocument did not run");
 
         Assert.True(captured.IsDisposed, "a throwing callback stranded the caller's bitmap ref");
+    }
+
+    [Fact]
+    public void TextLayerBoxesStayInUnrotatedSpaceOnRotatedPages()
+    {
+        // Measured against PDFium: char boxes stay in the pre-rotation user
+        // space (the 595x842 MediaBox) even when /Rotate 90 makes the reported
+        // page size 842x595, and the line order flips with the rotation. The
+        // selection pipeline normalizes by the pre-rotation size because of
+        // this; if a future pdfium moves the boxes into display space, the
+        // extent check catches the drift: display boxes would reach x = 808.
+        var document = OpenDoc(WriteDoc(pages: 1, rotate: 90)).Document!;
+
+        var layer = WaitForResult<PageTextLayer>(
+            completed => _engine.GetTextLayer(document, 0, completed));
+
+        Assert.Equal(1209, layer.Characters.Count);
+        foreach (var c in layer.Characters)
+        {
+            Assert.True(c.Right <= 595.5 && c.Top <= 842.5,
+                $"char box ({c.Left}, {c.Right}, {c.Bottom}, {c.Top}) exceeds the unrotated 595x842 MediaBox");
+        }
     }
 
     [Fact]

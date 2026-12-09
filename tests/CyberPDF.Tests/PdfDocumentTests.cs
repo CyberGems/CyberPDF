@@ -62,6 +62,19 @@ public sealed class PdfDocumentTests : IDisposable
     }
 
     [Fact]
+    public void PageRotationIsExposedInDegrees()
+    {
+        // The reported size already includes /Rotate, but text boxes and
+        // annotation rects do not, so the reader needs the turn itself.
+        using var unrotated = PdfDocument.Open(NewPdf(1)).Document!;
+        using var rotated = PdfDocument.Open(NewPdf(1, rotate: 90)).Document!;
+
+        Assert.Equal(0, unrotated.GetPageRotationDegrees(0));
+        Assert.Equal(90, rotated.GetPageRotationDegrees(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => rotated.GetPageRotationDegrees(1));
+    }
+
+    [Fact]
     public void MissingFileReportsNotFound()
     {
         var result = PdfDocument.Open(Path.Combine(_directory, "nope.pdf"));

@@ -19,14 +19,16 @@ public sealed class PdfDocument : IDisposable
     private readonly SafePdfDocument _document;
     private readonly FileStream? _stream;
     private readonly PageSize[] _sizes;
+    private readonly int[] _rotations;
     private bool _disposed;
 
-    private PdfDocument(SafePdfDocument document, FileStream? stream, PageSize[] sizes, string? path, uint permissions)
+    private PdfDocument(SafePdfDocument document, FileStream? stream, PageSize[] sizes, int[] rotations, string? path, uint permissions)
     {
         Id = Interlocked.Increment(ref _nextId);
         _document = document;
         _stream = stream;
         _sizes = sizes;
+        _rotations = rotations;
         FilePath = path;
         Permissions = permissions;
     }
@@ -41,6 +43,39 @@ public sealed class PdfDocument : IDisposable
 
     /// <summary>Raw FPDF_GetDocPermissions bitmask.</summary>
     public uint Permissions { get; }
+
+    /// <summary>
+    /// The page's own /Rotate in degrees (0, 90, 180 or 270). The sizes from
+    /// <see cref="GetPageSize"/> already include it, but PDFium reports text
+    /// boxes and annotation rects in the unrotated user space, so anything
+    /// mapping between the two needs this value.
+    /// </summary>
+    public int GetPageRotationDegrees(int pageIndex)
+    {
+        if ((uint)pageIndex >= (uint)_rotations.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageIndex));
+        }
+        return _rotations[pageIndex];
+    }
+
+    private static int ReadPageRotationDegrees(nint docHandle, int pageIndex)
+    {
+        var page = PdfiumNative.FPDF_LoadPage(docHandle, pageIndex);
+        if (page == IntPtr.Zero)
+        {
+            return 0;
+        }
+        try
+        {
+            var quarterTurns = PdfiumNative.FPDFPage_GetRotation(page);
+            return quarterTurns is >= 0 and <= 3 ? quarterTurns * 90 : 0;
+        }
+        finally
+        {
+            PdfiumNative.FPDF_ClosePage(page);
+        }
+    }
 
     public PageSize GetPageSize(int pageIndex)
     {
@@ -145,6 +180,7 @@ public sealed class PdfDocument : IDisposable
             }
 
             var sizes = new PageSize[pageCount];
+            var rotations = new int[pageCount];
             var docHandle = safe.DangerousGetHandle();
             for (var i = 0; i < pageCount; i++)
             {
@@ -155,13 +191,15 @@ public sealed class PdfDocument : IDisposable
                     // One broken page must not sink the whole document: keep a
                     // sane placeholder so navigation still works.
                     sizes[i] = new PageSize(595f, 842f);
+                    rotations[i] = 0;
                     continue;
                 }
                 sizes[i] = new PageSize(size.Width, size.Height);
+                rotations[i] = ReadPageRotationDegrees(docHandle, i);
             }
 
             var permissions = PdfiumNative.FPDF_GetDocPermissions(docHandle);
-            var document = new PdfDocument(safe, stream, sizes, path, permissions);
+            var document = new PdfDocument(safe, stream, sizes, rotations, path, permissions);
 
             // The callback delegate and the access struct memory must outlive the
             // document: the constructor takes ownership of both, so the catch

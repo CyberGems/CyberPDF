@@ -71,6 +71,31 @@ public sealed class PageTransformTests
         AssertPoint(t.PdfToView(0, 200), 0, 400);
     }
 
+    [Fact]
+    public void ForRotatedPageNormalizesInUnrotatedSpaceAndRotatesByTheTotal()
+    {
+        // PDFium reports a 595x842 MediaBox with /Rotate 90 as 842x595, while
+        // char boxes stay in the 595x842 space. Measured against a rendered
+        // /Rotate 90 document: a glyph at (50.9, 800..808) lands at view
+        // (807.9, 50.9) in the drawn 842x595 rectangle.
+        var t = PageTransform.ForRotatedPage(new PageSize(842, 595), 90, 0, 842, 595);
+        Assert.Equal(90, t.Rotation);
+        Assert.Equal(595f, t.PageSize.Width, 3f);
+        Assert.Equal(842f, t.PageSize.Height, 3f);
+
+        var (x, y) = t.PdfToView(50.9, 807.9);
+        Assert.Equal(807.9, x, 1);
+        Assert.Equal(50.9, y, 1);
+
+        // A reader turn on top of the document turn composes: /Rotate 90 plus
+        // a 90 user rotation is an upside-down portrait view.
+        var composed = PageTransform.ForRotatedPage(new PageSize(842, 595), 90, 90, 595, 842);
+        Assert.Equal(180, composed.Rotation);
+        var (cx, cy) = composed.PdfToView(50.9, 807.9);
+        Assert.Equal(544.1, cx, 1);
+        Assert.Equal(807.9, cy, 1);
+    }
+
     [Theory]
     [InlineData(0, 400, 200)]
     [InlineData(90, 200, 400)]
