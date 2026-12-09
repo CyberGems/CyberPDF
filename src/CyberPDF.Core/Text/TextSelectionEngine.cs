@@ -312,6 +312,14 @@ public static class TextSelectionEngine
     /// drag position becomes a selection endpoint. Returns -1 when the layer is
     /// empty or no glyph is within <paramref name="maxDistance"/> PDF points.
     /// </summary>
+    /// <remarks>
+    /// The spatial grid narrows the candidate set without changing the result:
+    /// a finite radius queries the cells the query square touches (every glyph
+    /// that can pass the distance filter sits in one of them), and an unbounded
+    /// query first scans the row band under the cursor, because an on-line glyph
+    /// always outranks the distance fallback and the band holds every on-line
+    /// glyph. When neither fast path applies, the original full scan runs.
+    /// </remarks>
     public static int ClosestCharacterIndex(PageTextLayer layer, double x, double y, double maxDistance = double.PositiveInfinity)
     {
         if (layer.IsEmpty)
@@ -320,17 +328,42 @@ public static class TextSelectionEngine
         }
 
         var maxSq = double.IsFinite(maxDistance) ? maxDistance * maxDistance : double.PositiveInfinity;
+
+        if (double.IsFinite(maxDistance))
+        {
+            var candidates = layer.CandidateIndices(
+                x - maxDistance, y - maxDistance, x + maxDistance, y + maxDistance);
+            if (candidates is not null)
+            {
+                return ScoreClosest(layer, x, y, maxSq, candidates);
+            }
+        }
+        else
+        {
+            var onLine = layer.BestOnLineCharacterIndex(x, y);
+            if (onLine >= 0)
+            {
+                return onLine;
+            }
+        }
+
+        return ScoreClosest(layer, x, y, maxSq, null);
+    }
+
+    private static int ScoreClosest(PageTextLayer layer, double x, double y, double maxSq, IReadOnlyList<int>? candidates)
+    {
+        var characters = layer.Characters;
         var bestOnLine = -1;
         var bestOnLineDx = double.MaxValue;
         var bestOnLineArea = double.MaxValue;
         var bestFallback = -1;
         var bestFallbackScore = double.MaxValue;
 
-        foreach (var character in layer.Characters)
+        void Evaluate(in TextCharacter character)
         {
             if (character.Width <= 0 && character.Height <= 0)
             {
-                continue;
+                return;
             }
 
             // Distance to the box, not to its center: passing the cursor just
@@ -341,7 +374,7 @@ public static class TextSelectionEngine
             var rawDistSq = dx * dx + dy * dy;
             if (rawDistSq > maxSq)
             {
-                continue;
+                return;
             }
 
             if (dy == 0)
@@ -353,7 +386,7 @@ public static class TextSelectionEngine
                     bestOnLineArea = area;
                     bestOnLine = character.Index;
                 }
-                continue;
+                return;
             }
 
             // Strongly prefer staying on the closest visual line horizontally so
@@ -364,6 +397,21 @@ public static class TextSelectionEngine
             {
                 bestFallbackScore = weighted;
                 bestFallback = character.Index;
+            }
+        }
+
+        if (candidates is null)
+        {
+            foreach (var character in characters)
+            {
+                Evaluate(character);
+            }
+        }
+        else
+        {
+            foreach (var position in candidates)
+            {
+                Evaluate(characters[position]);
             }
         }
 
