@@ -108,6 +108,10 @@ public sealed class PageTextLayer
             foreach (var position in _grid.QueryPoint(x, y))
             {
                 var candidate = _characters[position];
+                if (!HasGeometry(candidate))
+                {
+                    continue;
+                }
                 var inside = x >= candidate.Left && x <= candidate.Right
                     && y >= candidate.Bottom && y <= candidate.Top;
                 var close = x >= candidate.Left - tolerance && x <= candidate.Right + tolerance
@@ -148,6 +152,10 @@ public sealed class PageTextLayer
 
         foreach (var candidate in _characters)
         {
+            if (!HasGeometry(candidate))
+            {
+                continue;
+            }
             var inside = x >= candidate.Left && x <= candidate.Right
                 && y >= candidate.Bottom && y <= candidate.Top;
             var close = x >= candidate.Left - tolerance && x <= candidate.Right + tolerance
@@ -192,6 +200,10 @@ public sealed class PageTextLayer
             foreach (var position in _grid.Query(left, bottom, right, top))
             {
                 var c = _characters[position];
+                if (!HasGeometry(c))
+                {
+                    continue;
+                }
                 if (c.Right < left || c.Left > right || c.Top < bottom || c.Bottom > top)
                 {
                     continue;
@@ -204,6 +216,10 @@ public sealed class PageTextLayer
         var fallback = new List<int>();
         foreach (var c in _characters)
         {
+            if (!HasGeometry(c))
+            {
+                continue;
+            }
             if (c.Right < left || c.Left > right || c.Top < bottom || c.Bottom > top)
             {
                 continue;
@@ -212,6 +228,14 @@ public sealed class PageTextLayer
         }
         return fallback;
     }
+
+    /// <summary>
+    /// Characters whose box extraction failed come back as (0, 0, 0, 0), which
+    /// under the clamped-area scoring would win every hit test near the page
+    /// origin and leak into any selection rectangle touching it. They stay in
+    /// the text stream for range selection, but no query ever sees them.
+    /// </summary>
+    private static bool HasGeometry(in TextCharacter c) => !(c.Width <= 0 && c.Height <= 0);
 
     /// <summary>
     /// Grid candidates within a square around a point, for callers that score
