@@ -3,14 +3,20 @@ name: Build and Release CyberPDF
 on:
   pull_request:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  # Manual runs exercise the test job on demand. Releases stay tag-driven:
+  # the old version input could never produce one, because the release job
+  # only runs on refs/tags/v.
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version tag (e.g. v0.1.0)'
-        required: false
-        default: 'v0.1.0'
+
+# Superseded branch and PR runs are cancelled; a run publishing a tagged
+# release is never cancelled mid-flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
@@ -28,6 +34,22 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'CyberPDF.slnx') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Cache PDFium binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            native/pdfium/bin
+            native/pdfium/include
+            native/pdfium/licenses
+          key: pdfium-${{ runner.os }}-${{ hashFiles('native/pdfium/pdfium-version.ps1') }}
 
       - name: Restore PDFium
         shell: pwsh
@@ -57,17 +79,28 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'CyberPDF.slnx') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Cache PDFium binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            native/pdfium/bin
+            native/pdfium/include
+            native/pdfium/licenses
+          key: pdfium-${{ runner.os }}-${{ hashFiles('native/pdfium/pdfium-version.ps1') }}
+
       - name: Determine Version
         id: ver
         shell: pwsh
         run: |
-          $v = "${{ github.event.inputs.version }}"
-          if ([string]::IsNullOrWhiteSpace($v)) {
-            $v = "${{ github.ref_name }}"
-          }
-          if ($v -eq "main" -or [string]::IsNullOrWhiteSpace($v)) {
-            $v = "v0.1.0"
-          }
+          # This job only runs on tag pushes, so the ref name is the version.
+          $v = "${{ github.ref_name }}"
           Write-Host "Determined Version: $v"
           echo "VERSION=$v" >> $env:GITHUB_ENV
 
