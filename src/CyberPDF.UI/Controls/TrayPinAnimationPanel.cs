@@ -49,7 +49,10 @@ internal sealed class TrayPinAnimationPanel : Panel
     {
         try
         {
-            using var stream = typeof(TrayPinAnimationPanel).Assembly
+            // GDI+ reads the stream for the whole lifetime of the image, so the
+            // manifest stream stays open alongside the returned image instead
+            // of being disposed here.
+            var stream = typeof(TrayPinAnimationPanel).Assembly
                 .GetManifestResourceStream("CyberPDF.UI.Assets.CyberPDF.png");
             return stream != null ? Image.FromStream(stream) : null;
         }

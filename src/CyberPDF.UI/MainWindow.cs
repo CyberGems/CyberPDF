@@ -4558,10 +4558,13 @@ public sealed partial class MainWindow : Form
         var assembly = Assembly.GetExecutingAssembly();
         var names = assembly.GetManifestResourceNames();
 
+        // GDI+ reads the stream for the whole lifetime of the icon or image,
+        // so both manifest streams stay open alongside the objects returned
+        // through the out parameters instead of being disposed here.
         var icoName = names.FirstOrDefault(n => n.EndsWith("CyberPDF.ico", StringComparison.OrdinalIgnoreCase));
         if (icoName is not null)
         {
-            using var stream = assembly.GetManifestResourceStream(icoName);
+            var stream = assembly.GetManifestResourceStream(icoName);
             if (stream is not null)
             {
                 windowIcon = new Icon(stream);
@@ -4574,13 +4577,7 @@ public sealed partial class MainWindow : Form
             var stream = assembly.GetManifestResourceStream(pngName);
             if (stream is not null)
             {
-                // GDI+ requires the stream to stay open for the image's whole
-                // lifetime, so the bytes are copied into a stream that outlives
-                // this method instead of disposing the manifest stream here.
-                using var read = new MemoryStream();
-                stream.CopyTo(read);
-                read.Position = 0;
-                titleBitmap = Image.FromStream(read);
+                titleBitmap = Image.FromStream(stream);
             }
         }
     }
