@@ -112,6 +112,7 @@ public sealed class TrayControllerDisposeTests
                 Assert.NotNull(menu);
 
                 var deactivated = false;
+                var deactivatedDuringTooltipSequence = false;
                 var visibleDuringShow = false;
                 var visibleAfterHide = false;
                 menu!.Deactivate += (_, _) => deactivated = true;
@@ -142,6 +143,10 @@ public sealed class TrayControllerDisposeTests
                     else
                     {
                         timer.Stop();
+                        // The cleanup close itself deactivates the menu, so freeze
+                        // the verdict before DismissAll: what this test guards is
+                        // deactivation during the tooltip sequence, not during close.
+                        deactivatedDuringTooltipSequence = deactivated;
                         menu.DismissAll();
                     }
                 };
@@ -150,7 +155,7 @@ public sealed class TrayControllerDisposeTests
                 System.Windows.Forms.Application.Run(menu);
 
                 Assert.False(string.IsNullOrWhiteSpace(Strings.Get("TrayAboutTooltip")));
-                Assert.False(deactivated);
+                Assert.False(deactivatedDuringTooltipSequence);
                 Assert.True(visibleDuringShow);
                 Assert.True(visibleAfterHide);
             }
