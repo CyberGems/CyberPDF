@@ -26,13 +26,22 @@ if (!existsSync(exe)) {
 
 // The smoke launches its own first instance; a window already running would
 // swallow every launch through the single-instance handoff and poison the
-// assertions. Fail with an actionable message instead of confusing output.
-const running = spawnSync("powershell", [
-  "-NoProfile",
-  "-Command",
-  "if (Get-Process -Name CyberPDF -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
-]);
-if (running.status === 0) {
+// assertions. A dying instance keeps owning that handoff for a moment, so a
+// single check is not enough: wait for the process to disappear and only then
+// fail with an actionable message instead of confusing output.
+function cyberPdfInstanceRunning() {
+  return spawnSync("powershell", [
+    "-NoProfile",
+    "-Command",
+    "if (Get-Process -Name CyberPDF -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
+  ]).status === 0;
+}
+
+const instanceDeadline = Date.now() + 20_000;
+while (cyberPdfInstanceRunning() && Date.now() < instanceDeadline) {
+  spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Milliseconds 500"]);
+}
+if (cyberPdfInstanceRunning()) {
   console.error(`smoke: FAIL - a CyberPDF instance is running; close it (or taskkill /IM CyberPDF.exe /F) and rerun`);
   process.exit(1);
 }
