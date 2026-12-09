@@ -4,19 +4,37 @@ All notable changes to CyberPDF are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] - 2026-12-07
+## [0.4.0] - 2026-12-09
 
 ### 🇺🇸 English
 
 - Added German, French, Italian and Brazilian Portuguese interfaces alongside English and Spanish, with live switching from Settings, the onboarding wizard and the tray menu, and an installer that offers all six languages on every interactive install
 - The installer now selects the `.pdf` association by default, which is what the README and the wiki already described
 - Added a privacy policy covering the files the app writes and the single network request of the update check
+- Fixed selection, link clicks and highlight placement on `/Rotate` 90 and 270 pages by mapping text boxes and link rects through the page's own rotation, verified against rendered ink, and restored the document's reading order for copied text on rotated pages
+- Rebuilt the tray menu as a floating card with flyouts and themed tooltips, and rebuilt the tab bar on the suite pattern with a per-monitor switcher, drag-and-drop onto tabs and hover reveal for clipped tabs
+- Made the window chrome flicker-free with maximize into the window's own monitor work area, titlebar double-click maximize, the suite More menu and composited transitions
+- Added a full in-app update flow with version badges and cleanup of stale update packages, real portable mode via a publish marker, and an exact match for the `.pdf` association command
+- Restored the previous session with its open tabs on startup, rebuilt Settings as a sectioned modal and hardened the settings and annotation stores with atomic saves
+- Prerendered print pages outside the UI thread, honoring rotation and dialog orientation, and release their bitmaps once after the job
+- Hardened the engine and text layer: spatial grid for text queries, bulk search extraction that yields to rendering, per-page extraction caps, bounded retries for transient render failures and geometry-less characters excluded from queries
+- Localized accessible names for icon-only toolbar buttons, grab-style pan cursors with DPI-aware hotspots and a single computed status label width
+- The update notice now lists every highlight with the app's own scrollbar, and error logs keep their stack traces
 
 ### 🇪🇸 Español
 
 - Añadidos los idiomas alemán, francés, italiano y portugués de Brasil junto al inglés y el español, con cambio en vivo desde Ajustes, el asistente inicial y el menú de la bandeja, y un instalador que ofrece los seis idiomas en cada instalación interactiva
 - El instalador ahora marca por defecto la asociación `.pdf`, que es lo que ya describían el README y la wiki
 - Añadida una política de privacidad con los archivos que escribe la app y la única petición de red de la comprobación de actualizaciones
+- Corregida la selección, el clic en enlaces y la colocación de resaltados en páginas `/Rotate` 90 y 270 mapeando los boxes de texto y los rect de enlaces por la rotación propia de la página, verificado contra la tinta renderizada, y restaurado el orden de lectura del documento para el texto copiado en páginas rotadas
+- Reconstruido el menú de bandeja como tarjeta flotante con flyouts y tooltips temáticos, y la barra de pestañas con el patrón de la suite, switcher por monitor, arrastre y soltado sobre pestañas y autodespliegue de pestañas recortadas
+- Cromo de ventana sin parpadeos: maximizar al área de trabajo del monitor propio de la ventana, doble clic en el título, menú Más de la suite y transiciones composicionadas
+- Añadido el flujo completo de actualización dentro de la app con insignias de versión y limpieza de paquetes obsoletos, modo portable real vía marker de publicación y comparación exacta del comando de asociación `.pdf`
+- Restaurada la sesión anterior con sus pestañas al iniciar, Ajustes reconstruido como modal por secciones y los almacenes de ajustes y anotaciones endurecidos con guardados atómicos
+- Páginas de impresión pre-renderizadas fuera del hilo de UI, respetando rotación y orientación del diálogo, y sus bitmaps liberados una sola vez al terminar el trabajo
+- Motor y capa de texto endurecidos: grid espacial para consultas, extracción masiva de búsqueda que cede al renderizado, topes por página, reintentos acotados de fallos transitorios y caracteres sin geometría excluidos de las consultas
+- Nombres accesibles localizados para botones solo de icono, cursores de mano estilo grab con hotspots DPI y ancho de etiqueta de estado calculado en un solo lugar
+- El aviso de actualización lista ahora todos los resaltados con el scrollbar de la app y el log de errores conserva sus stack traces
 
 ## [0.3.1] - 2026-11-27
 
