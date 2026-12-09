@@ -76,6 +76,8 @@ public static class PdfAssociationHelper
         return false;
     }
 
+    private static readonly char[] TokenSeparators = { ' ', '\t' };
+
     /// <summary>The first token of a command line: the quoted part or up to whitespace.</summary>
     private static string ExtractCommandExecutable(string command)
     {
@@ -86,7 +88,7 @@ public static class PdfAssociationHelper
             return end > 1 ? trimmed[1..end] : trimmed[1..];
         }
 
-        var space = trimmed.IndexOfAny(new[] { ' ', '\t' });
+        var space = trimmed.IndexOfAny(TokenSeparators);
         return space < 0 ? trimmed : trimmed[..space];
     }
 }
