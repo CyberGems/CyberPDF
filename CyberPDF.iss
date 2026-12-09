@@ -101,8 +101,10 @@ Name: "assocpdf"; Description: "{cm:AssocPdf}"; GroupDescription: "{cm:AssocGrou
 [Files]
 ; The publish folder carries the self-contained runtime plus pdfium.dll and its
 ; licenses. The installer compresses it, so the downloaded size is far smaller
-; than the ~122 MB on disk.
-Source: "publish-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; than the ~122 MB on disk. The portable marker ships in the portable ZIP from
+; the same folder but must never reach an installed build: its presence flips
+; the app to portable mode and writes settings beside the executable.
+Source: "publish-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "portable.marker"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
