@@ -15,8 +15,15 @@ public static class AppLog
 
     public static void Warn(string message) => Write("WARN", message);
 
+    /// <summary>
+    /// Logs an error with the exception's stack trace: the log is the one file
+    /// a user can send when reporting a problem, and a type name alone rarely
+    /// points at the failing frame.
+    /// </summary>
     public static void Error(string message, Exception? ex = null)
-        => Write("ERROR", ex is null ? message : $"{message}: {ex.GetType().Name}: {ex.Message}");
+        => Write("ERROR", ex is null
+            ? message
+            : $"{message}: {ex.GetType().Name}: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
 
     private static void Write(string level, string message)
     {
