@@ -283,7 +283,16 @@ public sealed class PdfEngine : IDisposable
                     // A managed exception escaping here would kill the thread and
                     // leave the UI waiting forever, so every failure is reported.
                     AppLog.Error($"PDFium work item failed ({item.GetType().Name})", ex);
-                    item.Fail(ex);
+                    try
+                    {
+                        item.Fail(ex);
+                    }
+                    catch (Exception failEx)
+                    {
+                        // A throwing onError callback must not kill the pump
+                        // either; the failure is already on the log.
+                        AppLog.Error($"PDFium failure callback threw ({item.GetType().Name})", failEx);
+                    }
                 }
             }
         }
@@ -443,7 +452,17 @@ public sealed class PdfEngine : IDisposable
             {
                 if (TrySettle())
                 {
-                    _onSuccess(new RenderResult(cached, callerOwns: true));
+                    try
+                    {
+                        _onSuccess(new RenderResult(cached, callerOwns: true));
+                    }
+                    catch
+                    {
+                        // The caller never took ownership of the ref, so without
+                        // this the bitmap would outlive the process.
+                        cached.Dispose();
+                        throw;
+                    }
                 }
                 else
                 {
@@ -490,7 +509,17 @@ public sealed class PdfEngine : IDisposable
             _ = cache.AddAndRetain(Key, rendered);
             if (TrySettle())
             {
-                _onSuccess(new RenderResult(rendered, callerOwns: true));
+                try
+                {
+                    _onSuccess(new RenderResult(rendered, callerOwns: true));
+                }
+                catch
+                {
+                    // Same rule as the cache-hit path: a callback that throws
+                    // must not strand the caller's ref.
+                    rendered.Dispose();
+                    throw;
+                }
             }
             else
             {
