@@ -28,6 +28,7 @@ This release adds four new languages with live switching, a first-run onboarding
 - ⚙️ **Engine and text robustness**: text queries answer from a spatial grid, bulk search extraction yields to interactive rendering, extraction caps protect the engine thread, transient render failures retry with a bounded budget, and lifecycle defects around bitmap locks, caller refs and the PDFium pump are fixed.
 - 🖱️ **Viewer, dialogs and accessibility**: icon-only toolbar buttons announce localized accessible names, bookmark engine callbacks marshal onto the UI thread, viewer interaction and dialogs are polished, and the hand tool gets grab-style pan cursors with DPI-aware hotspots.
 - 🧰 **Diagnostics, docs and community**: error logs keep their stack traces, the hidden probes are fixed and guarded, malformed dev flags no longer crash startup, READMEs gain generated banners and a bilingual star section, screenshot galleries are linked, and Dogecoin joins the donation table.
+- 🔄 **Rotated pages read correctly**: selection, link clicks and highlight rectangles now agree with the glyphs on /Rotate 90 and 270 pages, mapped through the page's own rotation and verified against rendered ink, and copied text follows the document's reading order instead of PDFium's flipped enumeration.
 
 <details>
 <summary><b>🇪🇸 Ver notas de la versión en Español</b></summary>
@@ -54,6 +55,7 @@ Esta versión suma cuatro idiomas con cambio en vivo, un asistente de primera ej
 - ⚙️ **Robustez del motor y del texto**: las consultas de texto responden desde un grid espacial, la extracción masiva de búsqueda cede al renderizado interactivo, los topes por página protegen el hilo del motor, los fallos de render transitorios reintentan con presupuesto acotado, y se corrigen defectos de ciclo de vida en locks de bitmap, refs del llamador y el pump de PDFium.
 - 🖱️ **Visor, diálogos y accesibilidad**: los botones solo de icono anuncian nombres accesibles localizados, los callbacks del motor de bookmarks se marshalizan a la UI, la interacción del visor y los diálogos se pulen, y la mano gana cursores de tipo grab con hotspots DPI.
 - 🧰 **Diagnóstico, docs y comunidad**: el log de errores conserva sus stack traces, los probes ocultos quedan corregidos y guardados, los flags de desarrollo malformados ya no crashean el arranque, los README suman banners generados y una sección de estrellas bilingüe, se enlazan galerías de capturas y Dogecoin se suma a la tabla de donaciones.
+- 🔄 **Las páginas rotadas se leen bien**: la selección, el clic en enlaces y los rectángulos de resaltado concuerdan ahora con los glifos en páginas /Rotate 90 y 270, mapeados por la rotación propia de la página y verificados contra la tinta renderizada, y el texto copiado sigue el orden de lectura del documento en vez de la enumeración invertida de PDFium.
 
 ### ℹ️ Antes de instalar
 
