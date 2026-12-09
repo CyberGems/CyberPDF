@@ -1439,15 +1439,15 @@ internal static class TrayMenuChrome
             {
                 return null;
             }
-            using var stream = assembly.GetManifestResourceStream(name);
+            // GDI+ reads the stream for the whole lifetime of the image, so the
+            // manifest stream is handed over as-is: copying it into a
+            // disposable MemoryStream disposed the bytes under the image.
+            var stream = assembly.GetManifestResourceStream(name);
             if (stream is null)
             {
                 return null;
             }
-            using var copy = new MemoryStream();
-            stream.CopyTo(copy);
-            copy.Position = 0;
-            return Image.FromStream(copy);
+            return Image.FromStream(stream);
         }
         catch
         {
