@@ -11,7 +11,10 @@ namespace CyberPDF.UI.Services;
 /// Prints an open PDF document. Every requested page is rendered on the PDFium
 /// worker thread before the print job starts, so a failed render aborts with an
 /// error instead of emitting blank pages, and the PrintPage callback only
-/// paints prerendered bitmaps without touching the engine again.
+/// paints prerendered bitmaps without touching the engine again. The
+/// prerender waits happen off the UI thread so the window keeps repainting
+/// while the pages rasterize; the bitmaps live until the job is over and are
+/// released once, in a finally, so spooler redraws and aborted jobs are safe.
 /// </summary>
 public static class PdfPrintService
 {
@@ -22,7 +25,12 @@ public static class PdfPrintService
 
     private const int RenderTimeoutSeconds = 15;
 
-    public static void Print(IWin32Window owner, PdfEngine engine, PdfDocument document, string? documentPath, int userRotation)
+    public static async Task PrintAsync(
+        IWin32Window owner,
+        PdfEngine engine,
+        PdfDocument document,
+        string? documentPath,
+        int userRotation)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(document);
@@ -67,9 +75,26 @@ public static class PdfPrintService
             toPage = Math.Clamp(printDoc.PrinterSettings.ToPage, fromPage, document.PageCount);
         }
 
-        var rendered = Prerender(owner, engine, document, fromPage - 1, toPage - 1, userRotation);
+        List<Bitmap>? rendered = null;
+        Exception? renderFailure = null;
+        try
+        {
+            // The engine waits happen on a pool thread: the UI thread stays
+            // free to repaint and answer input while the pages rasterize.
+            rendered = await Task.Run(() => Prerender(engine, document, fromPage - 1, toPage - 1, userRotation));
+        }
+        catch (Exception ex)
+        {
+            renderFailure = ex;
+        }
+
         if (rendered is null)
         {
+            if (renderFailure is not null)
+            {
+                AppLog.Error("Print prerender threw", renderFailure);
+            }
+            MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -82,7 +107,10 @@ public static class PdfPrintService
                 return;
             }
 
-            using var bitmap = rendered[pageIndex];
+            // Drawn, not disposed: the spooler may redraw a page and an
+            // aborted job stops early. The finally below releases every
+            // bitmap exactly once, after the job is over.
+            var bitmap = rendered[pageIndex];
             var target = e.MarginBounds.Width > 0 && e.MarginBounds.Height > 0
                 ? e.MarginBounds
                 : e.PageBounds;
@@ -110,15 +138,22 @@ public static class PdfPrintService
             AppLog.Error("Printing failed", ex);
             MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        finally
+        {
+            foreach (var bitmap in rendered)
+            {
+                bitmap.Dispose();
+            }
+        }
     }
 
     /// <summary>
     /// Renders every requested page once, honoring the viewer rotation. Returns
-    /// the bitmaps in print order, or null when any render failed, in which case
-    /// the user has already seen the error and nothing is printed.
+    /// the bitmaps in print order, or null when any render failed; the caller
+    /// owns the error dialog. Runs on a pool thread: every wait here targets
+    /// the engine, not the UI.
     /// </summary>
     private static List<Bitmap>? Prerender(
-        IWin32Window owner,
         PdfEngine engine,
         PdfDocument document,
         int firstIndex,
@@ -183,7 +218,6 @@ public static class PdfPrintService
             }
 
             AppLog.Error($"Print render failed for page {pageIndex}", failure ?? new InvalidOperationException("render was not queued"));
-            MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return null;
         }
 
