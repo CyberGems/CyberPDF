@@ -30,7 +30,7 @@ internal sealed class UpdateNoticeWindow : Form
     private readonly VersionBadge _availableBadge = new(true);
     private readonly Label _notesTitle = new();
     private readonly Panel _notesPanel = new();
-    private readonly TextBox _notesBox = new();
+    private readonly NotesView _notesView = new();
     private readonly UpdateProgressBar _progress = new();
     private readonly Label _statusLabel = new();
     private readonly ToolButton _releaseButton = new();
@@ -129,16 +129,10 @@ internal sealed class UpdateNoticeWindow : Form
         _notesPanel.Paint += (_, e) => ThemePainter.DrawRounded(e.Graphics, _notesPanel.ClientRectangle, S(8), Theme.Border);
         Controls.Add(_notesPanel);
 
-        _notesBox.Dock = DockStyle.Fill;
-        _notesBox.Multiline = true;
-        _notesBox.ReadOnly = true;
-        _notesBox.BorderStyle = BorderStyle.None;
-        _notesBox.BackColor = Theme.SurfaceAlt;
-        _notesBox.ForeColor = Theme.TextMuted;
-        _notesBox.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
-        _notesBox.ScrollBars = ScrollBars.Vertical;
-        _notesBox.TabStop = false;
-        _notesPanel.Controls.Add(_notesBox);
+        _notesView.Dock = DockStyle.Fill;
+        _notesView.BackColor = Theme.SurfaceAlt;
+        _notesView.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        _notesPanel.Controls.Add(_notesView);
 
         _progress.Bounds = new Rectangle(S(18), S(362), ClientSize.Width - S(36), S(6));
         _progress.Visible = false;
@@ -209,10 +203,11 @@ internal sealed class UpdateNoticeWindow : Form
         PositionBadges();
         _installedBadge.AccessibleName = Strings.Format("InstalledVersion", update.CurrentVersion);
         _availableBadge.AccessibleName = Strings.Format("AvailableVersion", update.LatestVersionLabel);
-        var highlights = ReleaseNotes.Peek(update.Notes, Strings.Current);
-        _notesBox.Text = highlights.Length == 0
-            ? Strings.Get("UpdateNotesUnavailable")
-            : string.Join(Environment.NewLine + Environment.NewLine, highlights.Select(line => "• " + line));
+        var highlights = ReleaseNotes.Highlights(update.Notes, Strings.Current);
+        _notesView.AccessibleName = _notesTitle.Text;
+        _notesView.SetNotes(highlights.Length == 0
+            ? [Strings.Get("UpdateNotesUnavailable")]
+            : highlights);
 
         _progress.Visible = phase is UpdateNoticePhase.Downloading or UpdateNoticePhase.Installing;
         _progress.Value = progress.Total is > 0
@@ -263,6 +258,9 @@ internal sealed class UpdateNoticeWindow : Form
                 break;
         }
     }
+
+    /// <summary>Scrolls the notes list, used by the <c>--update-notice</c> probe.</summary>
+    internal void ScrollNotesForTest(int offset) => _notesView.ScrollBy(offset);
 
     public void Present(IWin32Window? owner, bool activate)
     {
