@@ -97,8 +97,13 @@ public static class TextExtractor
             return characters;
         }
 
-        // Line bands come from the median-ish glyph height: taller text gets
-        // taller bands so two real lines never merge into one.
+        // The clustering axis and the band come from the glyphs themselves:
+        // upright Latin text is taller than wide and its lines stack along the
+        // vertical axis, but sideways-stored text (a landscape scan in a
+        // portrait MediaBox, displayed upright by /Rotate) swaps the aspect and
+        // its "lines" are columns. Detect the shape of the page and cluster
+        // along the matching axis, or the columns shred into bands.
+        var widths = new List<double>(characters.Length);
         var heights = new List<double>(characters.Length);
         foreach (var c in characters)
         {
@@ -106,13 +111,22 @@ public static class TextExtractor
             {
                 heights.Add(c.Height);
             }
+            if (c.Width > 0)
+            {
+                widths.Add(c.Width);
+            }
         }
-        if (heights.Count == 0)
+        if (heights.Count == 0 || widths.Count == 0)
         {
             return characters;
         }
         heights.Sort();
-        var band = heights[heights.Count / 2] * 0.6;
+        widths.Sort();
+        var medianHeight = heights[heights.Count / 2];
+        var medianWidth = widths[widths.Count / 2];
+        var sideways = medianWidth > medianHeight;
+
+        var band = (sideways ? medianWidth : medianHeight) * 0.6;
         if (band <= 0)
         {
             return characters;
@@ -129,27 +143,33 @@ public static class TextExtractor
             isStructural[i] = characters[i].UnicodeScalar is '\r' or '\n';
         }
 
-        // Pass one: walk top to bottom and label each glyph with the line it
+        // Pass one: walk the clustering axis (top to bottom for upright text,
+        // left to right for columns) and label each glyph with the line it
         // belongs to, starting a new line whenever the gap exceeds a band.
-        // The baseline (Bottom) is the clustering key, not the top: whitespace
-        // boxes carry no height, so their top does not sit on the line's top
-        // and would split every space into a line of its own.
-        var byBaseline = characters
+        // The baseline (Bottom) is the key for upright text, not the top:
+        // whitespace boxes carry no height, so their top does not sit on the
+        // line's top and would split every space into a line of its own.
+        // Whitespace and failed boxes take no part in the clustering at all:
+        // a space box sits off the line's axis in either orientation and would
+        // open a phantom line of its own; they trail the nearest preceding
+        // glyph and keep their place inside the line by their read key.
+        var byPrimary = characters
             .Select((c, index) => (Character: c, Index: index))
-            .Where(x => !isStructural[x.Index] && !IsZeroBox(x.Character))
-            .OrderByDescending(x => x.Character.Bottom)
+            .Where(x => !isStructural[x.Index] && !IsZeroBox(x.Character) && !x.Character.IsWhitespace)
+            .OrderBy(x => sideways ? x.Character.Left : -x.Character.Bottom)
             .ThenBy(x => x.Index)
             .ToArray();
 
         var lineOf = new int[characters.Length];
         var line = 0;
         var anchor = double.NaN;
-        foreach (var item in byBaseline)
+        foreach (var item in byPrimary)
         {
-            if (double.IsNaN(anchor) || Math.Abs(anchor - item.Character.Bottom) > band)
+            var primary = sideways ? item.Character.Left : item.Character.Bottom;
+            if (double.IsNaN(anchor) || Math.Abs(anchor - primary) > band)
             {
                 line++;
-                anchor = item.Character.Bottom;
+                anchor = primary;
             }
             lineOf[item.Index] = line;
         }
@@ -163,7 +183,7 @@ public static class TextExtractor
             {
                 continue;
             }
-            if (IsZeroBox(characters[i]))
+            if (IsZeroBox(characters[i]) || characters[i].IsWhitespace)
             {
                 lineOf[i] = lastLine;
             }
@@ -173,14 +193,18 @@ public static class TextExtractor
             }
         }
 
-        // Pass two: lines in document order, glyphs left to right inside each
-        // line, and reassign Index to the new position so selections, search
-        // and the clipboard all agree with the order of the text.
+        // Pass two: lines in document order and glyphs in the reading direction
+        // inside each line (left to right for upright text, bottom to top for
+        // columns, which is how the display runs them), with Index reassigned
+        // to the new position so selections, search and the clipboard all agree
+        // with the order of the text.
         var ordered = characters
             .Select((c, index) => (Character: c, Index: index))
             .Where(x => !isStructural[x.Index])
             .OrderBy(x => lineOf[x.Index])
-            .ThenBy(x => IsZeroBox(x.Character) ? double.MaxValue : x.Character.Left)
+            .ThenBy(x => IsZeroBox(x.Character)
+                ? double.MaxValue
+                : (sideways ? x.Character.Bottom : x.Character.Left))
             .ThenBy(x => x.Index)
             .ToArray();
 
