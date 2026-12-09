@@ -3224,6 +3224,24 @@ public sealed partial class MainWindow : Form
 
     // --- Status -------------------------------------------------------------
 
+    // The page label's width follows its content: a link preview needs the most
+    // room, the welcome hint a little, and the page counter the least. One
+    // helper keeps UpdateStatus and RescaleChrome from disagreeing about which
+    // state wins after a language change or a hover ends mid-rescale.
+    private const int PageLabelCounterWidth = 135;
+    private const int PageLabelHintWidth = 210;
+    private const int PageLabelPreviewWidth = 260;
+
+    private int ComputePageLabelWidth()
+    {
+        var logical = _linkHoverPreview is not null
+            ? PageLabelPreviewWidth
+            : _document is null || _showingStartTab
+                ? PageLabelHintWidth
+                : PageLabelCounterWidth;
+        return (int)Math.Round(logical * (DeviceDpi / 96f));
+    }
+
     private void UpdateStatus(string? overrideText = null)
     {
         if (overrideText is not null)
@@ -3236,8 +3254,9 @@ public sealed partial class MainWindow : Form
         {
             _pageLabel.Text = _showingStartTab ? Strings.Get("NewTabTitle") : Strings.Get("NoDocument");
             _pageLabel.Cursor = Cursors.Default;
+            _pageLabel.Width = ComputePageLabelWidth();
             _zoomLabel.Text = string.Empty;
-            _zoomLabel.Cursor = Cursors.Default;
+            _zoomLabel.Cursor = Cursors.Hand;
             _prevPageButton.Enabled = false;
             _nextPageButton.Enabled = false;
             InvalidateTitleBar();
@@ -3251,7 +3270,7 @@ public sealed partial class MainWindow : Form
         _zoomLabel.Cursor = Cursors.Hand;
         _prevPageButton.Enabled = page > 1;
         _nextPageButton.Enabled = page < _document.PageCount;
-        _pageLabel.Width = (int)Math.Round((_linkHoverPreview is not null ? 260 : 135) * (DeviceDpi / 96f));
+        _pageLabel.Width = ComputePageLabelWidth();
         InvalidateTitleBar();
     }
 
@@ -3850,7 +3869,7 @@ public sealed partial class MainWindow : Form
                 (int)Math.Round(4 * scale));
         }
         PositionSearchPill();
-        _pageLabel.Width = (int)Math.Round((_document is null || _showingStartTab ? 210 : 135) * scale);
+        _pageLabel.Width = ComputePageLabelWidth();
 
         var titleHeight = (int)Math.Round(TitleBarHeight * scale);
         foreach (var windowButton in new[] { _moreButton, _themeButton, _minimizeButton, _maximizeButton, _closeButton })
