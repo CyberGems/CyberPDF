@@ -63,7 +63,7 @@
 
 CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document. Three themes, six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
-*Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. The automatic update check only contacts GitHub, and it can be turned off. Just open your PDFs.*
+*Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. Your PDFs and annotations stay on your PC. CyberPDF contacts GitHub for update checks and downloads you request. You can turn off automatic checks in Settings.*
 
 > 🌐 The interface supports multiple languages. See [Languages and localization](https://github.com/CyberGems/CyberPDF/wiki/Languages-and-Localization) for the current list and how to switch.
 
@@ -309,7 +309,7 @@ Enjoying **CyberPDF**? Leave a ⭐ on GitHub to support development and help oth
 
 CyberPDF is distributed under the terms of the GNU General Public License v3.0 only (GPL-3.0-only). See [LICENSE](LICENSE) for the full license text. PDFium and its bundled dependencies ship under their own licenses, included with the published build.
 
-This project uses AI coding assistants. See [AI disclosure](AI-DISCLOSURE.md). What the app stores on disk and the one network request it can make are described in the [privacy policy](PRIVACY.md).
+This project uses AI coding assistants. See [AI disclosure](AI-DISCLOSURE.md). See the [privacy policy](PRIVACY.md) for what the app stores locally and how it connects to GitHub for updates.
 
 Copyright (C) 2026 CyberGems
 
