@@ -6,15 +6,15 @@ CyberPDF se ejecuta en local y no tiene servidor propio. No crea cuentas, no rec
 
 ## Qué sale de tu equipo
 
-Una sola petición, y solo si la comprobación de actualizaciones está activada:
+Tus PDF y anotaciones se quedan en tu equipo. CyberPDF se conecta a GitHub para comprobar si hay actualizaciones o cuando eliges descargar una.
 
 - **Comprobación de actualizaciones.** Tres segundos después de abrir la ventana, una vez por sesión, CyberPDF consulta `https://api.github.com/repos/CyberGems/CyberPDF/releases/latest`. La petición no lleva contenido de documentos, ni nombres de archivo, ni ningún identificador tuyo. GitHub ve tu dirección IP y el User-Agent de la app, que incluye la versión instalada (`CyberPDF/<versión>`).
 
 Puedes desactivarla en **Ajustes**. Con la comprobación automática apagada no se pide nada al arrancar; las comprobaciones manuales desde **Acerca de** y desde el menú de la bandeja siguen disponibles y solo se ejecutan cuando las pulsas.
 
-### Si aceptas una actualización
+### Si eliges descargar una actualización
 
-Cuando existe una versión más reciente y la aceptas, CyberPDF descarga el instalador desde `github.com` o `githubusercontent.com` —no se acepta ningún otro dominio—, lo verifica contra el SHA-256 publicado con la versión y después lo ejecuta. Es el mismo instalador que descargarías tú desde la página de versiones. Si lo rechazas, la app no cambia.
+En la versión instalada, **Descargar** obtiene el instalador desde GitHub. CyberPDF verifica la descarga si GitHub proporciona una suma SHA-256. El instalador solo se ejecuta cuando eliges **Instalar**. En la versión portátil, **Descargar** abre la descarga o la página de la versión en GitHub en tu navegador.
 
 ## Qué se queda en tu equipo
 
