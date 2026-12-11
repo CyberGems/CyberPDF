@@ -6,15 +6,15 @@ CyberPDF runs locally and has no backend of its own. It does not create accounts
 
 ## What leaves your machine
 
-One request, and only when the update check is enabled:
+Your PDFs and annotations stay on your computer. CyberPDF contacts GitHub to check for updates or when you choose to download one.
 
 - **Update check.** Three seconds after the window opens, once per session, CyberPDF reads `https://api.github.com/repos/CyberGems/CyberPDF/releases/latest`. The request carries no document content, no file names and no identifier of yours. GitHub sees your IP address and the app's User-Agent, which includes the installed version (`CyberPDF/<version>`).
 
 You can turn it off in **Settings**. With the automatic check off, nothing is requested at startup; manual checks from **About** and from the tray menu remain available and only run when you click them.
 
-### If you accept an update
+### If you choose to download an update
 
-When a newer release exists and you accept it, CyberPDF downloads the installer from `github.com` or `githubusercontent.com` — no other host is accepted — verifies it against the SHA-256 published with the release, and then launches it. The download is the installer you would have fetched from the releases page yourself. Declining leaves the app untouched.
+On an installed build, **Download** fetches the installer from GitHub. CyberPDF verifies the download if GitHub provides a SHA-256 digest. The installer runs only when you select **Install**. On a portable build, **Download** opens the GitHub download or release page in your browser instead.
 
 ## What stays on your machine
 
