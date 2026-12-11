@@ -26,8 +26,8 @@ AppUpdatesURL={#AppURL}
 AppComments={#AppDescription}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
-DefaultGroupName={#AppName}
-AllowNoIcons=yes
+; One shortcut at the root of Programs, with no folder around it. See
+; DisableProgramGroupPage below.
 OutputDir=.
 OutputBaseFilename=CyberPDF-Setup-{#AppVersion}
 SetupIconFile=src\CyberPDF.UI\Assets\CyberPDF.ico
@@ -46,6 +46,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
+; The app gets one shortcut at the root of Programs. The page stays disabled so
+; a future {group} entry cannot reintroduce the folder silently; DefaultGroupName
+; and AllowNoIcons are gone with it, since they only ever configured that page.
 DisableProgramGroupPage=yes
 LicenseFile=LICENSE
 
@@ -106,9 +109,17 @@ Name: "assocpdf"; Description: "{cm:AssocPdf}"; GroupDescription: "{cm:AssocGrou
 ; the app to portable mode and writes settings beside the executable.
 Source: "publish-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "portable.marker"
 
+[InstallDelete]
+; Builds up to 0.3.1 created a CyberPDF folder holding the app link and a
+; localized uninstall link. The folder name is ours, so it goes whole; leaving
+; it behind duplicates the entry after the upgrade.
+Type: filesandordirs; Name: "{commonprograms}\{#AppName}"
+Type: filesandordirs; Name: "{userprograms}\{#AppName}"
+
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
-Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
+; A single entry at the root of Programs, named exactly the product name. No
+; uninstall link: removal lives in Settings > Apps.
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Registry]
@@ -135,6 +146,10 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; F
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\licenses"
+; Removes a folder left by an older build that was uninstalled before this
+; layout existed, or by a version whose own uninstaller did not know about it.
+Type: filesandordirs; Name: "{commonprograms}\{#AppName}"
+Type: filesandordirs; Name: "{userprograms}\{#AppName}"
 
 [Code]
 // Remove the file association only if it still points at this install, so
