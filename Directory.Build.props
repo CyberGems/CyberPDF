@@ -5,6 +5,7 @@
     <FileVersion>0.4.0.0</FileVersion>
     <Company>CyberGems</Company>
     <Product>CyberPDF</Product>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>CyberGems</Authors>
     <Copyright>© 2026 CyberGems</Copyright>
     <RepositoryType>git</RepositoryType>
