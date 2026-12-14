@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Clipboard verification runs on an STA thread, so the test project
+         needs the WinForms assembly even though the app is automated through
+         UI Automation. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>CyberPDF.E2E</AssemblyName>
+    <RootNamespace>CyberPDF.E2E</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- Desktop UI automation for a WinForms app: FlaUI drives the real
+         window through UI Automation, including mouse and keyboard input. -->
+    <PackageReference Include="FlaUI.UIA3" Version="5.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The end-to-end test launches the real executable and reads the real
+         settings store, so it references the app instead of reimplementing it. -->
+    <ProjectReference Include="..\..\src\CyberPDF.UI\CyberPDF.UI.csproj" />
+  </ItemGroup>
+</Project>
