@@ -14,6 +14,12 @@ public static class AppPaths
 
     public const string PortableMarkerName = "portable.marker";
 
+    /// <summary>
+    /// Overrides the data folder. The desktop end-to-end test sets it to a
+    /// throwaway directory so a run never touches the real profile.
+    /// </summary>
+    public const string UserDataDirEnvVar = "CYBERPDF_USER_DATA_DIR";
+
     public static string DataDirectory { get; }
 
     public static bool IsPortable { get; }
@@ -25,6 +31,14 @@ public static class AppPaths
 
     private static (string Directory, bool Portable) ResolveDataDirectory()
     {
+        // An explicit override wins over both layouts: tests need a profile they
+        // own, independent of where the executable happens to live.
+        var overridden = Environment.GetEnvironmentVariable(UserDataDirEnvVar);
+        if (!string.IsNullOrWhiteSpace(overridden))
+        {
+            return (Path.GetFullPath(overridden), false);
+        }
+
         // The marker is checked on every resolve: the app folder is writable by
         // construction for a portable build, and a marker there never exists for
         // an installed build because the installer never ships one.

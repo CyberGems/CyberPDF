@@ -366,6 +366,7 @@ public sealed partial class MainWindow : Form
         ConfigureButton(_selectToolButton, IconKind.TextCursor, null, () => SetActiveTool(ViewerTool.Select));
         _selectToolButton.AccessibleName = Strings.Get("SelectTool");
         ConfigureButton(_copyButton, IconKind.Copy, Strings.Get("Copy"), CopySelection);
+        _copyButton.Name = "CopyButton";
         _copyButton.Enabled = false;
         ConfigureButton(_highlightButton, IconKind.Highlight, null, OnHighlightButtonClick);
         _highlightButton.AccessibleName = Strings.Get("Highlight");
@@ -481,6 +482,7 @@ public sealed partial class MainWindow : Form
             ThemePainter.DrawRounded(g, rect, 6, _searchField.Focused ? Theme.Accent : Theme.Border);
         };
 
+        _searchField.Name = "SearchField";
         _searchField.BorderStyle = BorderStyle.None;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
@@ -507,6 +509,7 @@ public sealed partial class MainWindow : Form
         });
         _wholeWordButton.AccessibleName = Strings.Get("WholeWord");
 
+        _searchResults.Name = "SearchResults";
         _searchResults.AutoSize = false;
         _searchResults.Width = 72;
         _searchResults.Height = 28;
@@ -566,6 +569,7 @@ public sealed partial class MainWindow : Form
         _nextPageButton.AccessibleName = Strings.Get("NextPage");
         _nextPageButton.Click += (_, _) => GoToPage(_viewer.FirstVisiblePage + 1);
 
+        _pageLabel.Name = "PageLabel";
         _pageLabel.AutoSize = false;
         _pageLabel.Dock = DockStyle.Left;
         _pageLabel.Width = 135;
@@ -575,6 +579,7 @@ public sealed partial class MainWindow : Form
         _pageLabel.BackColor = Theme.Surface;
         _pageLabel.Click += (_, _) => BeginPageJump();
 
+        _pageJumpField.Name = "PageJumpField";
         _pageJumpField.Visible = false;
         _pageJumpField.BorderStyle = BorderStyle.FixedSingle;
         _pageJumpField.BackColor = Theme.Canvas;
@@ -1063,6 +1068,8 @@ public sealed partial class MainWindow : Form
         _hScrollBar.Height = 10;
         _hScrollBar.Visible = false;
 
+        // Stable AutomationId for the desktop end-to-end test.
+        _viewer.Name = "PageViewer";
         _viewer.Dock = DockStyle.Fill;
         _viewer.Visible = false;
         _viewer.Resize += (_, _) => PositionSearchPill();
