@@ -3067,6 +3067,7 @@ public sealed partial class MainWindow : Form
         _openButton.Text = Strings.Get("Open");
         _copyButton.Text = Strings.Get("Copy");
         _searchField.CueText = Strings.Get("SearchPlaceholder");
+        _brandButton.AccessibleName = Strings.Get("AboutTitle");
         _themeButton.AccessibleName = Strings.Get("ChangeTheme");
         _minimizeButton.AccessibleName = Strings.Get("Minimize");
         _maximizeButton.AccessibleName = WindowState == FormWindowState.Maximized
@@ -3107,6 +3108,14 @@ public sealed partial class MainWindow : Form
         UpdateStatus();
         RescaleChrome();
         InvalidateTitleBar();
+        if (_showingStartTab)
+        {
+            // The start tab caption and tooltip are cached in the tab strip.
+            Text = $"{Strings.Get("NewTabTitle")} — {Strings.Get("AppTitle")}";
+            SyncTabStrip();
+        }
+        _updateNotice?.RefreshLanguage();
+        RenderUpdateNotice();
         _trayController?.RefreshLabels();
     }
 

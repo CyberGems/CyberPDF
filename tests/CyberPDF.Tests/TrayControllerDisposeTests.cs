@@ -35,6 +35,45 @@ public sealed class TrayControllerDisposeTests
     }
 
     [Fact]
+    public void RefreshLabels_ReappliesLanguageToOpenTrayPinTip()
+    {
+        RunOnStaThread(() =>
+        {
+            using var controller = new TrayController(
+                ownerHandle: IntPtr.Zero,
+                icon: null,
+                isWindowVisible: () => false,
+                getRecentFiles: () => [],
+                onToggleVisibility: () => { },
+                onShowAndOpen: () => { },
+                onOpenRecent: _ => { },
+                onSettings: () => { },
+                onAbout: _ => { },
+                onCheckUpdates: () => { },
+                onExit: () => { });
+
+            controller.ShowTrayPinTip(automatic: false);
+            var tip = controller.TrayPinTipFormForTest;
+            Assert.NotNull(tip);
+
+            var previous = Strings.Current;
+            try
+            {
+                foreach (var language in Languages.All.Where(language => language != previous))
+                {
+                    Strings.Current = language;
+                    controller.RefreshLabels();
+                    Assert.Equal(Strings.Get("TrayPinTitle"), tip!.Text);
+                }
+            }
+            finally
+            {
+                Strings.Current = previous;
+            }
+        });
+    }
+
+    [Fact]
     public void TrayMenu_OpensFlyouts_AppliesAllThemesAndDisposesCleanly()
     {
         RunOnStaThread(() =>

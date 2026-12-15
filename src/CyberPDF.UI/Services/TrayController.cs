@@ -117,6 +117,7 @@ public sealed class TrayController : IDisposable
         }
         UpdateTooltip(_lastSegment);
         _activeMenu?.ApplyTheme();
+        _trayPinTipForm?.RefreshLanguage();
     }
 
     private void OnThemeChanged() => _activeMenu?.ApplyTheme();
@@ -153,6 +154,9 @@ public sealed class TrayController : IDisposable
 
     /// <summary>The open custom tray card, for tray tests and visual QA.</summary>
     internal TrayMenuForm? ActiveTrayFormForTest => _activeMenu;
+
+    /// <summary>The open pin tip, for localization tests.</summary>
+    internal TrayPinTipForm? TrayPinTipFormForTest => _trayPinTipForm;
 
     private static readonly (string Slug, string Name, string PitchKey)[] SuiteCatalog =
     [

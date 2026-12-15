@@ -259,6 +259,31 @@ internal sealed class UpdateNoticeWindow : Form
         }
     }
 
+    /// <summary>
+    /// Re-reads the labels set once in the constructor. Dynamic content is
+    /// re-rendered by the owner through <see cref="Render"/>, which already has
+    /// the current update state and the localized error text.
+    /// </summary>
+    public void RefreshLanguage()
+    {
+        Text = Strings.Get("UpdateAvailableHeadline");
+        _titleLabel.Text = Strings.Get("UpdateAvailableHeadline");
+        _closeButton.AccessibleName = Strings.Get("UpdateLater");
+        _notesTitle.Text = Strings.Get("UpdateWhatsNew");
+        _releaseButton.Text = Strings.Get("UpdateViewRelease");
+        _releaseButton.AccessibleName = _releaseButton.Text;
+        _skipButton.Text = Strings.Get("UpdateSkip");
+        _skipButton.AccessibleName = _skipButton.Text;
+        _laterButton.Text = Strings.Get("UpdateLater");
+        _laterButton.AccessibleName = _laterButton.Text;
+        _cancelButton.Text = Strings.Get("UpdateCancel");
+        _cancelButton.AccessibleName = _cancelButton.Text;
+    }
+
+    /// <summary>Visible labels captured for the localization regression test.</summary>
+    internal (string NotesTitle, string Status, string Primary) LocalizedTextForTest =>
+        (_notesTitle.Text, _statusLabel.Text, _primaryButton.Text);
+
     /// <summary>Scrolls the notes list, used by the <c>--update-notice</c> probe.</summary>
     internal void ScrollNotesForTest(int offset) => _notesView.ScrollBy(offset);
 
