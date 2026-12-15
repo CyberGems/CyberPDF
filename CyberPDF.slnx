@@ -6,5 +6,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CyberPDF.Tests/CyberPDF.Tests.csproj" />
+    <Project Path="tests/CyberPDF.E2E/CyberPDF.E2E.csproj" />
   </Folder>
 </Solution>

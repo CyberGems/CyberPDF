@@ -182,8 +182,11 @@ dotnet build CyberPDF.slnx -c Release
 # Ejecutar sin compilar aparte, con un documento opcional
 dotnet run --project src/CyberPDF.UI/CyberPDF.UI.csproj -c Release -- documento.pdf
 
-# Pruebas
-dotnet test CyberPDF.slnx -c Release
+# Pruebas (unitarias e integración; el test de extremo a extremo queda fuera)
+dotnet test CyberPDF.slnx -c Release --filter "FullyQualifiedName!~CyberPDF.E2E"
+
+# Test de extremo a extremo de escritorio: lanza la ventana real y la controla con UI Automation
+node scripts/e2e.mjs --release
 
 # Compilación autocontenida en carpeta
 ./scripts/Publish-CyberPDF.ps1
