@@ -113,6 +113,57 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public void NoticeWindow_RefreshLanguageReappliesCatalogText()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var previous = Strings.Current;
+            try
+            {
+                using var window = new UpdateNoticeWindow();
+                window.CreateControl();
+                var update = new UpdateCheckResult(
+                    new Version(0, 3, 1),
+                    new Version(0, 4, 0),
+                    "0.4.0",
+                    "https://github.com/CyberGems/CyberPDF/releases/tag/v0.4.0",
+                    "https://github.com/CyberGems/CyberPDF/releases/download/v0.4.0/CyberPDF-Setup-0.4.0.exe",
+                    "CyberPDF-Setup-0.4.0.exe",
+                    null,
+                    "What's new",
+                    DateTimeOffset.UtcNow,
+                    false,
+                    UpdateCheckStatus.Available);
+                window.Render(update, UpdateNoticePhase.Available, default, false, null);
+
+                Strings.Current = Languages.Spanish;
+                window.RefreshLanguage();
+                window.Render(update, UpdateNoticePhase.Available, default, false, null);
+
+                Assert.Equal(Strings.Get("UpdateAvailableHeadline"), window.Text);
+                var text = window.LocalizedTextForTest;
+                Assert.Equal(Strings.Get("UpdateWhatsNew"), text.NotesTitle);
+                Assert.Equal(Strings.Get("UpdateAvailableHint"), text.Status);
+                Assert.Equal(Strings.Get("UpdateDownload"), text.Primary);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                Strings.Current = previous;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
     public void ReadAssets_KeepsDigestAndSkipsIncompleteEntries()
     {
         using var document = JsonDocument.Parse(
