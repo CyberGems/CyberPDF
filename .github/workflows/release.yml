@@ -55,8 +55,12 @@ jobs:
         shell: pwsh
         run: ./scripts/Fetch-Pdfium.ps1
 
+      # CyberPDF.E2E is part of the solution so it builds with everything else,
+      # but it cannot run here: it launches the real window through UI
+      # Automation and needs the desktop session and the single-instance mutex
+      # to itself, which is why the `e2e` job exists below.
       - name: Run Tests
-        run: dotnet test CyberPDF.slnx --configuration Release
+        run: dotnet test CyberPDF.slnx --configuration Release --filter "FullyQualifiedName!~CyberPDF.E2E"
 
       - name: Check Localization
         shell: pwsh
