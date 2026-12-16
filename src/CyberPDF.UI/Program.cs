@@ -48,7 +48,7 @@ internal static class Program
         {
             activeTheme = parsedTheme;
         }
-        Theme.Apply(activeTheme);
+        Theme.Apply(activeTheme, settings.AccentTint);
 
         var budget = (long)settings.RenderCacheBudgetMb * 1024 * 1024;
         using var engine = new PdfEngine(budget);

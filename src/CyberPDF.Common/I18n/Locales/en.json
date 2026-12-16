@@ -293,5 +293,16 @@
   "OnboardingFinish": "Get started",
   "SettingsWelcomeGuideTitle": "Welcome guide",
   "SettingsWelcomeGuideDesc": "Replay the quick setup steps for language, theme and reading defaults.",
-  "SettingsWelcomeGuideBtn": "Show welcome guide"
+  "SettingsWelcomeGuideBtn": "Show welcome guide",
+  "AccentTint": "Accent tint",
+  "AccentTintDesc": "Applies across Default, Gray and Light themes while keeping your selection.",
+  "OnboardingTintLabel": "Accent tint",
+  "AccentTintCyan": "Cyan",
+  "AccentTintBlue": "Blue",
+  "AccentTintViolet": "Violet",
+  "AccentTintEmerald": "Emerald",
+  "AccentTintAmber": "Amber",
+  "AccentTintCoral": "Coral",
+  "AccentTintRose": "Rose",
+  "AccentTintSilver": "Silver"
 }

@@ -146,7 +146,23 @@ public static class Theme
             StatusSuccess: "#15803D"),
     };
 
+    public record TintPalette(string DefaultHex, string GrayHex, string LightHex);
+
+    private static readonly Dictionary<string, TintPalette> Tints = new(StringComparer.Ordinal)
+    {
+        [AccentTints.Cyan] = new TintPalette("#2AA9B8", "#30B8C8", "#1F6F7A"),
+        [AccentTints.Blue] = new TintPalette("#5EA0F5", "#6BA8F8", "#225EB3"),
+        [AccentTints.Violet] = new TintPalette("#A685F7", "#B296FA", "#6540C2"),
+        [AccentTints.Emerald] = new TintPalette("#34C282", "#3FD08E", "#17754B"),
+        [AccentTints.Amber] = new TintPalette("#E0A42B", "#EBB13C", "#915C08"),
+        [AccentTints.Coral] = new TintPalette("#F07E5A", "#F68D6B", "#B84220"),
+        [AccentTints.Rose] = new TintPalette("#EC6C8F", "#F47C9D", "#B62B54"),
+        [AccentTints.Silver] = new TintPalette("#B4BBC4", "#B4BBC4", "#525862"),
+    };
+
     public static AppTheme CurrentTheme { get; private set; } = AppTheme.Default;
+
+    public static string CurrentTint { get; private set; } = AccentTints.Cyan;
 
     public static Palette Current => Palettes[CurrentTheme];
 
@@ -160,19 +176,42 @@ public static class Theme
         return Palettes.TryGetValue(theme, out var palette) ? palette : Palettes[AppTheme.Default];
     }
 
+    /// <summary>Resolved accent color for a theme and tint combination.</summary>
+    public static Color AccentOf(AppTheme theme, string? tintId)
+    {
+        var normalized = AccentTints.Normalize(tintId);
+        var tint = Tints.TryGetValue(normalized, out var entry) ? entry : Tints[AccentTints.Cyan];
+        var hex = theme switch
+        {
+            AppTheme.Gray => tint.GrayHex,
+            AppTheme.Light => tint.LightHex,
+            _ => tint.DefaultHex,
+        };
+        return FromHex(hex);
+    }
+
+    /// <summary>Fixed brand cyan for wordmarks and app identity, unaffected by UI accent tints.</summary>
+    public static Color BrandAccent => AccentOf(CurrentTheme, AccentTints.Cyan);
+
     public static bool IsDark => CurrentTheme != AppTheme.Light;
 
     public static event Action? Changed;
 
-    public static void Apply(AppTheme theme)
+    public static void Apply(AppTheme theme, string? tintId = null)
     {
         if (!Palettes.ContainsKey(theme))
         {
             theme = AppTheme.Default;
         }
         CurrentTheme = theme;
+        if (tintId is not null)
+        {
+            CurrentTint = AccentTints.Normalize(tintId);
+        }
         Changed?.Invoke();
     }
+
+    public static void ApplyTint(string? tintId) => Apply(CurrentTheme, AccentTints.Normalize(tintId));
 
     // Frequently used colors as properties, so call sites read naturally.
 
@@ -191,7 +230,7 @@ public static class Theme
 
     public static Color TextMuted => FromHex(Current.TextMuted);
 
-    public static Color Accent => FromHex(Current.Accent);
+    public static Color Accent => AccentOf(CurrentTheme, CurrentTint);
 
     public static Color AccentText => FromHex(Current.AccentText);
 
@@ -209,9 +248,9 @@ public static class Theme
 
     public static Color DangerText => FromHex(Current.DangerText);
 
-    public static Color Selection => FromHex(Current.Selection);
+    public static Color Selection => Color.FromArgb(0x33, Accent);
 
-    public static Color PageSelection => FromHex(Current.PageSelection);
+    public static Color PageSelection => Color.FromArgb(CurrentTheme == AppTheme.Light ? 0x54 : 0x5C, Accent);
 
     public static Color ScrollThumb => FromHex(Current.ScrollThumb);
 
