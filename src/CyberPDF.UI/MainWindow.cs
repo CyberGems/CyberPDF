@@ -274,7 +274,7 @@ public sealed partial class MainWindow : Form
             var cyberSize = TextRenderer.MeasureText(e.Graphics, "Cyber", brandFont, new Size(int.MaxValue, int.MaxValue), flags);
             var textY = (_brandButton.Height - cyberSize.Height) / 2;
             TextRenderer.DrawText(e.Graphics, "Cyber", brandFont, new Point(x, textY), Theme.Text, flags);
-            TextRenderer.DrawText(e.Graphics, "PDF", brandFont, new Point(x + cyberSize.Width, textY), Theme.Accent, flags);
+            TextRenderer.DrawText(e.Graphics, "PDF", brandFont, new Point(x + cyberSize.Width, textY), Theme.BrandAccent, flags);
         };
 
         _titleLabel.AutoSize = false;
@@ -2930,6 +2930,13 @@ public sealed partial class MainWindow : Form
             {
                 _settings.Theme = theme;
                 Theme.Apply(theme);
+                ApplyTheme();
+                _store.Save(_settings);
+            },
+            tint =>
+            {
+                _settings.AccentTint = AccentTints.Normalize(tint);
+                Theme.ApplyTint(_settings.AccentTint);
                 ApplyTheme();
                 _store.Save(_settings);
             },

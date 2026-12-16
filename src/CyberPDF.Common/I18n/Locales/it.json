@@ -293,5 +293,16 @@
   "OnboardingFinish": "Inizia",
   "SettingsWelcomeGuideTitle": "Guida di benvenuto",
   "SettingsWelcomeGuideDesc": "Ripete i passaggi rapidi di configurazione per lingua, tema e opzioni di lettura.",
-  "SettingsWelcomeGuideBtn": "Mostra guida di benvenuto"
+  "SettingsWelcomeGuideBtn": "Mostra guida di benvenuto",
+  "AccentTint": "Tinta d’accento",
+  "AccentTintDesc": "Si applica ai temi Predefinito, Grigio e Chiaro mantenendo la tua scelta.",
+  "OnboardingTintLabel": "Tinta d’accento",
+  "AccentTintCyan": "Ciano",
+  "AccentTintBlue": "Blu",
+  "AccentTintViolet": "Viola",
+  "AccentTintEmerald": "Smeraldo",
+  "AccentTintAmber": "Ambra",
+  "AccentTintCoral": "Corallo",
+  "AccentTintRose": "Rosa",
+  "AccentTintSilver": "Argento"
 }

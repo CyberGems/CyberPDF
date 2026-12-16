@@ -165,6 +165,7 @@ public sealed class SettingsStore
         {
             settings.RenderCacheBudgetMb = 64;
         }
+        settings.AccentTint = AccentTints.Normalize(settings.AccentTint);
         settings.HighlightColor = HighlightColors.Normalize(settings.HighlightColor);
         settings.CloseBehavior = CloseBehaviors.Normalize(settings.CloseBehavior);
         settings.RecentFiles ??= new List<string>();

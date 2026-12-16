@@ -286,6 +286,7 @@ internal static class ScreenshotProbe
                         new Common.Settings.AppSettings(),
                         _ => { },
                         _ => { },
+                        _ => { },
                         () => { })
                     : new Controls.AboutDialog(autoCheckUpdates: false);
             modal.StartPosition = FormStartPosition.Manual;

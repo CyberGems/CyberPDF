@@ -83,6 +83,7 @@ public sealed class AboutDialog : Form
     private bool _cloaked;
     private Bitmap? _backdropCache;
     private AppTheme _backdropTheme;
+    private string _backdropTint = AccentTints.Cyan;
     private Size _backdropSize;
 
     public AboutDialog(bool autoCheckUpdates = false)
@@ -239,7 +240,7 @@ public sealed class AboutDialog : Form
             var startX = (titlePanel.Width - totalW) / 2;
             var textY = (titlePanel.Height - leftSize.Height) / 2;
             TextRenderer.DrawText(e.Graphics, "Cyber", titleFont, new Point(startX, textY), Theme.Text, flags);
-            TextRenderer.DrawText(e.Graphics, "PDF", titleFont, new Point(startX + leftSize.Width, textY), Theme.Accent, flags);
+            TextRenderer.DrawText(e.Graphics, "PDF", titleFont, new Point(startX + leftSize.Width, textY), Theme.BrandAccent, flags);
         };
         Controls.Add(titlePanel);
         y += S(34);
@@ -730,7 +731,8 @@ public sealed class AboutDialog : Form
     {
         if (_backdropCache is not null
             && _backdropSize == ClientSize
-            && _backdropTheme == Theme.CurrentTheme)
+            && _backdropTheme == Theme.CurrentTheme
+            && string.Equals(_backdropTint, Theme.CurrentTint, StringComparison.Ordinal))
         {
             return;
         }
@@ -768,6 +770,7 @@ public sealed class AboutDialog : Form
         _backdropCache = bmp;
         _backdropSize = ClientSize;
         _backdropTheme = Theme.CurrentTheme;
+        _backdropTint = Theme.CurrentTint;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

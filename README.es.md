@@ -61,9 +61,9 @@
 
 ## 👋 Introducción
 
-CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas, seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
+CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas con 8 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
-*Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. La comprobación automática de actualizaciones solo contacta con GitHub y se puede desactivar. Solo abre tus PDF.*
+*Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Tus PDF y anotaciones se quedan en tu equipo. CyberPDF se conecta a GitHub para comprobar si hay actualizaciones o descargar una cuando lo pides. Puedes desactivar las comprobaciones automáticas en Ajustes.*
 
 > 🌐 La interfaz admite varios idiomas. Consulta [Idiomas y localización](https://github.com/CyberGems/CyberPDF/wiki/Languages-and-Localization-es) para ver la lista actual y cómo cambiarlos.
 
@@ -101,7 +101,7 @@ Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usa
 - Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar y clic en el zoom para ajustes rápidos
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
-- Tres temas, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
+- Tres temas con 8 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro), cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
 - Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
 - Una sola ventana por sesión: abrir otro PDF crea una pestaña nueva en la ventana activa
@@ -312,7 +312,7 @@ CyberPDF.exe --shot salida.png documento.pdf
 
 CyberPDF se distribuye bajo los términos de la GNU General Public License v3.0 únicamente (GPL-3.0-only). Consulta [LICENSE](LICENSE) para leer el texto completo. PDFium y sus dependencias incluidas se distribuyen con sus propias licencias, que acompañan a la compilación publicada.
 
-Este proyecto usa asistentes de programación con IA. Consulta la [declaración de uso de IA](AI-DISCLOSURE.es.md). Lo que la app guarda en disco y la única petición de red que puede hacer se describen en la [política de privacidad](PRIVACY.es.md).
+Este proyecto usa asistentes de programación con IA. Consulta la [declaración de uso de IA](AI-DISCLOSURE.es.md). Consulta la [política de privacidad](PRIVACY.es.md) para saber qué guarda la app en el equipo y cómo se conecta a GitHub para las actualizaciones.
 
 Copyright (C) 2026 CyberGems
 

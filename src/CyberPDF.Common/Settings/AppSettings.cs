@@ -1,12 +1,69 @@
 namespace CyberPDF.Common.Settings;
 
+/// <summary>Allowed accent tint identifiers persisted in settings.</summary>
+public static class AccentTints
+{
+    public const string Cyan = "cyan";
+    public const string Blue = "blue";
+    public const string Violet = "violet";
+    public const string Emerald = "emerald";
+    public const string Amber = "amber";
+    public const string Coral = "coral";
+    public const string Rose = "rose";
+    public const string Silver = "silver";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        Cyan,
+        Blue,
+        Violet,
+        Emerald,
+        Amber,
+        Coral,
+        Rose,
+        Silver,
+    ];
+
+    public static string Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return Cyan;
+        }
+
+        return value.Trim().ToLowerInvariant() switch
+        {
+            Blue => Blue,
+            Violet => Violet,
+            Emerald => Emerald,
+            Amber => Amber,
+            Coral => Coral,
+            Rose => Rose,
+            Silver => Silver,
+            _ => Cyan,
+        };
+    }
+
+    public static string LabelKey(string tintId) => Normalize(tintId) switch
+    {
+        Blue => "AccentTintBlue",
+        Violet => "AccentTintViolet",
+        Emerald => "AccentTintEmerald",
+        Amber => "AccentTintAmber",
+        Coral => "AccentTintCoral",
+        Rose => "AccentTintRose",
+        Silver => "AccentTintSilver",
+        _ => "AccentTintCyan",
+    };
+}
+
 /// <summary>Interface themes, matching the suite's functional scheme.</summary>
 public enum AppTheme
 {
     /// <summary>Default: deep neutral backgrounds with the CyberGems teal accent.</summary>
     Default,
 
-    /// <summary>Gray: sober desaturated grays, branding excepted.</summary>
+    /// <summary>Gray: sober desaturated grays, keeping the active accent tint.</summary>
     Gray,
 
     /// <summary>Light: warm off-white, never pure white.</summary>
@@ -21,6 +78,9 @@ public enum AppTheme
 public sealed class AppSettings
 {
     public AppTheme Theme { get; set; } = AppTheme.Default;
+
+    /// <summary>Accent tint identifier (<c>cyan</c> first/default through <c>silver</c>).</summary>
+    public string AccentTint { get; set; } = AccentTints.Cyan;
 
     /// <summary>UI language. Null means "follow Windows".</summary>
     public string? Language { get; set; }

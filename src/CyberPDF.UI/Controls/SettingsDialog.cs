@@ -27,6 +27,7 @@ public sealed class SettingsDialog : Form
 
     private readonly AppSettings _settings;
     private readonly Action<AppTheme> _onThemeChanged;
+    private readonly Action<string> _onTintChanged;
     private readonly Action<Lang> _onLanguageChanged;
     private readonly Action _onSettingsSaved;
     private readonly Action? _onAboutRequested;
@@ -48,6 +49,7 @@ public sealed class SettingsDialog : Form
     private readonly ToolButton _autoUpdateBtn = new();
     private readonly List<ToolButton> _closeBehaviorButtons = new();
     private readonly List<ThemeCard> _themeCards = new();
+    private readonly List<TintCard> _tintCards = new();
     private readonly List<ToolButton> _langButtons = new();
     private readonly List<ToolButton> _cacheButtons = new();
     private readonly ToolButton _defaultPdfBtn = new();
@@ -68,12 +70,14 @@ public sealed class SettingsDialog : Form
     public SettingsDialog(
         AppSettings settings,
         Action<AppTheme> onThemeChanged,
+        Action<string> onTintChanged,
         Action<Lang> onLanguageChanged,
         Action onSettingsSaved,
         Action? onAboutRequested = null)
     {
         _settings = settings;
         _onThemeChanged = onThemeChanged;
+        _onTintChanged = onTintChanged;
         _onLanguageChanged = onLanguageChanged;
         _onSettingsSaved = onSettingsSaved;
         _onAboutRequested = onAboutRequested;
@@ -343,7 +347,24 @@ public sealed class SettingsDialog : Form
             _themeCards.Add(card);
         }
 
-        AddRowLabels("Language", "LanguageDesc", width, 128, section: 1);
+        AddRowLabels("AccentTint", "AccentTintDesc", width, 128, section: 1);
+        const int tintColumns = 4;
+        const int tintGap = 8;
+        var tintWidth = (width - tintGap * (tintColumns - 1)) / tintColumns;
+        for (var i = 0; i < AccentTints.All.Count; i++)
+        {
+            var tintId = AccentTints.All[i];
+            var card = new TintCard(tintId);
+            card.Click += (_, _) => SelectTint(tintId);
+            var row = i / tintColumns;
+            var column = i % tintColumns;
+            card.Size = new Size(tintWidth, 34);
+            card.Location = new Point(column * (tintWidth + tintGap), 172 + row * 42);
+            AddToSection(card, 1);
+            _tintCards.Add(card);
+        }
+
+        AddRowLabels("Language", "LanguageDesc", width, 268, section: 1);
         // Six languages, laid out in two rows of three so the longest native
         // names (Português (Brasil)) fit without clipping at 96 DPI.
         var languageWidth = (width - 16) / 3;
@@ -355,7 +376,7 @@ public sealed class SettingsDialog : Form
             var row = i / 3;
             var column = i % 3;
             button.Size = new Size(languageWidth, 32);
-            button.Location = new Point(column * (languageWidth + 8), 128 + 44 + row * 40);
+            button.Location = new Point(column * (languageWidth + 8), 268 + 44 + row * 40);
             AddToSection(button, 1);
             _langButtons.Add(button);
         }
@@ -539,6 +560,12 @@ public sealed class SettingsDialog : Form
         RefreshContent();
     }
 
+    private void SelectTint(string tintId)
+    {
+        _onTintChanged(tintId);
+        RefreshContent();
+    }
+
     private void SelectLanguage(Lang lang)
     {
         _onLanguageChanged(lang);
@@ -556,7 +583,7 @@ public sealed class SettingsDialog : Form
         _bodyPanel.BackColor = Theme.Bg;
         foreach (Control child in _bodyPanel.Controls)
         {
-            if (child is not ThemeCard)
+            if (child is not ThemeCard and not TintCard)
             {
                 child.BackColor = Theme.Bg;
             }
@@ -627,6 +654,14 @@ public sealed class SettingsDialog : Form
             _themeCards[i].CardText = Strings.Get(themeKeys[i]);
             _themeCards[i].IsActive = Theme.CurrentTheme == themes[i];
             _themeCards[i].AccessibleName = _themeCards[i].CardText;
+        }
+
+        foreach (var tintCard in _tintCards)
+        {
+            tintCard.CardText = Strings.Get(AccentTints.LabelKey(tintCard.TintId));
+            tintCard.IsActive = string.Equals(Theme.CurrentTint, tintCard.TintId, StringComparison.Ordinal);
+            tintCard.AccessibleName = tintCard.CardText;
+            tintCard.Invalidate();
         }
 
         // Native names come from the registry, so a new language appears here
@@ -807,7 +842,7 @@ public sealed class SettingsDialog : Form
             {
                 e.Graphics.FillRectangle(bandBrush, previewRect.X + 5, previewRect.Y + 7, previewSize - 10, 10);
             }
-            using (var accentBrush = new SolidBrush(Theme.FromHex(palette.Accent)))
+            using (var accentBrush = new SolidBrush(Theme.AccentOf(CardTheme, Theme.CurrentTint)))
             {
                 e.Graphics.FillRectangle(accentBrush, previewRect.X + 5, previewRect.Y + 23, previewSize - 10, 6);
             }
@@ -819,6 +854,70 @@ public sealed class SettingsDialog : Form
             {
                 Icons.Draw(e.Graphics, IconKind.Check, new Rectangle(rect.Width - 22, (rect.Height - 14) / 2, 14, 14), Theme.Accent);
             }
+        }
+    }
+
+    /// <summary>Selectable accent tint chip showing a live swatch dot and localized label.</summary>
+    private sealed class TintCard : Control
+    {
+        private bool _hovered;
+        private bool _active;
+
+        public TintCard(string tintId)
+        {
+            TintId = tintId;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
+            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
+        }
+
+        public string TintId { get; }
+
+        public string CardText { get; set; } = string.Empty;
+
+        public bool IsActive
+        {
+            get => _active;
+            set
+            {
+                if (_active == value)
+                {
+                    return;
+                }
+                _active = value;
+                Invalidate();
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var rect = ClientRectangle;
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var back = _active ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
+            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
+            ThemePainter.DrawRounded(e.Graphics, rect, 8, _active ? Theme.Accent : Theme.Border, _active ? 1.6f : 1f);
+
+            const int dotSize = 14;
+            var dotRect = new Rectangle(10, (rect.Height - dotSize) / 2, dotSize, dotSize);
+            using (var dotBrush = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId)))
+            {
+                e.Graphics.FillEllipse(dotBrush, dotRect);
+            }
+            using (var dotBorder = new Pen(Color.FromArgb(90, Theme.Text)))
+            {
+                e.Graphics.DrawEllipse(dotBorder, dotRect);
+            }
+
+            var textX = dotRect.Right + 8;
+            var textRect = new Rectangle(textX, 0, Math.Max(10, rect.Width - textX - 8), rect.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                CardText,
+                Font,
+                textRect,
+                _active ? Theme.Accent : Theme.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
     }
 }

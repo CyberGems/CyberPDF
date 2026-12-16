@@ -1,4 +1,5 @@
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
 using CyberPDF.UI.Controls;
 using CyberPDF.UI.Theming;
 
@@ -40,6 +41,13 @@ public partial class MainWindow
                 {
                     _settings.Theme = theme;
                     Theme.Apply(theme);
+                    ApplyTheme();
+                    _store.Save(_settings);
+                },
+                tint =>
+                {
+                    _settings.AccentTint = AccentTints.Normalize(tint);
+                    Theme.ApplyTint(_settings.AccentTint);
                     ApplyTheme();
                     _store.Save(_settings);
                 },
