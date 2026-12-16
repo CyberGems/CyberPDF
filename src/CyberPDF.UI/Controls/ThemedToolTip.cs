@@ -175,6 +175,13 @@ public sealed class ThemedToolTip : IDisposable
         _window.Show(control, text, entry.Shortcut?.Invoke());
     }
 
+    /// <summary>
+    /// Hides a visible tip so the next hover resolves its text in the new
+    /// language. Entries already read their text lazily; only an open popup
+    /// keeps the old one.
+    /// </summary>
+    public void RefreshLocalization() => Hide();
+
     private void Hide() => _window.HideNoActivate();
 
     private void HandleDisabledHover(Control? hit)
