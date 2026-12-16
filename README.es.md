@@ -337,7 +337,7 @@ Más apps gratuitas, de código abierto y que respetan tu privacidad, de [**Cybe
 | 📝&nbsp;[**CyberNotes**](https://github.com/CyberGems/CyberNotes#readme) | App de notas privada con texto enriquecido, carpetas, pestañas y almacenamiento local protegido con bcrypt. |
 | ⚡&nbsp;[**CyberPaste**](https://github.com/CyberGems/CyberPaste#readme) | Gestor del portapapeles privado para texto, código, imágenes, HTML y archivos. |
 | 📸&nbsp;[**CyberSnap**](https://github.com/CyberGems/CyberSnap#readme) | Suite de capturas y anotación con herramientas vectoriales, OCR rápido, grabación y cuentagotas. |
-| ⭐&nbsp;[**CyberTray**](https://github.com/CyberGems/CyberTray#readme) | Lanzador de bandeja de alto rendimiento con hotspots, monitorización, gestor de procesos y vault protegido por PIN. |
+| ⭐&nbsp;[**CyberTray**](https://github.com/CyberGems/CyberTray#readme) | Lanzador de bandeja de alto rendimiento con hotspots, monitorización, gestor de procesos y una estantería con búsqueda de apps, archivos y enlaces. |
 | 💫&nbsp;[**CyberViewer**](https://github.com/CyberGems/CyberViewer#readme) | Visor y editor de imágenes completo, pensado para usuarios ocasionales y avanzados. |
 | 🛡️&nbsp;[**CyberWall**](https://github.com/CyberGems/CyberWall#readme) | Firewall de Windows fácil de usar con reglas por app en tiempo real basadas en el motor WFP del kernel. |
 
