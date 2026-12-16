@@ -3104,6 +3104,11 @@ public sealed partial class MainWindow : Form
 
         _welcomeView.RefreshLocalization();
         _sidePanel.Invalidate();
+        // A hover preview is a translated sentence captured on hover. Dropping
+        // it lets the next hover rebuild it in the new language instead of
+        // leaving the old one on the status bar.
+        _linkHoverPreview = null;
+        _toolTip?.RefreshLocalization();
         UpdateSearchState();
         UpdateStatus();
         RescaleChrome();
