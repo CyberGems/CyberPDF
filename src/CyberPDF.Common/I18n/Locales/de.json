@@ -293,5 +293,16 @@
   "OnboardingFinish": "Loslegen",
   "SettingsWelcomeGuideTitle": "Willkommensleitfaden",
   "SettingsWelcomeGuideDesc": "Wiederholt die schnellen Einrichtungsschritte für Sprache, Design und Lesevorgaben.",
-  "SettingsWelcomeGuideBtn": "Willkommensleitfaden anzeigen"
+  "SettingsWelcomeGuideBtn": "Willkommensleitfaden anzeigen",
+  "AccentTint": "Akzentfarbton",
+  "AccentTintDesc": "Gilt für die Designs Standard, Grau und Hell und behält deine Auswahl bei.",
+  "OnboardingTintLabel": "Akzentfarbton",
+  "AccentTintCyan": "Cyan",
+  "AccentTintBlue": "Blau",
+  "AccentTintViolet": "Violett",
+  "AccentTintEmerald": "Smaragd",
+  "AccentTintAmber": "Bernstein",
+  "AccentTintCoral": "Koralle",
+  "AccentTintRose": "Rosé",
+  "AccentTintSilver": "Silber"
 }

@@ -23,9 +23,11 @@ public sealed class OnboardingDialog : Form
 
     private readonly AppSettings _settings;
     private readonly Action<AppTheme> _onThemeChanged;
+    private readonly Action<string> _onTintChanged;
     private readonly Action<Lang> _onLanguageChanged;
     private readonly Action _onSettingsSaved;
     private readonly bool _isReplay;
+    private readonly ThemedToolTip _toolTip = new();
 
     private readonly Panel _header = new();
     private readonly Label _brandLabel = new();
@@ -43,6 +45,8 @@ public sealed class OnboardingDialog : Form
     private readonly List<ToolButton> _langButtons = new();
     private readonly Label _themeHeader = new();
     private readonly List<ThemePreviewCard> _themeCards = new();
+    private readonly Label _tintHeader = new();
+    private readonly List<TintSwatchControl> _tintSwatches = new();
 
     private readonly Label _setupHeading = new();
     private readonly Label _setupSubtitle = new();
@@ -74,12 +78,14 @@ public sealed class OnboardingDialog : Form
         AppSettings settings,
         bool isReplay,
         Action<AppTheme> onThemeChanged,
+        Action<string> onTintChanged,
         Action<Lang> onLanguageChanged,
         Action onSettingsSaved)
     {
         _settings = settings;
         _isReplay = isReplay;
         _onThemeChanged = onThemeChanged;
+        _onTintChanged = onTintChanged;
         _onLanguageChanged = onLanguageChanged;
         _onSettingsSaved = onSettingsSaved;
 
@@ -250,7 +256,7 @@ public sealed class OnboardingDialog : Form
             var theme = themes[i];
             var card = new ThemePreviewCard(theme)
             {
-                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 232, cardW, 114),
+                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 230, cardW, 84),
             };
             card.Click += (_, _) =>
             {
@@ -259,6 +265,26 @@ public sealed class OnboardingDialog : Form
             };
             RegisterControl(card, step: 0);
             _themeCards.Add(card);
+        }
+
+        ConfigureSectionHeader(_tintHeader, new Rectangle(BodyPaddingX, yTop + 324, width, 20), step: 0);
+        const int swatchSize = 28;
+        const int swatchGap = 10;
+        for (var i = 0; i < AccentTints.All.Count; i++)
+        {
+            var tintId = AccentTints.All[i];
+            var swatch = new TintSwatchControl(tintId)
+            {
+                Bounds = new Rectangle(BodyPaddingX + i * (swatchSize + swatchGap), yTop + 348, swatchSize, swatchSize),
+            };
+            swatch.Click += (_, _) =>
+            {
+                _onTintChanged(tintId);
+                RefreshContent();
+            };
+            RegisterControl(swatch, step: 0);
+            _toolTip.Attach(swatch, () => Strings.Get(AccentTints.LabelKey(tintId)), null);
+            _tintSwatches.Add(swatch);
         }
     }
 
@@ -497,6 +523,8 @@ public sealed class OnboardingDialog : Form
         _langHeader.ForeColor = Theme.Accent;
         _themeHeader.Text = Strings.Get("OnboardingThemeLabel").ToUpperInvariant();
         _themeHeader.ForeColor = Theme.Accent;
+        _tintHeader.Text = Strings.Get("OnboardingTintLabel").ToUpperInvariant();
+        _tintHeader.ForeColor = Theme.Accent;
 
         // Native names come from the registry; picking one applies it through
         // _onLanguageChanged, which relabels the dialog in place.
@@ -518,6 +546,16 @@ public sealed class OnboardingDialog : Form
             _themeCards[i].AccessibleName = _themeCards[i].CardText;
             _themeCards[i].Invalidate();
         }
+
+        for (var i = 0; i < _tintSwatches.Count; i++)
+        {
+            var swatch = _tintSwatches[i];
+            var label = Strings.Get(AccentTints.LabelKey(swatch.TintId));
+            swatch.IsActive = string.Equals(Theme.CurrentTint, swatch.TintId, StringComparison.OrdinalIgnoreCase);
+            swatch.AccessibleName = label;
+            swatch.Invalidate();
+        }
+        _toolTip.RefreshLocalization();
 
         _setupHeading.Text = Strings.Get("OnboardingSetupHeading");
         _setupHeading.ForeColor = Theme.Text;
@@ -612,6 +650,15 @@ public sealed class OnboardingDialog : Form
         base.OnPaint(e);
         using var border = new Pen(Theme.BorderStrong);
         e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _toolTip.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     private void TitleBarMouseDown(object? sender, MouseEventArgs e)
@@ -722,21 +769,100 @@ public sealed class OnboardingDialog : Form
             ThemePainter.FillRounded(e.Graphics, rect, 9, back);
             ThemePainter.DrawRounded(e.Graphics, rect, 9, IsActive ? Theme.Accent : Theme.Border, IsActive ? 1.6f : 1f);
 
-            var previewRect = new Rectangle(12, 12, Width - 24, 58);
+            var previewRect = new Rectangle(12, 10, Width - 24, 42);
             var palette = Theme.PaletteOf(CardTheme);
             ThemePainter.FillRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.Bg));
             using (var bandBrush = new SolidBrush(Theme.FromHex(palette.SurfaceAlt)))
             {
-                e.Graphics.FillRectangle(bandBrush, previewRect.X + 8, previewRect.Y + 10, previewRect.Width - 16, 14);
+                e.Graphics.FillRectangle(bandBrush, previewRect.X + 8, previewRect.Y + 8, previewRect.Width - 16, 10);
             }
-            using (var accentBrush = new SolidBrush(Theme.FromHex(palette.Accent)))
+            using (var accentBrush = new SolidBrush(Theme.AccentOf(CardTheme, Theme.CurrentTint)))
             {
-                e.Graphics.FillRectangle(accentBrush, previewRect.X + 8, previewRect.Y + 32, previewRect.Width / 2, 8);
+                e.Graphics.FillRectangle(accentBrush, previewRect.X + 8, previewRect.Y + 24, previewRect.Width / 2, 7);
             }
             ThemePainter.DrawRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.PageBorder));
 
-            var textRect = new Rectangle(8, previewRect.Bottom + 6, Width - 16, Height - previewRect.Bottom - 10);
+            var textRect = new Rectangle(8, previewRect.Bottom + 4, Width - 16, Height - previewRect.Bottom - 6);
             TextRenderer.DrawText(e.Graphics, CardText, Font, textRect, IsActive ? Theme.Accent : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    private sealed class TintSwatchControl : Control
+    {
+        private bool _hovered;
+
+        public TintSwatchControl(string tintId)
+        {
+            TintId = tintId;
+            AccessibleRole = AccessibleRole.PushButton;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        }
+
+        public string TintId { get; }
+        public bool IsActive { get; set; }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            using (var bgBrush = new SolidBrush(Theme.Bg))
+            {
+                e.Graphics.FillRectangle(bgBrush, ClientRectangle);
+            }
+
+            var outer = new Rectangle(2, 2, Width - 5, Height - 5);
+            if (IsActive || _hovered || Focused)
+            {
+                using var ringPen = new Pen(IsActive ? Theme.Text : Theme.BorderStrong, IsActive ? 1.8f : 1.2f);
+                e.Graphics.DrawEllipse(ringPen, outer);
+            }
+
+            var dot = new Rectangle(6, 6, Width - 13, Height - 13);
+            using (var dotBrush = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId)))
+            {
+                e.Graphics.FillEllipse(dotBrush, dot);
+            }
+            using (var rimPen = new Pen(Theme.Border, 1f))
+            {
+                e.Graphics.DrawEllipse(rimPen, dot);
+            }
         }
     }
 
