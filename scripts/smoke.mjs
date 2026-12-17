@@ -159,6 +159,11 @@ if (portable) {
   }
 }
 
+{
+  const inventory = spawnSync(process.execPath, ["--test", "scripts/keyboard-inventory.checks.mjs"], { stdio: "inherit" });
+  check("keyboard inventory", inventory.status === 0, `exit=${inventory.status}`);
+}
+
 if (failures > 0) {
   console.error(`smoke: ${failures} check(s) failed`);
   process.exit(1);
