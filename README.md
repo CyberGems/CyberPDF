@@ -61,7 +61,9 @@
 
 ## 👋 Introduction
 
-CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document. Three themes with 8 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
+CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document.
+
+Three themes with 8 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
 *Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. Your PDFs and annotations stay on your PC. CyberPDF contacts GitHub for update checks and downloads you request. You can turn off automatic checks in Settings.*
 
@@ -81,7 +83,9 @@ See the full screenshot gallery on [cybergems.org](https://cybergems.org/apps/cy
 
 ## 📕 Why CyberPDF?
 
-Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF keeps the direct PDFium path and still includes tabs, text highlights, personal bookmarks, search, printing and clickable links. The engine paints straight into the bitmap the window draws, pages render in horizontal bands, one serialized render thread serves every request, only visible pages are drawn, and stale renders are dropped as soon as zoom or size changes.
+Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF keeps the direct PDFium path and still includes tabs, text highlights, personal bookmarks, search, printing and clickable links.
+
+The engine paints straight into the bitmap the window draws, pages render in horizontal bands, one serialized render thread serves every request, only visible pages are drawn, and stale renders are dropped as soon as zoom or size changes.
 
 ---
 
@@ -102,6 +106,7 @@ Most lightweight readers either start fast but lack the tools you use every day,
 - Save a copy (`Ctrl+S`), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
 - Zoom from 10% to 800%, fit width, fit page, 100% reset and rotation in 90 degree steps
 - Three themes with 8 accent tints (including Silver, kept active across Default, Gray and Light), live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
+- Settings with four sections, instant apply, and a header search field (`Ctrl+F`) that matches labels, descriptions, sections and options, groups results by section and jumps to the real control
 - System tray icon and themed quick menu (Show/Hide, Open PDF, Settings, Most recent PDFs, Help, About and update check)
 - About dialog with official icon, GitHub update check, one-click diagnostics copy and links to sibling CyberGems apps
 - One window per session: opening another PDF creates a new tab in the running window
@@ -248,6 +253,9 @@ Found a wording issue or a better translation? Open a pull request against one l
 | `F11` | Maximize / restore |
 | `Alt+M` | Open the More menu |
 | `Ctrl+,` | Open Settings |
+| `Ctrl+F` (in Settings) | Search settings |
+| `Arrow Up` / `Arrow Down` / `Enter` (in Settings results) | Move through results and open the selected setting |
+| `Esc` (in Settings) | Clear the search query, then close Settings |
 | `F1` | About CyberPDF |
 | `Page Up` / `Page Down` | Scroll a screen or step page |
 | `Home` / `End` | Start / end of document |

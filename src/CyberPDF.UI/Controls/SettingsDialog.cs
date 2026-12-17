@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows.Forms.Automation;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
@@ -24,6 +25,10 @@ public sealed class SettingsDialog : Form
     private const int NavWidth = 178;
     private const int BodyPaddingX = 24;
     private const int SectionCount = 4;
+    private const int SearchFieldWidth = 280;
+    private const int SearchFieldHeight = 32;
+
+    private static readonly int[] CacheBudgets = [64, 128, 256, 512];
 
     private readonly AppSettings _settings;
     private readonly Action<AppTheme> _onThemeChanged;
@@ -36,6 +41,9 @@ public sealed class SettingsDialog : Form
     private readonly Label _titleLabel = new();
     private readonly Label _subtitleLabel = new();
     private readonly ToolButton _closeButton = new();
+    private readonly BufferedPanel _searchHost = new();
+    private readonly UndoableTextBox _searchField = new();
+    private readonly ToolButton _searchClearButton = new();
 
     private readonly BufferedPanel _navPanel = new();
     private readonly List<ToolButton> _navButtons = new();
@@ -43,6 +51,10 @@ public sealed class SettingsDialog : Form
     private readonly ToolButton _closeNavButton = new();
 
     private readonly BufferedPanel _bodyPanel = new();
+    private readonly BufferedPanel _resultsPanel = new();
+    private readonly Label _searchStatusLabel = new();
+    private readonly Label _searchEmptyLabel = new();
+    private readonly SettingsSearchResultsView _searchResultsView = new();
 
     private readonly ToolButton _restoreSessionBtn = new();
     private readonly ToolButton _rememberPosBtn = new();
@@ -66,6 +78,12 @@ public sealed class SettingsDialog : Form
     private int _activeSection;
     private bool _cloaked;
     private bool _hasActivatedOnce;
+    private bool _initialFocusQueued;
+    private bool _searchActive;
+    private bool _suppressSearchEvents;
+    private int _sectionBeforeSearch;
+    private Point _bodyScrollBeforeSearch;
+    private IReadOnlyList<SettingsSearchEntry> _searchResults = Array.Empty<SettingsSearchEntry>();
 
     public SettingsDialog(
         AppSettings settings,
@@ -104,9 +122,11 @@ public sealed class SettingsDialog : Form
         BuildHeader();
         BuildNav();
         BuildBody();
+        BuildResults();
         BuildFooter();
 
         Controls.Add(_bodyPanel);
+        Controls.Add(_resultsPanel);
         Controls.Add(_navPanel);
         Controls.Add(_header);
         Controls.Add(_footerLabel);
@@ -151,6 +171,20 @@ public sealed class SettingsDialog : Form
         {
             UncloakIfNeeded();
         }
+
+        ActiveControl = _searchField;
+        FocusSearch();
+        if (!_initialFocusQueued)
+        {
+            _initialFocusQueued = true;
+            BeginInvoke(new Action(() =>
+            {
+                if (!IsDisposed && Visible)
+                {
+                    FocusSearch();
+                }
+            }));
+        }
     }
 
     private void UncloakIfNeeded()
@@ -180,18 +214,19 @@ public sealed class SettingsDialog : Form
             e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
         };
 
+        var titleWidth = DesignWidth - 42 - 12 - SearchFieldWidth - 16 - 46;
         _titleLabel.AutoSize = false;
         _titleLabel.BackColor = Theme.Surface;
         _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
         _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _titleLabel.Bounds = new Rectangle(46, 9, 620, 22);
+        _titleLabel.Bounds = new Rectangle(46, 9, titleWidth, 22);
         _titleLabel.MouseDown += TitleBarMouseDown;
 
         _subtitleLabel.AutoSize = false;
         _subtitleLabel.BackColor = Theme.Surface;
         _subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
         _subtitleLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _subtitleLabel.Bounds = new Rectangle(46, 32, 620, 18);
+        _subtitleLabel.Bounds = new Rectangle(46, 32, titleWidth, 18);
         _subtitleLabel.MouseDown += TitleBarMouseDown;
 
         _closeButton.Icon = IconKind.Close;
@@ -206,6 +241,69 @@ public sealed class SettingsDialog : Form
         _header.Controls.Add(_titleLabel);
         _header.Controls.Add(_subtitleLabel);
         _header.Controls.Add(_closeButton);
+        BuildHeaderSearch();
+    }
+
+    private void BuildHeaderSearch()
+    {
+        _searchHost.Name = "SettingsSearchHost";
+        _searchHost.BackColor = Theme.Canvas;
+        _searchHost.Bounds = new Rectangle(
+            DesignWidth - 42 - 12 - SearchFieldWidth,
+            (58 - SearchFieldHeight) / 2,
+            SearchFieldWidth,
+            SearchFieldHeight);
+        _searchHost.Padding = new Padding(30, 6, 30, 5);
+        _searchHost.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var focused = _searchField.Focused;
+            var rect = new Rectangle(0, 0, _searchHost.Width - 1, _searchHost.Height - 1);
+            ThemePainter.FillRounded(g, rect, 8, Theme.Canvas);
+            ThemePainter.DrawRounded(g, rect, 8, focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
+
+            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var iconSize = Math.Max(12, (int)Math.Round(15 * scale));
+            var iconRect = new Rectangle(
+                (int)Math.Round(10 * scale),
+                (_searchHost.Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            Icons.Draw(g, IconKind.Search, iconRect, focused ? Theme.Accent : Theme.TextMuted, 1.45f);
+        };
+        _searchHost.Click += (_, _) => FocusSearch();
+
+        _searchField.Name = "SettingsSearchField";
+        _searchField.BorderStyle = BorderStyle.None;
+        _searchField.BackColor = Theme.Canvas;
+        _searchField.ForeColor = Theme.Text;
+        _searchField.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        _searchField.Dock = DockStyle.Fill;
+        _searchField.AccessibleRole = AccessibleRole.Text;
+        _searchField.TextChanged += (_, _) =>
+        {
+            if (!_suppressSearchEvents)
+            {
+                ApplySearch();
+            }
+        };
+        _searchField.GotFocus += (_, _) => _searchHost.Invalidate();
+        _searchField.LostFocus += (_, _) => _searchHost.Invalidate();
+
+        _searchClearButton.Name = "SettingsSearchClearButton";
+        _searchClearButton.Icon = IconKind.Close;
+        _searchClearButton.ShowBorder = false;
+        _searchClearButton.CornerRadius = 4;
+        _searchClearButton.BackColor = Theme.Canvas;
+        _searchClearButton.TabStop = false;
+        _searchClearButton.Visible = false;
+        _searchClearButton.Bounds = new Rectangle(SearchFieldWidth - 26, 5, 22, 22);
+        _searchClearButton.Click += (_, _) => ClearSearch(focusField: true);
+
+        _searchHost.Controls.Add(_searchField);
+        _searchHost.Controls.Add(_searchClearButton);
+        _header.Controls.Add(_searchHost);
     }
 
     private void BuildNav()
@@ -233,7 +331,14 @@ public sealed class SettingsDialog : Form
                 Bounds = new Rectangle(10, 12 + i * 40, NavWidth - 20, 34),
             };
             var index = i;
-            button.Click += (_, _) => SelectSection(index);
+            button.Click += (_, _) =>
+            {
+                if (_searchActive || _searchField.TextLength > 0)
+                {
+                    ClearQuerySilently();
+                }
+                SelectSection(index);
+            };
             _navButtons.Add(button);
             _navPanel.Controls.Add(button);
         }
@@ -270,6 +375,46 @@ public sealed class SettingsDialog : Form
         BuildAppearanceSection(width);
         BuildPerformanceSection(width);
         BuildSystemSection(width);
+    }
+
+    private void BuildResults()
+    {
+        _resultsPanel.Name = "SettingsSearchResultsPanel";
+        _resultsPanel.Dock = DockStyle.Fill;
+        _resultsPanel.BackColor = Theme.Bg;
+        _resultsPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
+        _resultsPanel.Visible = false;
+
+        _searchStatusLabel.Name = "SettingsSearchStatus";
+        _searchStatusLabel.Dock = DockStyle.Top;
+        _searchStatusLabel.Height = 22;
+        _searchStatusLabel.AutoSize = false;
+        _searchStatusLabel.AutoEllipsis = true;
+        _searchStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _searchStatusLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        _searchStatusLabel.BackColor = Theme.Bg;
+        _searchStatusLabel.ForeColor = Theme.TextMuted;
+        _searchStatusLabel.LiveSetting = AutomationLiveSetting.Polite;
+
+        _searchEmptyLabel.Name = "SettingsSearchEmpty";
+        _searchEmptyLabel.Dock = DockStyle.Fill;
+        _searchEmptyLabel.AutoSize = false;
+        _searchEmptyLabel.TextAlign = ContentAlignment.MiddleCenter;
+        _searchEmptyLabel.Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        _searchEmptyLabel.BackColor = Theme.Bg;
+        _searchEmptyLabel.ForeColor = Theme.TextMuted;
+        _searchEmptyLabel.Visible = false;
+        _searchEmptyLabel.LiveSetting = AutomationLiveSetting.Polite;
+
+        _searchResultsView.Name = "SettingsSearchResults";
+        _searchResultsView.Dock = DockStyle.Fill;
+        _searchResultsView.BackColor = Theme.Bg;
+        _searchResultsView.Visible = false;
+        _searchResultsView.EntryActivated += (_, entry) => RevealSearchEntry(entry);
+
+        _resultsPanel.Controls.Add(_searchEmptyLabel);
+        _resultsPanel.Controls.Add(_searchResultsView);
+        _resultsPanel.Controls.Add(_searchStatusLabel);
     }
 
     private void AddToSection(Control control, int section)
@@ -386,13 +531,13 @@ public sealed class SettingsDialog : Form
     {
         AddRowLabels("RenderCacheBudget", "RenderCacheBudgetDesc", width, 0, section: 2);
         BeginGroupRow();
-        var budgets = new[] { 64, 128, 256, 512 };
-        foreach (var mb in budgets)
+        foreach (var mb in CacheBudgets)
         {
-            var button = new ToolButton { ShowBorder = true, Tag = mb };
+            var budget = mb;
+            var button = new ToolButton { ShowBorder = true, Tag = budget };
             button.Click += (_, _) =>
             {
-                _settings.RenderCacheBudgetMb = mb;
+                _settings.RenderCacheBudgetMb = budget;
                 _onSettingsSaved();
                 RefreshContent();
             };
@@ -547,11 +692,28 @@ public sealed class SettingsDialog : Form
     private void SelectSection(int index)
     {
         _activeSection = Math.Clamp(index, 0, SectionCount - 1);
+        ApplySectionVisibility();
+        RefreshContent();
+    }
+
+    private void ApplySectionVisibility()
+    {
         foreach (Control control in _bodyPanel.Controls)
         {
-            control.Visible = _sectionOf.TryGetValue(control, out var section) && section == _activeSection;
+            var visible = !_searchActive
+                && _sectionOf.TryGetValue(control, out var section)
+                && section == _activeSection;
+            if (control == _defaultPdfHint)
+            {
+                // RefreshContent owns the hint visibility and its state.
+                if (!visible)
+                {
+                    control.Visible = false;
+                }
+                continue;
+            }
+            control.Visible = visible;
         }
-        RefreshContent();
     }
 
     private void SelectTheme(AppTheme theme)
@@ -572,6 +734,291 @@ public sealed class SettingsDialog : Form
         RefreshContent();
     }
 
+    // --- Search -------------------------------------------------------------
+
+    internal UndoableTextBox SearchField => _searchField;
+
+    internal ToolButton SearchClearButton => _searchClearButton;
+
+    internal SettingsSearchResultsView ResultsView => _searchResultsView;
+
+    internal Label SearchStatusLabel => _searchStatusLabel;
+
+    internal Label SearchEmptyLabel => _searchEmptyLabel;
+
+    internal bool SearchActive => _searchActive;
+
+    internal int ActiveSection => _activeSection;
+
+    internal IReadOnlyList<SettingsSearchEntry> SearchResults => _searchResults;
+
+    internal bool BodyPanelVisible => _bodyPanel.Visible;
+
+    internal bool ResultsPanelVisible => _resultsPanel.Visible;
+
+    internal Control SearchHost => _searchHost;
+
+    internal Control ResultsPanel => _resultsPanel;
+
+    internal bool FocusSearch()
+    {
+        if (IsDisposed || !Visible || !_searchField.CanFocus)
+        {
+            return false;
+        }
+        _searchField.Focus();
+        _searchField.SelectAll();
+        return _searchField.Focused;
+    }
+
+    private void ApplySearch()
+    {
+        if (_suppressSearchEvents)
+        {
+            return;
+        }
+
+        UpdateSearchChrome();
+        var active = SettingsSearch.Tokenize(_searchField.Text).Count > 0;
+        if (!active)
+        {
+            if (_searchActive)
+            {
+                _searchActive = false;
+                _searchResults = Array.Empty<SettingsSearchEntry>();
+                _searchResultsView.SetEntries(_searchResults);
+                _resultsPanel.Visible = false;
+                _bodyPanel.Visible = true;
+                _activeSection = Math.Clamp(_sectionBeforeSearch, 0, SectionCount - 1);
+                ApplySectionVisibility();
+                RefreshContent();
+                _bodyPanel.AutoScrollPosition = _bodyScrollBeforeSearch;
+                UpdateSearchResultStatus(announce: false);
+            }
+            else
+            {
+                _searchResults = Array.Empty<SettingsSearchEntry>();
+                _searchResultsView.SetEntries(_searchResults);
+                _resultsPanel.Visible = false;
+                _bodyPanel.Visible = true;
+            }
+            UpdateSearchChrome();
+            return;
+        }
+
+        if (!_searchActive)
+        {
+            _searchActive = true;
+            _sectionBeforeSearch = _activeSection;
+            var scroll = _bodyPanel.AutoScrollPosition;
+            _bodyScrollBeforeSearch = new Point(Math.Max(0, -scroll.X), Math.Max(0, -scroll.Y));
+        }
+
+        _searchResults = SettingsSearch.Filter(_searchField.Text, Strings.Get, ExtraSearchTexts);
+        _searchResultsView.SetEntries(_searchResults);
+        _resultsPanel.Visible = true;
+        _bodyPanel.Visible = false;
+        UpdateSearchResultStatus(announce: true);
+        UpdateSearchChrome();
+    }
+
+    private static IEnumerable<string> ExtraSearchTexts(SettingsSearchEntry entry)
+    {
+        if (entry.Id == "performance.renderCache")
+        {
+            foreach (var mb in CacheBudgets)
+            {
+                yield return Strings.Format("CacheMbFormat", mb);
+            }
+        }
+    }
+
+    private void UpdateSearchChrome()
+    {
+        _searchClearButton.Visible = _searchField.TextLength > 0;
+        _searchHost.Invalidate();
+    }
+
+    private void UpdateSearchResultStatus(bool announce)
+    {
+        if (!_searchActive)
+        {
+            _searchStatusLabel.Text = string.Empty;
+            _searchEmptyLabel.Text = string.Empty;
+            _searchEmptyLabel.Visible = false;
+            _searchResultsView.Visible = false;
+            return;
+        }
+
+        var count = _searchResults.Count;
+        _searchStatusLabel.Text = count == 1
+            ? Strings.Get("SettingsSearchResultOne")
+            : Strings.Format("SettingsSearchResultMany", count);
+        _searchEmptyLabel.Text = Strings.Get("SettingsSearchEmpty");
+        var empty = count == 0;
+        _searchEmptyLabel.Visible = empty;
+        _searchResultsView.Visible = !empty;
+
+        if (announce && _searchStatusLabel.IsHandleCreated)
+        {
+            _searchStatusLabel.AccessibilityObject.RaiseLiveRegionChanged();
+            if (empty && _searchEmptyLabel.IsHandleCreated)
+            {
+                _searchEmptyLabel.AccessibilityObject.RaiseLiveRegionChanged();
+            }
+        }
+    }
+
+    private void ClearQuerySilently()
+    {
+        _suppressSearchEvents = true;
+        _searchField.Text = string.Empty;
+        _suppressSearchEvents = false;
+        _searchActive = false;
+        _searchResults = Array.Empty<SettingsSearchEntry>();
+        _searchResultsView.SetEntries(_searchResults);
+        _resultsPanel.Visible = false;
+        _bodyPanel.Visible = true;
+        UpdateSearchResultStatus(announce: false);
+        UpdateSearchChrome();
+    }
+
+    private void ClearSearch(bool focusField)
+    {
+        if (_searchField.TextLength > 0)
+        {
+            _suppressSearchEvents = true;
+            _searchField.Text = string.Empty;
+            _suppressSearchEvents = false;
+        }
+        ApplySearch();
+        if (focusField && Visible)
+        {
+            FocusSearch();
+        }
+    }
+
+    internal bool ActivateSelectedSearchResult()
+    {
+        var entry = _searchResultsView.SelectedEntry;
+        if (entry is null)
+        {
+            return false;
+        }
+        RevealSearchEntry(entry);
+        return true;
+    }
+
+    private void RevealSearchEntry(SettingsSearchEntry entry)
+    {
+        var targetSection = Math.Clamp(entry.Section, 0, SectionCount - 1);
+        _sectionBeforeSearch = targetSection;
+        _bodyScrollBeforeSearch = Point.Empty;
+        ClearQuerySilently();
+        SelectSection(targetSection);
+        var target = MainControlForEntry(entry.Id);
+        if (target is not null)
+        {
+            target.Visible = true;
+            _bodyPanel.ScrollControlIntoView(target);
+            target.Focus();
+        }
+    }
+
+    private Control? MainControlForEntry(string entryId)
+    {
+        switch (entryId)
+        {
+            case "general.restoreSession":
+                return _restoreSessionBtn;
+            case "general.rememberPage":
+                return _rememberPosBtn;
+            case "general.closeBehavior":
+                return ActiveCloseBehaviorButton();
+            case "general.autoUpdate":
+                return _autoUpdateBtn;
+            case "general.welcomeGuide":
+                return _welcomeGuideBtn;
+            case "appearance.theme":
+                return _themeCards.FirstOrDefault(card => card.CardTheme == Theme.CurrentTheme)
+                    ?? _themeCards.FirstOrDefault();
+            case "appearance.accentTint":
+                return _tintCards.FirstOrDefault(card => string.Equals(card.TintId, Theme.CurrentTint, StringComparison.Ordinal))
+                    ?? _tintCards.FirstOrDefault();
+            case "appearance.language":
+                return ActiveLanguageButton() ?? _langButtons.FirstOrDefault();
+            case "performance.renderCache":
+                return _cacheButtons.FirstOrDefault(button => button.Tag is int mb && mb == _settings.RenderCacheBudgetMb)
+                    ?? _cacheButtons.FirstOrDefault();
+            case "system.defaultPdf":
+                return _defaultPdfBtn;
+            default:
+                return null;
+        }
+    }
+
+    private ToolButton? ActiveCloseBehaviorButton()
+    {
+        var current = CloseBehaviors.Normalize(_settings.CloseBehavior);
+        return _closeBehaviorButtons.FirstOrDefault(button => string.Equals(button.Tag as string, current, StringComparison.Ordinal))
+            ?? _closeBehaviorButtons.FirstOrDefault();
+    }
+
+    private ToolButton? ActiveLanguageButton()
+    {
+        for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
+        {
+            if (Strings.Current.Equals(Languages.All[i]))
+            {
+                return _langButtons[i];
+            }
+        }
+        return _langButtons.FirstOrDefault();
+    }
+
+    internal bool HandleDialogKeyDown(Keys keyCode)
+    {
+        if (keyCode == Keys.Escape)
+        {
+            if (_searchField.TextLength > 0)
+            {
+                ClearSearch(focusField: true);
+            }
+            else
+            {
+                Close();
+            }
+            return true;
+        }
+
+        if (keyCode == Keys.Enter)
+        {
+            if (_searchActive)
+            {
+                if (_searchResults.Count > 0)
+                {
+                    ActivateSelectedSearchResult();
+                }
+                return true;
+            }
+            if (ActiveControl is not ToolButton)
+            {
+                Close();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal void RefreshContentForTest() => RefreshContent();
+
+    internal void SelectLanguageForTest(Lang language) => SelectLanguage(language);
+
+    internal void SetActiveSectionForTest(int section) => SelectSection(section);
+
+    internal Control? MainControlForEntryForTest(string entryId) => MainControlForEntry(entryId);
+
     // --- Content refresh ----------------------------------------------------
 
     private void RefreshContent()
@@ -590,6 +1037,17 @@ public sealed class SettingsDialog : Form
         }
         _footerLabel.BackColor = Theme.Surface;
 
+        _searchHost.BackColor = Theme.Canvas;
+        _searchField.BackColor = Theme.Canvas;
+        _searchField.ForeColor = Theme.Text;
+        _searchClearButton.BackColor = Theme.Canvas;
+        _resultsPanel.BackColor = Theme.Bg;
+        _searchStatusLabel.BackColor = Theme.Bg;
+        _searchStatusLabel.ForeColor = Theme.TextMuted;
+        _searchEmptyLabel.BackColor = Theme.Bg;
+        _searchEmptyLabel.ForeColor = Theme.TextMuted;
+        _searchResultsView.BackColor = Theme.Bg;
+
         _titleLabel.BackColor = Theme.Surface;
         _titleLabel.Text = Strings.Get("Settings");
         _titleLabel.ForeColor = Theme.Text;
@@ -598,6 +1056,13 @@ public sealed class SettingsDialog : Form
         _subtitleLabel.ForeColor = Theme.TextMuted;
         _closeButton.BackColor = Theme.Surface;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
+
+        _searchField.CueText = Strings.Get("SettingsSearchPlaceholder");
+        _searchField.AccessibleName = Strings.Get("SettingsSearchLabel");
+        _searchClearButton.AccessibleName = Strings.Get("SettingsSearchClear");
+        _searchResultsView.RefreshLocalization();
+        _searchHost.Invalidate();
+        _searchClearButton.Invalidate();
 
         var navKeys = new[] { "SettingsNavGeneral", "SettingsNavAppearance", "SettingsNavPerformance", "SettingsNavSystem" };
         for (var i = 0; i < _navButtons.Count; i++)
@@ -706,6 +1171,16 @@ public sealed class SettingsDialog : Form
         _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
         _footerLabel.ForeColor = Theme.TextMuted;
 
+        if (_searchActive && SettingsSearch.Tokenize(_searchField.Text).Count > 0)
+        {
+            _searchResults = SettingsSearch.Filter(_searchField.Text, Strings.Get, ExtraSearchTexts);
+            _searchResultsView.SetEntries(_searchResults);
+            UpdateSearchResultStatus(announce: true);
+        }
+        UpdateSearchChrome();
+        _resultsPanel.Invalidate(true);
+        _searchHost.Invalidate();
+
         foreach (Control control in Controls)
         {
             control.Invalidate();
@@ -758,16 +1233,52 @@ public sealed class SettingsDialog : Form
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.KeyCode is Keys.Escape or Keys.Enter)
+        if ((e.KeyCode is Keys.Escape or Keys.Enter) && HandleDialogKeyDown(e.KeyCode))
         {
-            // Enter on a focused control activates it; Escape always closes.
-            if (e.KeyCode == Keys.Escape || ActiveControl is not ToolButton)
-            {
-                Close();
-                e.Handled = true;
-            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
         }
         base.OnKeyDown(e);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (HandleCommandKey(keyData))
+        {
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    internal bool HandleCommandKey(Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            FocusSearch();
+            return true;
+        }
+
+        if (_searchActive)
+        {
+            if (keyData == Keys.Down)
+            {
+                _searchResultsView.MoveSelection(1);
+                return true;
+            }
+            if (keyData == Keys.Up)
+            {
+                _searchResultsView.MoveSelection(-1);
+                return true;
+            }
+            if (keyData == Keys.Enter)
+            {
+                ActivateSelectedSearchResult();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -804,8 +1315,12 @@ public sealed class SettingsDialog : Form
             CardTheme = theme;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.RadioButton;
             MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
             MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
+            GotFocus += (_, _) => Invalidate();
+            LostFocus += (_, _) => Invalidate();
         }
 
         public AppTheme CardTheme { get; }
@@ -854,6 +1369,20 @@ public sealed class SettingsDialog : Form
             {
                 Icons.Draw(e.Graphics, IconKind.Check, new Rectangle(rect.Width - 22, (rect.Height - 14) / 2, 14, 14), Theme.Accent);
             }
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -1, -1), 8, Theme.Accent, 1.6f);
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Space or Keys.Enter)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+            }
+            base.OnKeyDown(e);
         }
     }
 
@@ -868,8 +1397,12 @@ public sealed class SettingsDialog : Form
             TintId = tintId;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.RadioButton;
             MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
             MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
+            GotFocus += (_, _) => Invalidate();
+            LostFocus += (_, _) => Invalidate();
         }
 
         public string TintId { get; }
@@ -918,6 +1451,20 @@ public sealed class SettingsDialog : Form
                 textRect,
                 _active ? Theme.Accent : Theme.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -1, -1), 8, Theme.Accent, 1.6f);
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Space or Keys.Enter)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+            }
+            base.OnKeyDown(e);
         }
     }
 }
