@@ -25,6 +25,7 @@ public sealed class SettingsDialog : Form
     private const int NavWidth = 178;
     private const int BodyPaddingX = 24;
     private const int SectionCount = 4;
+    private const int SectionIntroHeight = 56;
     private const int SearchFieldWidth = 280;
     private const int SearchFieldHeight = 32;
 
@@ -375,6 +376,11 @@ public sealed class SettingsDialog : Form
         BuildAppearanceSection(width);
         BuildPerformanceSection(width);
         BuildSystemSection(width);
+
+        AddSectionIntro(0, "SettingsNavGeneral", "SettingsNavGeneralDesc", width);
+        AddSectionIntro(1, "SettingsNavAppearance", "SettingsNavAppearanceDesc", width);
+        AddSectionIntro(2, "SettingsNavPerformance", "SettingsNavPerformanceDesc", width);
+        AddSectionIntro(3, "SettingsNavSystem", "SettingsNavSystemDesc", width);
     }
 
     private void BuildResults()
@@ -421,6 +427,52 @@ public sealed class SettingsDialog : Form
     {
         _sectionOf[control] = section;
         _bodyPanel.Controls.Add(control);
+    }
+
+    /// <summary>
+    /// Title and one-line purpose at the top of a section. Rows are authored
+    /// with absolute offsets, so every control already assigned to the section
+    /// moves down by <see cref="SectionIntroHeight"/> first.
+    /// </summary>
+    private void AddSectionIntro(int section, string titleKey, string descKey, int width)
+    {
+        var owned = new List<Control>();
+        foreach (var pair in _sectionOf)
+        {
+            if (pair.Value == section)
+            {
+                owned.Add(pair.Key);
+            }
+        }
+        foreach (var control in owned)
+        {
+            control.Top += SectionIntroHeight;
+        }
+
+        var title = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Theme.Bg,
+            Font = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = Theme.Accent,
+            Bounds = new Rectangle(0, 0, width, 24),
+        };
+        var desc = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Theme.Bg,
+            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = Theme.TextMuted,
+            Bounds = new Rectangle(0, 24, width, 18),
+        };
+        _localizedLabels.Add((title, titleKey));
+        _localizedLabels.Add((desc, descKey));
+        AddToSection(title, section);
+        AddToSection(desc, section);
     }
 
     private void BuildGeneralSection(int width)
