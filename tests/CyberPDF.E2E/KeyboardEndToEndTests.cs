@@ -16,11 +16,12 @@ namespace CyberPDF.E2E;
 /// Everywhere, FlaUI layer): Ctrl+Plus/Minus zoom proven on the status-bar
 /// zoom label, PageViewer Home/End scroll keys proven on the page label,
 /// and the Ctrl+T / Ctrl+Tab / Ctrl+W / Ctrl+Shift+T tab lifecycle proven
-/// on the window title. Chords are delivered by posted window messages to
-/// the focused child (with FlaUI SendInput as the alternating attempt),
-/// because this shared desktop's foreground is routinely stolen by other
-/// agents' windows. Dialogs (About F1, Settings Ctrl+,) are NOT driven:
-/// see the note at the zoom phase and SUITE-KEYBOARD.md CP-KB-001.
+/// on the window title, plus the About (F1) and Settings (Ctrl+,) dialogs
+/// opened and closed with Escape. Chords are delivered by posted window
+/// messages to the focused child (with FlaUI SendInput as the alternating
+/// attempt), because this shared desktop's foreground is routinely stolen by
+/// other agents' windows. The dialogs are located by native HWND because this
+/// host's UIA top-level tree does not expose them (CP-KB-001).
 /// </summary>
 public sealed class KeyboardEndToEndTests : IDisposable
 {
@@ -81,17 +82,6 @@ public sealed class KeyboardEndToEndTests : IDisposable
             () => pageLabel.Name.Contains("Page 1 of 2", StringComparison.Ordinal),
             "first page is rendered");
 
-        // NOTE: F1-to-About is deliberately NOT driven here. In this shared
-        // desktop environment the About dialog could not be made to appear
-        // via SendInput, AttachThreadInput foreground tricks, posted mouse
-        // messages, UIA Invoke/LegacyIAccessible, or SendMessage WM_KEYDOWN
-        // to the focused child (all attempted; the main window stayed
-        // enabled with no extra top-level window), while the same harness
-        // delivers Ctrl+G/Ctrl+F in ReaderEndToEndTests. The F1 handler and
-        // the dialog Escape handler are pinned by the static inventory
-        // instead; see SUITE-KEYBOARD.md (CP-KB-001, open, environment-
-        // blocked rather than app-proven).
-
         // All remaining chords go to the focused child's window procedure
         // via SendMessage: synthesized global keystrokes land on whichever
         // window holds OS foreground, which other agents keep stealing on
@@ -103,6 +93,61 @@ public sealed class KeyboardEndToEndTests : IDisposable
             var hwnd = GetFocusedChildHwnd(mainHwnd);
             return hwnd != IntPtr.Zero ? hwnd : mainHwnd;
         }
+
+        // Dialogs: F1 opens About and Ctrl+, opens Settings. Both are real
+        // windows, but this host's UIA top-level enumeration does not expose
+        // them (CP-KB-001 probe, 2026-12-17: the native window exists, is
+        // visible, and UIA reaches it by handle), so they are located by HWND
+        // and driven with posted key messages like the other chords.
+        var processId = (uint)window.Properties.ProcessId.ValueOrDefault;
+        HashSet<IntPtr> VisibleWindows() => VisibleTopLevelWindows(processId);
+
+        // The Settings dialog has no window caption, so a new visible HWND is
+        // what identifies a dialog; each caller then asserts something about it.
+        IntPtr WaitForNewWindow(HashSet<IntPtr> known, string what)
+        {
+            var found = IntPtr.Zero;
+            WaitUntil(() =>
+            {
+                found = VisibleWindows().FirstOrDefault(h => !known.Contains(h));
+                return found != IntPtr.Zero;
+            }, what);
+            return found;
+        }
+
+        var knownWindows = VisibleWindows();
+        SendKey(FocusedHwnd(), 0x70); // F1
+        var aboutHwnd = WaitForNewWindow(knownWindows, "the About dialog appears after F1");
+        Assert.Contains("About", GetWindowTextOf(aboutHwnd), StringComparison.OrdinalIgnoreCase);
+        SendKey(aboutHwnd, 0x1B); // Escape
+        WaitUntil(() => !VisibleWindows().Contains(aboutHwnd), "the About dialog closes on Escape");
+
+        // Let the main window finish re-enabling after the modal about closes,
+        // then retry the chord if the first posted message lands too early.
+        Thread.Sleep(800);
+        knownWindows = VisibleWindows();
+        IntPtr settingsHwnd = IntPtr.Zero;
+        for (var attempt = 0; attempt < 5 && settingsHwnd == IntPtr.Zero; attempt++)
+        {
+            // Posted messages do not carry the Ctrl state into ProcessCmdKey
+            // (the trace showed a bare Oemcomma), so alternate with real input.
+            if (attempt % 2 == 0)
+            {
+                SendChord(FocusedHwnd(), 0xBC, 0x11); // Ctrl+,
+            }
+            else
+            {
+                app2.BringToFront();
+                Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, (VirtualKeyShort)0xBC);
+            }
+            Thread.Sleep(700);
+            settingsHwnd = VisibleWindows().FirstOrDefault(h => !knownWindows.Contains(h));
+        }
+        Assert.NotEqual(IntPtr.Zero, settingsHwnd);
+        var settingsElement = app2.Desktop.Automation.FromHandle(settingsHwnd);
+        Assert.NotNull(settingsElement.FindFirstDescendant(cf => cf.ByAutomationId("SettingsSearchField")));
+        SendKey(settingsHwnd, 0x1B); // Escape
+        WaitUntil(() => !VisibleWindows().Contains(settingsHwnd), "the Settings dialog closes on Escape");
         void ChordUntil(Func<bool> done, string what, Action send)
         {
             for (var attempt = 0; attempt < 4 && !done(); attempt++)
@@ -358,5 +403,37 @@ public sealed class KeyboardEndToEndTests : IDisposable
         _output.WriteLine(_profile.Describe());
         throw new XunitException(
             $"{description} did not happen within {UiTimeout.TotalSeconds:0}s.{detail}{Environment.NewLine}{_profile.Describe()}");
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
+
+    // The UIA tree of this shared desktop does not list every top-level window,
+    // so dialogs are found by walking the process's real HWNDs.
+    private static HashSet<IntPtr> VisibleTopLevelWindows(uint processId)
+    {
+        var result = new HashSet<IntPtr>();
+        EnumWindows((hwnd, lparam) =>
+        {
+            _ = GetWindowThreadProcessId(hwnd, out var owner);
+            if (owner == processId && IsWindowVisible(hwnd)) result.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
+
+    private static string GetWindowTextOf(IntPtr hwnd)
+    {
+        var text = new System.Text.StringBuilder(256);
+        _ = GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
     }
 }
