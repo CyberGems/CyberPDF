@@ -414,7 +414,7 @@ public sealed class KeyboardEndToEndTests : IDisposable
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
+    private static extern int GetWindowText(IntPtr hWnd, [System.Runtime.InteropServices.Out] char[] text, int maxCount);
 
     // The UIA tree of this shared desktop does not list every top-level window,
     // so dialogs are found by walking the process's real HWNDs.
@@ -432,8 +432,8 @@ public sealed class KeyboardEndToEndTests : IDisposable
 
     private static string GetWindowTextOf(IntPtr hwnd)
     {
-        var text = new System.Text.StringBuilder(256);
-        _ = GetWindowText(hwnd, text, text.Capacity);
-        return text.ToString();
+        var buffer = new char[256];
+        var length = GetWindowText(hwnd, buffer, buffer.Length);
+        return new string(buffer, 0, Math.Max(0, length));
     }
 }
