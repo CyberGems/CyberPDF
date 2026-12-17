@@ -304,5 +304,12 @@
   "AccentTintAmber": "Ambra",
   "AccentTintCoral": "Corallo",
   "AccentTintRose": "Rosa",
-  "AccentTintSilver": "Argento"
+  "AccentTintSilver": "Argento",
+  "SettingsSearchLabel": "Cerca nelle impostazioni",
+  "SettingsSearchPlaceholder": "Cerca nelle impostazioni…",
+  "SettingsSearchClear": "Cancella ricerca",
+  "SettingsSearchResultOne": "1 impostazione corrisponde",
+  "SettingsSearchResultMany": "{0} impostazioni corrispondono",
+  "SettingsSearchEmpty": "Nessuna impostazione corrisponde alla ricerca.",
+  "SettingsSearchResultsLabel": "Risultati della ricerca"
 }

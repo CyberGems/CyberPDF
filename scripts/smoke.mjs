@@ -105,6 +105,39 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
+const settingsDialogPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/SettingsDialog.cs");
+const settingsSearchHelperPath = resolve(import.meta.dirname, "../src/CyberPDF.Common/Settings/SettingsSearch.cs");
+const settingsResultsViewPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/SettingsSearchResultsView.cs");
+const settingsDialogSource = existsSync(settingsDialogPath) ? readFileSync(settingsDialogPath, "utf8") : "";
+const settingsSearchHelperSource = existsSync(settingsSearchHelperPath) ? readFileSync(settingsSearchHelperPath, "utf8") : "";
+const settingsResultsViewSource = existsSync(settingsResultsViewPath) ? readFileSync(settingsResultsViewPath, "utf8") : "";
+check("settings search helper exists", existsSync(settingsSearchHelperPath));
+check(
+  "settings search helper normalizes, tokenizes and filters",
+  settingsSearchHelperSource.includes("Normalize")
+    && settingsSearchHelperSource.includes("Tokenize")
+    && settingsSearchHelperSource.includes("Filter")
+    && settingsSearchHelperSource.includes("SettingsSearchEntry"));
+check("settings results view exists", existsSync(settingsResultsViewPath));
+check(
+  "settings dialog exposes pinned search field with clear button and live status",
+  settingsDialogSource.includes("SettingsSearchField")
+    && settingsDialogSource.includes("SettingsSearchClearButton")
+    && settingsDialogSource.includes("SettingsSearchEmpty")
+    && settingsDialogSource.includes("SettingsSearchResultMany")
+    && settingsDialogSource.includes("UndoableTextBox")
+    && settingsDialogSource.includes("SettingsSearch.Filter")
+    && settingsDialogSource.includes("LiveSetting = AutomationLiveSetting.Polite")
+    && settingsResultsViewSource.includes("EntryActivated"));
+check(
+  "settings search keyboard routes Ctrl+F, arrows, Enter and layered Escape",
+  settingsDialogSource.includes("keyData == (Keys.Control | Keys.F)")
+    && settingsDialogSource.includes("keyData == Keys.Down")
+    && settingsDialogSource.includes("keyData == Keys.Up")
+    && settingsDialogSource.includes("keyData == Keys.Enter")
+    && settingsDialogSource.includes("if (_searchField.TextLength > 0)")
+    && settingsDialogSource.includes("HandleDialogKeyDown"));
+
 const onboardingDialogPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/OnboardingDialog.cs");
 const onboardingMainPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.Onboarding.cs");
 const trayControllerPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Services/TrayController.cs");

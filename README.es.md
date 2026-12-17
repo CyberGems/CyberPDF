@@ -61,7 +61,9 @@
 
 ## 👋 Introducción
 
-CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación. Tres temas con 8 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
+CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación.
+
+Tres temas con 8 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
 *Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Tus PDF y anotaciones se quedan en tu equipo. CyberPDF se conecta a GitHub para comprobar si hay actualizaciones o descargar una cuando lo pides. Puedes desactivar las comprobaciones automáticas en Ajustes.*
 
@@ -81,7 +83,9 @@ Consulta la galería completa de capturas en [cybergems.org](https://cybergems.o
 
 ## 📕 ¿Por qué CyberPDF?
 
-Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF mantiene el acceso directo a PDFium e incluye pestañas, resaltados de texto, marcadores personales, búsqueda, impresión y enlaces clicables. El motor pinta directamente en el mapa de bits que dibuja la ventana, las páginas se generan en franjas horizontales, un único hilo serializado atiende todas las peticiones, solo se dibuja lo visible y los renders obsoletos se descartan en cuanto cambia el zoom o el tamaño.
+Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF mantiene el acceso directo a PDFium e incluye pestañas, resaltados de texto, marcadores personales, búsqueda, impresión y enlaces clicables.
+
+El motor pinta directamente en el mapa de bits que dibuja la ventana, las páginas se generan en franjas horizontales, un único hilo serializado atiende todas las peticiones, solo se dibuja lo visible y los renders obsoletos se descartan en cuanto cambia el zoom o el tamaño.
 
 ---
 
@@ -102,6 +106,7 @@ Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usa
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
 - Tres temas con 8 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro), cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
+- Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la cabecera (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
 - Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
 - Una sola ventana por sesión: abrir otro PDF crea una pestaña nueva en la ventana activa
@@ -248,6 +253,9 @@ CyberPDF.exe --shot salida.png documento.pdf
 | `F11` | Maximizar / restaurar |
 | `Alt+M` | Abrir el menú Más |
 | `Ctrl+,` | Abrir Ajustes |
+| `Ctrl+F` (en Ajustes) | Buscar ajustes |
+| `Flecha arriba` / `Flecha abajo` / `Enter` (en resultados de Ajustes) | Moverse por los resultados y abrir el ajuste seleccionado |
+| `Esc` (en Ajustes) | Limpiar la búsqueda y luego cerrar Ajustes |
 | `F1` | Acerca de CyberPDF |
 | `Av Pág` / `Re Pág` | Desplazar una pantalla o cambiar de página |
 | `Inicio` / `Fin` | Principio / final del documento |

@@ -304,5 +304,12 @@
   "AccentTintAmber": "Bernstein",
   "AccentTintCoral": "Koralle",
   "AccentTintRose": "Rosé",
-  "AccentTintSilver": "Silber"
+  "AccentTintSilver": "Silber",
+  "SettingsSearchLabel": "Einstellungen durchsuchen",
+  "SettingsSearchPlaceholder": "Einstellungen durchsuchen…",
+  "SettingsSearchClear": "Suche löschen",
+  "SettingsSearchResultOne": "1 Einstellung passt",
+  "SettingsSearchResultMany": "{0} Einstellungen passen",
+  "SettingsSearchEmpty": "Keine Einstellung passt zu deiner Suche.",
+  "SettingsSearchResultsLabel": "Suchergebnisse"
 }

@@ -26,6 +26,8 @@ const INVENTORY = [
   { chord: 'Ctrl+Plus/Minus/0', scope: 'zoom in/out/reset', source: main, anchors: ['case Keys.Oemplus or Keys.Add when e.Control:', 'case Keys.OemMinus or Keys.Subtract when e.Control:', 'case Keys.D0 when e.Control:'] },
   { chord: 'Ctrl+R / Alt+R', scope: 'rotate page', source: main, anchors: ['case Keys.R when e.Control:', 'case Keys.R when e.Alt:'] },
   { chord: 'Ctrl+F', scope: 'search', source: main, anchors: ['case Keys.F when e.Control:'] },
+  { chord: 'Ctrl+F', scope: 'settings search', source: settingsDialog, anchors: ['keyData == (Keys.Control | Keys.F)'] },
+  { chord: 'ArrowUp/ArrowDown/Enter', scope: 'settings search results', source: settingsDialog, anchors: ['keyData == Keys.Down', 'keyData == Keys.Up', 'keyData == Keys.Enter'] },
   { chord: 'Ctrl+G', scope: 'page jump', source: main, anchors: ['case Keys.G when e.Control:'] },
   { chord: 'Ctrl+,', scope: 'settings dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
   { chord: 'F1', scope: 'about dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.F1:'] },
@@ -38,7 +40,7 @@ const INVENTORY = [
   { chord: 'Enter/Escape', scope: 'search field commit/clear layering', source: main, anchors: ['case Keys.Enter:', 'case Keys.Escape:'] },
   { chord: 'PageDown/Home/End', scope: 'page viewer scroll keys', source: pageViewer, anchors: ['case Keys.PageDown:', 'case Keys.Home:', 'case Keys.End:'] },
   { chord: 'Escape/Enter', scope: 'about dialog close keys', source: about, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
-  { chord: 'Escape/Enter', scope: 'settings dialog close keys', source: settingsDialog, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
+  { chord: 'Escape/Enter', scope: 'settings dialog close keys and layered search clear', source: settingsDialog, anchors: ['if ((e.KeyCode is Keys.Escape or Keys.Enter) && HandleDialogKeyDown(e.KeyCode))', 'if (_searchField.TextLength > 0)', 'if (_searchActive)'] },
   { chord: 'Escape/Space', scope: 'close-confirmation cancel/quit', source: closeConfirm, anchors: ['if (keyData == Keys.Escape)', 'if (keyData == Keys.Space && !_rememberRow.Focused)'] },
 ];
 
