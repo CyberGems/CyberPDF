@@ -1,0 +1,99 @@
+// Static keyboard inventory guard (suite Keyboard Everywhere, layer 1).
+// Pins the documented local shortcuts to their dispatch sites, scans for
+// same-line two-positive-modifier chords (reserved for system-wide hotkeys;
+// Ctrl+Shift+T reopen-tab is the platform-convention exemption), and pins
+// the (currently empty) global hotkey registration set. Runtime behaviour
+// is covered by tests/CyberPDF.E2E/KeyboardEndToEndTests.cs; dialog
+// openers (F1 About, Ctrl+, Settings) are NOT TESTED there (see
+// SUITE-KEYBOARD.md CP-KB-001). Run: node --test scripts/keyboard-inventory.checks.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+const main = read('src/CyberPDF.UI/MainWindow.cs');
+const about = read('src/CyberPDF.UI/Controls/AboutDialog.cs');
+const settingsDialog = read('src/CyberPDF.UI/Controls/SettingsDialog.cs');
+const closeConfirm = read('src/CyberPDF.UI/Controls/CloseConfirmDialog.cs');
+const pageViewer = read('src/CyberPDF.UI/Controls/PageViewer.cs');
+
+const INVENTORY = [
+  { chord: 'Ctrl+O', scope: 'open file', source: main, anchors: ['case Keys.O when e.Control:'] },
+  { chord: 'Ctrl+Plus/Minus/0', scope: 'zoom in/out/reset', source: main, anchors: ['case Keys.Oemplus or Keys.Add when e.Control:', 'case Keys.OemMinus or Keys.Subtract when e.Control:', 'case Keys.D0 when e.Control:'] },
+  { chord: 'Ctrl+R / Alt+R', scope: 'rotate page', source: main, anchors: ['case Keys.R when e.Control:', 'case Keys.R when e.Alt:'] },
+  { chord: 'Ctrl+F', scope: 'search', source: main, anchors: ['case Keys.F when e.Control:'] },
+  { chord: 'Ctrl+G', scope: 'page jump', source: main, anchors: ['case Keys.G when e.Control:'] },
+  { chord: 'Ctrl+,', scope: 'settings dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
+  { chord: 'F1', scope: 'about dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.F1:'] },
+  { chord: 'Ctrl+Tab/Ctrl+Shift+Tab', scope: 'tab cycling (convention chords)', source: main, anchors: ['keyData == (Keys.Control | Keys.Tab)'] },
+  { chord: 'Ctrl+T', scope: 'new tab', source: main, anchors: ['case Keys.T when e.Control:'] },
+  { chord: 'Ctrl+Shift+T', scope: 'reopen closed tab (convention exemption)', source: main, anchors: ['case Keys.T when e.Control && e.Shift:'] },
+  { chord: 'Ctrl+W', scope: 'close tab', source: main, anchors: ['case Keys.W when e.Control:'] },
+  { chord: 'F5', scope: 'reload document', source: main, anchors: ['case Keys.F5:'] },
+  { chord: 'F11', scope: 'fullscreen', source: main, anchors: ['case Keys.F11:'] },
+  { chord: 'Enter/Escape', scope: 'search field commit/clear layering', source: main, anchors: ['case Keys.Enter:', 'case Keys.Escape:'] },
+  { chord: 'PageDown/Home/End', scope: 'page viewer scroll keys', source: pageViewer, anchors: ['case Keys.PageDown:', 'case Keys.Home:', 'case Keys.End:'] },
+  { chord: 'Escape/Enter', scope: 'about dialog close keys', source: about, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
+  { chord: 'Escape/Enter', scope: 'settings dialog close keys', source: settingsDialog, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
+  { chord: 'Escape/Space', scope: 'close-confirmation cancel/quit', source: closeConfirm, anchors: ['if (keyData == Keys.Escape)', 'if (keyData == Keys.Space && !_rememberRow.Focused)'] },
+];
+
+test('every documented local shortcut still exists at its dispatch site', () => {
+  const missing = [];
+  for (const entry of INVENTORY) {
+    for (const anchor of entry.anchors) {
+      if (!entry.source.includes(anchor)) {
+        missing.push(`${entry.chord} (${entry.scope}): missing anchor "${anchor}"`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('no local handler requires two positive modifiers on one line (except the reopen-tab convention)', () => {
+  const violations = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.cs')) {
+        fs.readFileSync(full, 'utf8')
+          .split(/\r?\n/)
+          .forEach((line, index) => {
+            const positives = line.replace(/!=\s*ModifierKeys\.\w+/g, '').replace(/ModifierKeys\.None/g, '');
+            if (/ModifierKeys\.(Control|Alt|Shift|Windows)\b[^;]*&&[^;]*ModifierKeys\.(Control|Alt|Shift|Windows)\b/.test(positives)
+              || /e\.Control\s*&&[^;]*e\.Shift\b/.test(positives)) {
+              // The one justified convention chord: Ctrl+Shift+T reopens a
+              // closed tab (platform convention, suite-exempt).
+              if (/Keys\.T when e\.Control && e\.Shift/.test(line)) return;
+              violations.push(`${path.relative(root, full)}:${index + 1}: ${line.trim()}`);
+            }
+          });
+      }
+    }
+  };
+  walk(path.join(root, 'src'));
+  assert.deepEqual(violations, []);
+});
+
+test('no global hotkey registration exists today (pinned empty set)', () => {
+  const hits = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.cs')) {
+        const text = fs.readFileSync(full, 'utf8');
+        text.split(/\r?\n/).forEach((line, index) => {
+          if (/RegisterHotKey\s*\(/.test(line)) hits.push(`${path.relative(root, full)}:${index + 1}`);
+        });
+      }
+    }
+  };
+  walk(path.join(root, 'src'));
+  assert.deepEqual(hits, [], 'a global RegisterHotKey appeared; enumerate it in SUITE-KEYBOARD.md and this guard');
+});
