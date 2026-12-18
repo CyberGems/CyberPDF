@@ -145,6 +145,19 @@ For the full walkthrough, see [How Do You Use CyberPDF?](https://github.com/Cybe
 
 ## 🛠️ Tech Stack & Architecture
 
+
+### System Requirements
+
+| Requirement | Minimum |
+|---|---|
+| **Operating system** | Windows 10 (64-bit) or later |
+| **Architecture** | x64 |
+| **Processor** | Dual-core 2 GHz or equivalent |
+| **Memory** | 2 GB |
+| **Disk space** | ~150 MB |
+| **Runtime** | None (self-contained build) |
+| **Privileges** | Standard user |
+
 ### Runtime
 
 CyberPDF is a WinForms application on .NET 10 that calls Chromium's PDFium through direct P/Invoke. The published build is self-contained, so Windows does not need a .NET runtime installed.
