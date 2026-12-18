@@ -14,11 +14,12 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class OnboardingDialog : Form
 {
-    private const int DesignWidth = 620;
-    private const int DesignHeight = 544;
+    private const int DesignWidth = 600;
     private const int HeaderHeight = 58;
     private const int FooterHeight = 58;
     private const int BodyPaddingX = 26;
+    private const int BodyPaddingTop = 22;
+    private const int BodyPaddingBottom = 20;
     private const int StepCount = 3;
 
     private readonly AppSettings _settings;
@@ -102,7 +103,7 @@ public sealed class OnboardingDialog : Form
         KeyPreview = true;
         AccessibleRole = AccessibleRole.Dialog;
 
-        ClientSize = new Size(DesignWidth, DesignHeight);
+        ClientSize = new Size(DesignWidth, 480);
 
         _bodyPanel.Dock = DockStyle.Fill;
         _bodyPanel.AutoScroll = true;
@@ -229,7 +230,7 @@ public sealed class OnboardingDialog : Form
     private void BuildSteps()
     {
         var contentW = DesignWidth - BodyPaddingX * 2;
-        var yTop = 22;
+        var yTop = BodyPaddingTop;
 
         BuildWelcomeStep(contentW, yTop);
         BuildSetupStep(contentW, yTop);
@@ -285,9 +286,12 @@ public sealed class OnboardingDialog : Form
         }
 
         ConfigureSectionHeader(_tintHeader, new Rectangle(BodyPaddingX, yTop + 324, width, 20), step: 0);
-        const int swatchSize = 28;
-        const int swatchGap = 10;
-        for (var i = 0; i < AccentTints.All.Count; i++)
+        // Spread the swatches across the full content width so the row reads as
+        // a balanced palette instead of clustering on the left.
+        const int swatchSize = 30;
+        var swatchCount = AccentTints.All.Count;
+        var swatchGap = swatchCount > 1 ? (width - swatchCount * swatchSize) / (swatchCount - 1) : 0;
+        for (var i = 0; i < swatchCount; i++)
         {
             var tintId = AccentTints.All[i];
             var swatch = new TintSwatchControl(tintId)
@@ -624,12 +628,31 @@ public sealed class OnboardingDialog : Form
             height);
     }
 
+    /// <summary>Height of the visible step content in body coordinates.</summary>
+    private int ActiveContentBottom()
+    {
+        var scrollY = _bodyPanel.AutoScrollPosition.Y;
+        var bottom = 0;
+        foreach (Control child in _bodyPanel.Controls)
+        {
+            if (!child.Visible || child.Height <= 0)
+            {
+                continue;
+            }
+            bottom = Math.Max(bottom, child.Bottom - scrollY);
+        }
+        return bottom;
+    }
+
     private void FitToWorkArea()
     {
         var scale = ScaleFactor;
+        var headerHeight = _header.Height > 0 ? _header.Height : (int)Math.Round(HeaderHeight * scale);
+        var footerHeight = _footer.Height > 0 ? _footer.Height : (int)Math.Round(FooterHeight * scale);
+        var contentHeight = ActiveContentBottom() + (int)Math.Round(BodyPaddingBottom * scale);
         var desired = new Size(
             (int)Math.Round(DesignWidth * scale),
-            (int)Math.Round(DesignHeight * scale));
+            headerHeight + footerHeight + Math.Max(contentHeight, (int)Math.Round(240 * scale)));
         var owner = Owner;
         var screen = owner is { IsHandleCreated: true } && !owner.IsDisposed
             ? Screen.FromHandle(owner.Handle)
@@ -787,6 +810,10 @@ public sealed class OnboardingDialog : Form
         if (IsHandleCreated)
         {
             _bodyPanel.PerformLayout();
+        }
+        if (IsHandleCreated && Visible)
+        {
+            FitToWorkArea();
         }
 
         Invalidate();

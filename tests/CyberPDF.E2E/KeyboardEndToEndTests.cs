@@ -413,22 +413,30 @@ public sealed class KeyboardEndToEndTests : IDisposable
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, [System.Runtime.InteropServices.Out] char[] text, int maxCount);
 
     // The UIA tree of this shared desktop does not list every top-level window,
     // so dialogs are found by walking the process's real HWNDs.
+    // The modal backdrop is a layered owned window, not a dialog; keyboard
+    // flows look for the real dialog window.
     private static HashSet<IntPtr> VisibleTopLevelWindows(uint processId)
     {
         var result = new HashSet<IntPtr>();
         EnumWindows((hwnd, lparam) =>
         {
             _ = GetWindowThreadProcessId(hwnd, out var owner);
-            if (owner == processId && IsWindowVisible(hwnd)) result.Add(hwnd);
+            if (owner == processId && IsWindowVisible(hwnd) && !IsLayeredBackdrop(hwnd)) result.Add(hwnd);
             return true;
         }, IntPtr.Zero);
         return result;
     }
+
+    private static bool IsLayeredBackdrop(IntPtr hwnd)
+        => (GetWindowLongPtr(hwnd, -20).ToInt64() & 0x00080000) != 0;
 
     private static string GetWindowTextOf(IntPtr hwnd)
     {

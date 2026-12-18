@@ -21,6 +21,8 @@ namespace CyberPDF.E2E;
 public sealed class OnboardingEndToEndTests : IDisposable
 {
     private const int GwOwner = 4;
+    private const int GwlExStyle = -20;
+    private const long WsExLayered = 0x00080000;
     private static readonly TimeSpan UiTimeout = TimeSpan.FromSeconds(45);
 
     private readonly TestProfile _profile = new();
@@ -40,14 +42,17 @@ public sealed class OnboardingEndToEndTests : IDisposable
             var processId = (uint)app.MainWindow.Properties.ProcessId.ValueOrDefault;
             var mainHwnd = WaitForMainWindow(processId);
             var onboardingHwnd = WaitForOnboarding(processId, mainHwnd, "first-run onboarding appears");
+            WaitForBackdrop(processId, mainHwnd, "onboarding backdrop appears");
             Assert.Contains("CyberPDF", GetWindowTextOf(onboardingHwnd), StringComparison.OrdinalIgnoreCase);
 
             SendEscapeUntilClosed(processId, onboardingHwnd);
             WaitUntil(() => !VisibleTopLevelWindows(processId).Contains(onboardingHwnd), "onboarding closes on Escape");
+            WaitUntil(() => !VisibleTopLevelWindows(processId).Any(IsLayered), "onboarding backdrop closes");
             WaitUntil(() => File.Exists(_profile.SettingsFile) && _profile.Store.Load().OnboardingCompleted, "Escape persists onboarding completion");
 
-            // Keep the next launch quiet: no update notice or tray tip window
-            // may appear beside the main window and confuse window detection.
+            // Let the post-dialog save finish before rewriting the profile, so
+            // the next launch stays quiet with no update notice or tray tip.
+            Thread.Sleep(500);
             var persisted = _profile.Store.Load();
             persisted.AutoCheckForUpdates = false;
             persisted.HasSeenTrayPinTip = true;
@@ -75,7 +80,9 @@ public sealed class OnboardingEndToEndTests : IDisposable
         var secondMainHwnd = WaitForMainWindow(secondPid);
         HashSet<IntPtr> SecondWindows() => VisibleTopLevelWindows(secondPid);
         Thread.Sleep(1200);
-        Assert.Equal(new HashSet<IntPtr> { secondMainHwnd }, SecondWindows());
+        var secondWindows = SecondWindows();
+        Assert.DoesNotContain(secondWindows, IsLayered);
+        Assert.DoesNotContain(secondWindows, h => h != secondMainHwnd && !IsLayered(h) && IsDialogSized(h));
 
         // Settings > General > Welcome guide opens onboarding after the modal
         // Settings dialog has closed instead of stacking two modals.
@@ -93,9 +100,10 @@ public sealed class OnboardingEndToEndTests : IDisposable
                 Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, (VirtualKeyShort)0xBC);
             }
             Thread.Sleep(600);
-            settingsHwnd = SecondWindows().FirstOrDefault(h => !known.Contains(h));
+            settingsHwnd = SecondWindows().FirstOrDefault(h => !known.Contains(h) && !IsLayered(h) && IsDialogSized(h));
         }
         Assert.NotEqual(IntPtr.Zero, settingsHwnd);
+        WaitForBackdrop(secondPid, secondMainHwnd, "Settings backdrop appears");
 
         var settingsElement = second.Desktop.Automation.FromHandle(settingsHwnd);
         Assert.NotNull(WaitForDescendant(
@@ -112,12 +120,17 @@ public sealed class OnboardingEndToEndTests : IDisposable
 
         WaitUntil(() => !SecondWindows().Contains(settingsHwnd), "Settings closes when replay is requested");
         var replayHwnd = WaitForOnboarding(secondPid, secondMainHwnd, "welcome guide replays from Settings");
+        WaitForBackdrop(secondPid, secondMainHwnd, "replay backdrop appears");
         Thread.Sleep(400);
-        Assert.Single(SecondWindows(), h => h != secondMainHwnd);
+        Assert.Single(SecondWindows(), h => h != secondMainHwnd && !IsLayered(h) && IsDialogSized(h));
+        Assert.Single(SecondWindows(), h => IsLayered(h) && GetOwner(h) == secondMainHwnd);
         Assert.True(_profile.Store.Load().OnboardingCompleted);
 
         SendEscapeUntilClosed(secondPid, replayHwnd);
         WaitUntil(() => !SecondWindows().Contains(replayHwnd), "replayed welcome guide closes on Escape");
+        WaitUntil(
+            () => !SecondWindows().Any(IsLayered) && !SecondWindows().Any(h => h != secondMainHwnd && !IsLayered(h) && IsDialogSized(h)),
+            "replayed welcome guide backdrop closes");
         Assert.True(_profile.Store.Load().OnboardingCompleted);
     }
 
@@ -155,7 +168,16 @@ public sealed class OnboardingEndToEndTests : IDisposable
     {
         var found = IntPtr.Zero;
         WaitUntil(
-            () => (found = VisibleTopLevelWindows(processId).FirstOrDefault(h => h != mainHwnd && GetOwner(h) == mainHwnd)) != IntPtr.Zero,
+            () => (found = VisibleTopLevelWindows(processId).FirstOrDefault(h => h != mainHwnd && GetOwner(h) == mainHwnd && !IsLayered(h) && IsDialogSized(h))) != IntPtr.Zero,
+            what);
+        return found;
+    }
+
+    private IntPtr WaitForBackdrop(uint processId, IntPtr mainHwnd, string what)
+    {
+        var found = IntPtr.Zero;
+        WaitUntil(
+            () => (found = VisibleTopLevelWindows(processId).FirstOrDefault(h => GetOwner(h) == mainHwnd && IsLayered(h))) != IntPtr.Zero,
             what);
         return found;
     }
@@ -283,7 +305,13 @@ public sealed class OnboardingEndToEndTests : IDisposable
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hWnd, int command);
 
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+
     private static IntPtr GetOwner(IntPtr hwnd) => GetWindow(hwnd, GwOwner);
+
+    private static bool IsLayered(IntPtr hwnd)
+        => (GetWindowLongPtr(hwnd, GwlExStyle).ToInt64() & WsExLayered) != 0;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, [Out] char[] text, int maxCount);
@@ -328,6 +356,22 @@ public sealed class OnboardingEndToEndTests : IDisposable
             return true;
         }, IntPtr.Zero);
         return result;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    // Dialogs and the onboarding window are larger than transient tooltips.
+    private static bool IsDialogSized(IntPtr hwnd)
+    {
+        if (!GetWindowRect(hwnd, out var rect))
+        {
+            return false;
+        }
+        return rect.Right - rect.Left > 200 && rect.Bottom - rect.Top > 100;
     }
 
     private static string GetWindowTextOf(IntPtr hwnd)

@@ -1,6 +1,7 @@
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Controls;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI;
@@ -54,7 +55,7 @@ public partial class MainWindow
                 lang => ApplyLanguage(lang),
                 () => _store.Save(_settings));
 
-            dialog.ShowDialog(this);
+            ModalBackdrop.ShowDialog(this, dialog);
 
             if ((wasFirstRun || !isReplay) && !_settings.OnboardingCompleted)
             {

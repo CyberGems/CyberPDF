@@ -159,11 +159,28 @@ check(
     && onboardingSource.includes("FocusActiveStepControl")
 );
 check(
+  "onboarding dialog is compact and sizes to the active step",
+  onboardingSource.includes("DesignWidth = 600")
+    && onboardingSource.includes("ActiveContentBottom")
+    && onboardingSource.includes("BodyPaddingBottom")
+);
+const mainSource = readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.cs"), "utf8");
+const onboardingMainSource = existsSync(onboardingMainPath) ? readFileSync(onboardingMainPath, "utf8") : "";
+check(
   "settings replays onboarding only after the modal closes",
   settingsDialogSource.includes("ReplayOnboardingRequested = true;")
     && settingsDialogSource.includes("Close();")
-    && readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.cs"), "utf8")
-      .includes("if (dialog.ReplayOnboardingRequested)")
+    && mainSource.includes("if (dialog.ReplayOnboardingRequested)")
+);
+const modalBackdropPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Services/ModalBackdrop.cs");
+const modalBackdropSource = existsSync(modalBackdropPath) ? readFileSync(modalBackdropPath, "utf8") : "";
+check("modal backdrop source exists", existsSync(modalBackdropPath));
+check(
+  "custom modal dialogs dim the owner window through ModalBackdrop",
+  modalBackdropSource.includes("WS_EX_NOACTIVATE")
+    && modalBackdropSource.includes("Opacity = Theme.IsDark")
+    && (mainSource.match(/ModalBackdrop\.ShowDialog\(/g) ?? []).length >= 5
+    && onboardingMainSource.includes("ModalBackdrop.ShowDialog(")
 );
 const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
 check("tray pin tip gates on OnboardingCompleted", traySource.includes("OnboardingCompleted") && traySource.includes("NotifyOnboardingCompleted"));

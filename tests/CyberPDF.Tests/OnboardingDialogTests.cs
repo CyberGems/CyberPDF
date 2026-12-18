@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Controls;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 using Xunit;
 
@@ -125,6 +126,45 @@ public sealed class OnboardingDialogTests
             next.AccessibilityObject.DoDefaultAction();
             Assert.Equal(3, nextClicks);
 
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void ModalBackdrop_CoversOwnerAndDimsByTheme()
+    {
+        RunSta(() =>
+        {
+            using var owner = new Form
+            {
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-4000, -4000),
+                Size = new Size(900, 600),
+                FormBorderStyle = FormBorderStyle.None,
+            };
+            owner.Show();
+
+            Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+            using (var backdrop = ModalBackdrop.CreateBackdrop(owner))
+            {
+                Assert.Same(owner, backdrop.Owner);
+                Assert.Equal(owner.Bounds, backdrop.Bounds);
+                Assert.Equal(FormBorderStyle.None, backdrop.FormBorderStyle);
+                Assert.False(backdrop.ShowInTaskbar);
+                Assert.False(backdrop.MinimizeBox);
+                Assert.False(backdrop.MaximizeBox);
+                Assert.False(backdrop.TopMost);
+                Assert.Equal(Color.Black.ToArgb(), backdrop.BackColor.ToArgb());
+                Assert.Equal(ModalBackdrop.DarkDimOpacity, backdrop.Opacity, 2);
+            }
+
+            Theme.Apply(AppTheme.Light, AccentTints.Cyan);
+            using (var backdrop = ModalBackdrop.CreateBackdrop(owner))
+            {
+                Assert.Equal(ModalBackdrop.LightDimOpacity, backdrop.Opacity, 2);
+            }
+
+            owner.Close();
             return 0;
         });
     }
