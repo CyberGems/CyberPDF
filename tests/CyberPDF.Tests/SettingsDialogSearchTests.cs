@@ -291,6 +291,22 @@ public sealed class SettingsDialogSearchTests
     }
 
     [Fact]
+    public void WelcomeGuideButtonClosesSettingsAndRequestsReplay()
+    {
+        WithDialog((dialog, _) =>
+        {
+            var button = dialog.MainControlForEntryForTest("general.welcomeGuide");
+            Assert.NotNull(button);
+            Assert.Equal("Show welcome guide", button!.AccessibleName);
+
+            Click(button);
+
+            Assert.True(dialog.ReplayOnboardingRequested);
+            Assert.True(dialog.IsDisposed);
+        });
+    }
+
+    [Fact]
     public void SearchSurfaceUsesThemeTokensInAllThemes()
     {
         WithDialog((dialog, _) =>

@@ -271,6 +271,7 @@
   "OnboardingStep1": "Boas-vindas",
   "OnboardingStep2": "Configuração",
   "OnboardingStep3": "Pronto",
+  "OnboardingStepProgress": "Etapa {0} de {1}: {2}",
   "OnboardingWelcomeHeading": "Leitura de PDF rápida e sem distrações",
   "OnboardingWelcomeSubtitle": "Escolha seu idioma e tema para começar.",
   "OnboardingLanguageLabel": "Idioma",
