@@ -63,6 +63,8 @@ public sealed class OnboardingLayoutTests
                 var skip = Field<Control>(dialog, "_skipButton");
                 var back = Field<Control>(dialog, "_backButton");
                 var next = Field<Control>(dialog, "_nextButton");
+                var layoutScale = dialog.DeviceDpi <= 0 ? 1f : dialog.DeviceDpi / 96f;
+                Assert.Equal((int)Math.Round(600 * layoutScale), dialog.ClientSize.Width);
 
                 for (var step = 0; step < 3; step++)
                 {
@@ -106,6 +108,11 @@ public sealed class OnboardingLayoutTests
                     Assert.True(
                         maxBottom <= Math.Max(body.ClientSize.Height, body.AutoScrollMinSize.Height) + 1,
                         $"{language.Code} step {step}: content bottom {maxBottom} exceeds scrollable height {body.AutoScrollMinSize.Height} (client {body.ClientSize.Height}, scrollbar {verticalScrollbarWidth})");
+                    if (!body.VerticalScroll.Visible)
+                    {
+                        var trailingSpace = body.ClientSize.Height - maxBottom;
+                        Assert.InRange(trailingSpace, 0, (int)Math.Round(24 * layoutScale));
+                    }
                 }
 
                 // Step 1's default-PDF row must not overlap the rows below even

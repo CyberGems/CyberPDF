@@ -1388,7 +1388,7 @@ public sealed partial class MainWindow : Form
                 using var dialog = new PasswordDialog(
                     Path.GetFileName(path),
                     wrongPassword: result.Error == PdfOpenError.WrongPassword);
-                if (dialog.ShowDialog(this) == DialogResult.OK)
+                if (ModalBackdrop.ShowDialog(this, dialog) == DialogResult.OK)
                 {
                     OpenDocument(path, dialog.Password, replaceActive);
                     return;
@@ -2916,7 +2916,7 @@ public sealed partial class MainWindow : Form
                         return;
                     }
                     using var dialog = new DocumentPropertiesDialog(doc, metadata, path);
-                    dialog.ShowDialog(this);
+                    ModalBackdrop.ShowDialog(this, dialog);
                 });
             },
             error => Core.Diagnostics.AppLog.Warn($"Metadata read failed: {error.Message}"));
@@ -2943,7 +2943,7 @@ public sealed partial class MainWindow : Form
             lang => ApplyLanguage(lang),
             () => _store.Save(_settings),
             () => ShowAboutDialog());
-        dialog.ShowDialog(this);
+        ModalBackdrop.ShowDialog(this, dialog);
         if (dialog.ReplayOnboardingRequested)
         {
             ShowOnboarding(isReplay: true);
@@ -2962,7 +2962,7 @@ public sealed partial class MainWindow : Form
         }
         Activate();
         using var dialog = new AboutDialog(autoCheckUpdates);
-        dialog.ShowDialog(this);
+        ModalBackdrop.ShowDialog(this, dialog);
     }
 
     private async Task StarFromMenuAsync()
@@ -4448,7 +4448,7 @@ public sealed partial class MainWindow : Form
         try
         {
             using var dialog = new CloseConfirmDialog();
-            if (dialog.ShowDialog(this) != DialogResult.OK)
+            if (ModalBackdrop.ShowDialog(this, dialog) != DialogResult.OK)
             {
                 return;
             }
