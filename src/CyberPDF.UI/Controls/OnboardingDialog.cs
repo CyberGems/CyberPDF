@@ -443,9 +443,9 @@ public sealed class OnboardingDialog : Form
 
     /// <summary>
     /// Lays out the default-PDF row. The button keeps the width its translation
-    /// needs; the description takes the rest and may wrap to two lines. When the
-    /// caption is long enough that the description would need more than two lines
-    /// beside it (French, Brazilian Portuguese), the button moves to its own line
+    /// needs, capped to the content width; the description takes the rest and may
+    /// wrap to two lines. When the caption is wide enough that the description
+    /// would need more than two lines beside it, the button moves to its own line
     /// and the description uses the full width, so nothing is clipped. All heights
     /// are measured through this form's device context, so the result matches the
     /// label rendering at any DPI.
@@ -460,7 +460,7 @@ public sealed class OnboardingDialog : Form
         var buttonHeight = (int)Math.Round(34 * scale);
         var baseWidth = (int)Math.Round(192 * scale);
         var preferred = _defaultPdfBtn.MeasurePreferredSize(scale).Width;
-        var width = Math.Max(baseWidth, preferred);
+        var width = Math.Min(contentWidth, Math.Max(baseWidth, preferred));
         var gap = (int)Math.Round(12 * scale);
         var inlineTextWidth = contentWidth - width - gap;
 
