@@ -2944,6 +2944,10 @@ public sealed partial class MainWindow : Form
             () => _store.Save(_settings),
             () => ShowAboutDialog());
         dialog.ShowDialog(this);
+        if (dialog.ReplayOnboardingRequested)
+        {
+            ShowOnboarding(isReplay: true);
+        }
     }
 
     private void ShowAboutDialog(bool autoCheckUpdates = false)

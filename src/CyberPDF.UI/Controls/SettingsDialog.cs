@@ -86,6 +86,12 @@ public sealed class SettingsDialog : Form
     private Point _bodyScrollBeforeSearch;
     private IReadOnlyList<SettingsSearchEntry> _searchResults = Array.Empty<SettingsSearchEntry>();
 
+    /// <summary>
+    /// Set when the welcome-guide button closes Settings so the owner can open
+    /// the guide after the modal settings dialog has finished closing.
+    /// </summary>
+    internal bool ReplayOnboardingRequested { get; private set; }
+
     public SettingsDialog(
         AppSettings settings,
         Action<AppTheme> onThemeChanged,
@@ -523,8 +529,8 @@ public sealed class SettingsDialog : Form
         _welcomeGuideBtn.ShowBorder = true;
         _welcomeGuideBtn.Click += (_, _) =>
         {
-            (Owner as MainWindow)?.ShowOnboarding(isReplay: true);
-            RefreshContent();
+            ReplayOnboardingRequested = true;
+            Close();
         };
         AddGroupRowControl(_welcomeGuideBtn, 210, 264 + 44, section: 0);
     }

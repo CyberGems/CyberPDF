@@ -28,10 +28,12 @@ public sealed class ToolButton : Control
             | ControlStyles.OptimizedDoubleBuffer
             | ControlStyles.ResizeRedraw
             | ControlStyles.UserPaint
-            | ControlStyles.SupportsTransparentBackColor,
+            | ControlStyles.SupportsTransparentBackColor
+            | ControlStyles.Selectable,
             true);
         BackColor = Color.Transparent;
         TabStop = true;
+        AccessibleRole = AccessibleRole.PushButton;
         Cursor = Cursors.Hand;
     }
 
@@ -87,6 +89,17 @@ public sealed class ToolButton : Control
             Invalidate();
         }
     }
+
+    /// <summary>Invokes the button the same way a mouse click or Enter/Space does.</summary>
+    public void PerformClick()
+    {
+        if (Enabled)
+        {
+            OnClick(EventArgs.Empty);
+        }
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new ToolButtonAccessibleObject(this);
 
     protected override void OnMouseEnter(EventArgs e)
     {
@@ -277,5 +290,16 @@ public sealed class ToolButton : Control
             ? 0
             : (int)Math.Round(15 * scale) + (int)Math.Round(6 * scale);
         return new Size(textSize.Width + iconAndGap + padX, (int)Math.Round(32 * scale));
+    }
+
+    private sealed class ToolButtonAccessibleObject : ControlAccessibleObject
+    {
+        private readonly ToolButton _owner;
+
+        public ToolButtonAccessibleObject(ToolButton owner) : base(owner) => _owner = owner;
+
+        public override string? DefaultAction => _owner.Enabled ? "Press" : null;
+
+        public override void DoDefaultAction() => _owner.PerformClick();
     }
 }

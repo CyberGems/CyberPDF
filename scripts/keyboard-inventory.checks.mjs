@@ -20,6 +20,7 @@ const about = read('src/CyberPDF.UI/Controls/AboutDialog.cs');
 const settingsDialog = read('src/CyberPDF.UI/Controls/SettingsDialog.cs');
 const closeConfirm = read('src/CyberPDF.UI/Controls/CloseConfirmDialog.cs');
 const pageViewer = read('src/CyberPDF.UI/Controls/PageViewer.cs');
+const onboarding = read('src/CyberPDF.UI/Controls/OnboardingDialog.cs');
 
 const INVENTORY = [
   { chord: 'Ctrl+O', scope: 'open file', source: main, anchors: ['case Keys.O when e.Control:'] },
@@ -42,6 +43,7 @@ const INVENTORY = [
   { chord: 'Escape/Enter', scope: 'about dialog close keys', source: about, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
   { chord: 'Escape/Enter', scope: 'settings dialog close keys and layered search clear', source: settingsDialog, anchors: ['if ((e.KeyCode is Keys.Escape or Keys.Enter) && HandleDialogKeyDown(e.KeyCode))', 'if (_searchField.TextLength > 0)', 'if (_searchActive)'] },
   { chord: 'Escape/Space', scope: 'close-confirmation cancel/quit', source: closeConfirm, anchors: ['if (keyData == Keys.Escape)', 'if (keyData == Keys.Space && !_rememberRow.Focused)'] },
+  { chord: 'Enter/Escape', scope: 'onboarding next/finish and skip/finish', source: onboarding, anchors: ['if (e.KeyCode == Keys.Escape)', 'if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))', 'if (e.KeyCode is Keys.Enter or Keys.Space)'] },
 ];
 
 test('every documented local shortcut still exists at its dispatch site', () => {

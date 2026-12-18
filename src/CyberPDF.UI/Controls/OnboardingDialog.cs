@@ -29,12 +29,13 @@ public sealed class OnboardingDialog : Form
     private readonly bool _isReplay;
     private readonly ThemedToolTip _toolTip = new();
 
-    private readonly Panel _header = new();
+    private readonly BufferedPanel _header = new();
     private readonly Label _brandLabel = new();
     private readonly ToolButton _closeButton = new();
     private readonly List<StepPill> _stepPills = new();
 
-    private readonly Panel _footer = new();
+    private readonly BufferedPanel _bodyPanel = new();
+    private readonly BufferedPanel _footer = new();
     private readonly ToolButton _skipButton = new();
     private readonly ToolButton _backButton = new();
     private readonly PrimaryActionButton _nextButton = new();
@@ -99,13 +100,22 @@ public sealed class OnboardingDialog : Form
         Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         DoubleBuffered = true;
         KeyPreview = true;
+        AccessibleRole = AccessibleRole.Dialog;
 
         ClientSize = new Size(DesignWidth, DesignHeight);
+
+        _bodyPanel.Dock = DockStyle.Fill;
+        _bodyPanel.AutoScroll = true;
+        _bodyPanel.BackColor = Theme.Bg;
 
         BuildHeader();
         BuildFooter();
         BuildSteps();
 
+        // Docked controls are laid out from the last added control backwards.
+        // The body fills the gap between the fixed header and footer, and only
+        // the body scrolls when the dialog is clamped to a short work area.
+        Controls.Add(_bodyPanel);
         Controls.Add(_header);
         Controls.Add(_footer);
 
@@ -117,7 +127,9 @@ public sealed class OnboardingDialog : Form
 
     public void SelectStep(int step)
     {
-        _activeStep = Math.Clamp(step, 0, StepCount - 1);
+        var next = Math.Clamp(step, 0, StepCount - 1);
+        var changed = next != _activeStep;
+        _activeStep = next;
         foreach (var (control, ownerStep) in _stepOf)
         {
             control.Visible = ownerStep == _activeStep;
@@ -127,12 +139,23 @@ public sealed class OnboardingDialog : Form
             _defaultPdfHint.Visible = _showDefaultPdfHint && !PdfAssociationService.IsDefaultPdfHandler();
         }
         RefreshContent();
+        if (changed)
+        {
+            _bodyPanel.AutoScrollPosition = Point.Empty;
+            _bodyPanel.PerformLayout();
+            if (IsHandleCreated && Visible)
+            {
+                FocusActiveStepControl();
+            }
+        }
     }
 
     private void BuildHeader()
     {
-        _header.Bounds = new Rectangle(1, 1, DesignWidth - 2, HeaderHeight - 1);
+        _header.Dock = DockStyle.Top;
+        _header.Height = HeaderHeight;
         _header.MouseDown += TitleBarMouseDown;
+        _header.Resize += (_, _) => LayoutHeader();
         _header.Paint += (_, e) =>
         {
             var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
@@ -177,7 +200,9 @@ public sealed class OnboardingDialog : Form
 
     private void BuildFooter()
     {
-        _footer.Bounds = new Rectangle(1, DesignHeight - FooterHeight, DesignWidth - 2, FooterHeight - 1);
+        _footer.Dock = DockStyle.Bottom;
+        _footer.Height = FooterHeight;
+        _footer.Resize += (_, _) => LayoutFooterButtons(ScaleFactor);
         _footer.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
@@ -194,15 +219,7 @@ public sealed class OnboardingDialog : Form
         _backButton.Click += (_, _) => SelectStep(_activeStep - 1);
 
         _nextButton.Bounds = new Rectangle(DesignWidth - 2 - 20 - 134, 12, 134, 34);
-        _nextButton.Click += (_, _) =>
-        {
-            if (_activeStep < StepCount - 1)
-            {
-                SelectStep(_activeStep + 1);
-                return;
-            }
-            FinishOnboarding();
-        };
+        _nextButton.Click += (_, _) => AdvanceOrFinish();
 
         _footer.Controls.Add(_skipButton);
         _footer.Controls.Add(_backButton);
@@ -212,7 +229,7 @@ public sealed class OnboardingDialog : Form
     private void BuildSteps()
     {
         var contentW = DesignWidth - BodyPaddingX * 2;
-        var yTop = HeaderHeight + 22;
+        var yTop = 22;
 
         BuildWelcomeStep(contentW, yTop);
         BuildSetupStep(contentW, yTop);
@@ -417,7 +434,7 @@ public sealed class OnboardingDialog : Form
     private void RegisterControl(Control control, int step)
     {
         _stepOf[control] = step;
-        Controls.Add(control);
+        _bodyPanel.Controls.Add(control);
     }
 
     /// <summary>
@@ -431,7 +448,12 @@ public sealed class OnboardingDialog : Form
     /// </summary>
     private void LayoutDefaultPdfButton(float scale)
     {
-        var contentWidth = DesignWidth - BodyPaddingX * 2;
+        var padX = (int)Math.Round(BodyPaddingX * scale);
+        var contentWidth = (int)Math.Round((DesignWidth - BodyPaddingX * 2) * scale);
+        var rowY = (int)Math.Round(_defaultPdfRowY * scale);
+        var titleHeight = (int)Math.Round(22 * scale);
+        var descGap = (int)Math.Round(23 * scale);
+        var buttonHeight = (int)Math.Round(34 * scale);
         var baseWidth = (int)Math.Round(192 * scale);
         var preferred = _defaultPdfBtn.MeasurePreferredSize(scale).Width;
         var width = Math.Max(baseWidth, preferred);
@@ -446,52 +468,186 @@ public sealed class OnboardingDialog : Form
         {
             oneLine = TextRenderer.MeasureText(graphics, "Ag", _defaultPdfDesc.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
             inlineHeight = TextRenderer.MeasureText(
-                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(Math.Max(160, inlineTextWidth), int.MaxValue), na).Height;
+                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(Math.Max((int)Math.Round(160 * scale), inlineTextWidth), int.MaxValue), na).Height;
             fullHeight = TextRenderer.MeasureText(
                 graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(contentWidth, int.MaxValue), na).Height;
         }
 
         var twoLine = oneLine * 2 + 2;
-        var stacked = inlineTextWidth < 160 || inlineHeight > twoLine;
+        var stacked = inlineTextWidth < (int)Math.Round(160 * scale) || inlineHeight > twoLine;
         var usedHeight = stacked ? Math.Max(fullHeight, twoLine) : Math.Max(inlineHeight, twoLine);
+        var hintHeight = (int)Math.Round(18 * scale);
 
         if (stacked)
         {
-            _defaultPdfTitle.SetBounds(BodyPaddingX, _defaultPdfRowY, contentWidth, 22);
-            _defaultPdfDesc.SetBounds(BodyPaddingX, _defaultPdfRowY + 23, contentWidth, usedHeight);
-            var buttonTop = _defaultPdfRowY + 23 + usedHeight + 6;
-            _defaultPdfBtn.SetBounds(BodyPaddingX + contentWidth - width, buttonTop, width, 34);
-            _defaultPdfHint.SetBounds(BodyPaddingX, buttonTop + 40, contentWidth, 18);
+            _defaultPdfTitle.SetBounds(padX, rowY, contentWidth, titleHeight);
+            _defaultPdfDesc.SetBounds(padX, rowY + descGap, contentWidth, usedHeight);
+            var buttonTop = rowY + descGap + usedHeight + (int)Math.Round(6 * scale);
+            _defaultPdfBtn.SetBounds(padX + contentWidth - width, buttonTop, width, buttonHeight);
+            _defaultPdfHint.SetBounds(padX, buttonTop + (int)Math.Round(40 * scale), contentWidth, hintHeight);
         }
         else
         {
-            _defaultPdfBtn.SetBounds(BodyPaddingX + contentWidth - width, _defaultPdfRowY + 6, width, 34);
-            _defaultPdfTitle.SetBounds(BodyPaddingX, _defaultPdfRowY, inlineTextWidth, 22);
-            _defaultPdfDesc.SetBounds(BodyPaddingX, _defaultPdfRowY + 23, inlineTextWidth, usedHeight);
-            _defaultPdfHint.SetBounds(BodyPaddingX, _defaultPdfRowY + 23 + usedHeight + 6, contentWidth, 18);
+            _defaultPdfBtn.SetBounds(padX + contentWidth - width, rowY + (int)Math.Round(6 * scale), width, buttonHeight);
+            _defaultPdfTitle.SetBounds(padX, rowY, inlineTextWidth, titleHeight);
+            _defaultPdfDesc.SetBounds(padX, rowY + descGap, inlineTextWidth, usedHeight);
+            _defaultPdfHint.SetBounds(padX, rowY + descGap + usedHeight + (int)Math.Round(6 * scale), contentWidth, hintHeight);
         }
 
         // Push the two rows below down by whatever the taller first row added.
-        var baseNextRow = 86;
-        var extra = Math.Max(0, (23 + usedHeight + 6 + 34 + 8) - baseNextRow);
+        var baseNextRow = (int)Math.Round(86 * scale);
+        var extra = Math.Max(0, (descGap + usedHeight + (int)Math.Round(6 * scale) + buttonHeight + (int)Math.Round(8 * scale)) - baseNextRow);
         if (!stacked)
         {
-            extra = Math.Max(0, (23 + usedHeight + 8) - baseNextRow);
+            extra = Math.Max(0, (descGap + usedHeight + (int)Math.Round(8 * scale)) - baseNextRow);
         }
-        _restoreTitle.Top = _restoreTitleY + extra;
-        _restoreDesc.Top = _restoreTitleY + 23 + extra;
-        _restoreBtn.Top = _restoreTitleY + 8 + extra;
-        _rememberTitle.Top = _rememberTitleY + extra;
-        _rememberDesc.Top = _rememberTitleY + 23 + extra;
-        _rememberBtn.Top = _rememberTitleY + 8 + extra;
+        var restoreTitleY = (int)Math.Round(_restoreTitleY * scale) + extra;
+        var rememberTitleY = (int)Math.Round(_rememberTitleY * scale) + extra;
+        _restoreTitle.Top = restoreTitleY;
+        _restoreDesc.Top = restoreTitleY + descGap;
+        _restoreBtn.Top = restoreTitleY + (int)Math.Round(8 * scale);
+        _rememberTitle.Top = rememberTitleY;
+        _rememberDesc.Top = rememberTitleY + descGap;
+        _rememberBtn.Top = rememberTitleY + (int)Math.Round(8 * scale);
     }
 
-    /// <summary>Widens the footer skip button to fit its caption in every language.</summary>
-    private void LayoutSkipButton(float scale)
+    private float ScaleFactor => DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+
+    private void LayoutChrome()
     {
-        var preferred = _skipButton.MeasurePreferredSize(scale).Width;
-        var width = Math.Max((int)Math.Round(92 * scale), preferred);
-        _skipButton.SetBounds(20, 12, width, 34);
+        LayoutHeader();
+        LayoutFooterButtons(ScaleFactor);
+    }
+
+    private void LayoutHeader()
+    {
+        if (_header.ClientSize.Width <= 0)
+        {
+            return;
+        }
+        var scale = ScaleFactor;
+        _closeButton.SetBounds(_header.ClientSize.Width - (int)Math.Round(42 * scale), 0, (int)Math.Round(42 * scale), _header.ClientSize.Height - 1);
+        if (_stepPills.Count == 0)
+        {
+            return;
+        }
+        var gap = (int)Math.Round(6 * scale);
+        var total = _stepPills.Sum(pill => pill.Width) + gap * (_stepPills.Count - 1);
+        var x = Math.Max(0, (_header.ClientSize.Width - total) / 2);
+        foreach (var pill in _stepPills)
+        {
+            pill.SetBounds(x, Math.Max(0, (_header.ClientSize.Height - pill.Height) / 2), pill.Width, pill.Height);
+            x += pill.Width + gap;
+        }
+    }
+
+    /// <summary>
+    /// Sizes the footer buttons to their captions in every language and keeps
+    /// Skip on the left and Back plus the primary action on the right.
+    /// </summary>
+    private void LayoutFooterButtons(float scale)
+    {
+        if (_footer.ClientSize.Width <= 0 || _footer.ClientSize.Height <= 0)
+        {
+            return;
+        }
+        var pad = (int)Math.Round(20 * scale);
+        var gap = (int)Math.Round(8 * scale);
+        var height = (int)Math.Round(34 * scale);
+        var top = Math.Max(0, (_footer.ClientSize.Height - height) / 2);
+        var skipWidth = Math.Max((int)Math.Round(92 * scale), _skipButton.MeasurePreferredSize(scale).Width);
+        var backWidth = Math.Max((int)Math.Round(96 * scale), _backButton.MeasurePreferredSize(scale).Width);
+        var nextWidth = Math.Max((int)Math.Round(134 * scale), _nextButton.MeasurePreferredSize(scale).Width);
+        _skipButton.SetBounds(pad, top, skipWidth, height);
+        var nextX = _footer.ClientSize.Width - pad - nextWidth;
+        var backX = nextX - gap - backWidth;
+        _backButton.SetBounds(backX, top, backWidth, height);
+        _nextButton.SetBounds(nextX, top, nextWidth, height);
+    }
+
+    private void FocusActiveStepControl()
+    {
+        if (!IsHandleCreated || IsDisposed)
+        {
+            return;
+        }
+        Control? target = _activeStep switch
+        {
+            0 => _langButtons.FirstOrDefault(button => button.IsActive) ?? _langButtons.FirstOrDefault(),
+            1 => _defaultPdfBtn,
+            _ => _nextButton,
+        };
+        if (target is null || !target.Visible)
+        {
+            return;
+        }
+        target.Focus();
+        _bodyPanel.ScrollControlIntoView(target);
+    }
+
+    private void AdvanceOrFinish()
+    {
+        if (_activeStep < StepCount - 1)
+        {
+            SelectStep(_activeStep + 1);
+            return;
+        }
+        FinishOnboarding();
+    }
+
+    internal static Rectangle ClampToWorkArea(Rectangle bounds, Rectangle workArea, int margin = 16)
+    {
+        var maxWidth = Math.Max(1, workArea.Width - margin * 2);
+        var maxHeight = Math.Max(1, workArea.Height - margin * 2);
+        var width = Math.Max(1, Math.Min(bounds.Width, maxWidth));
+        var height = Math.Max(1, Math.Min(bounds.Height, maxHeight));
+        var centeredX = bounds.Left + (bounds.Width - width) / 2;
+        var centeredY = bounds.Top + (bounds.Height - height) / 2;
+        var left = workArea.Left + margin;
+        var top = workArea.Top + margin;
+        var maxLeft = workArea.Right - margin - width;
+        var maxTop = workArea.Bottom - margin - height;
+        if (maxLeft < left)
+        {
+            left = workArea.Left;
+            maxLeft = Math.Max(left, workArea.Right - width);
+        }
+        if (maxTop < top)
+        {
+            top = workArea.Top;
+            maxTop = Math.Max(top, workArea.Bottom - height);
+        }
+        return new Rectangle(
+            Math.Clamp(centeredX, left, maxLeft),
+            Math.Clamp(centeredY, top, maxTop),
+            width,
+            height);
+    }
+
+    private void FitToWorkArea()
+    {
+        var scale = ScaleFactor;
+        var desired = new Size(
+            (int)Math.Round(DesignWidth * scale),
+            (int)Math.Round(DesignHeight * scale));
+        var owner = Owner;
+        var screen = owner is { IsHandleCreated: true } && !owner.IsDisposed
+            ? Screen.FromHandle(owner.Handle)
+            : Screen.FromControl(this);
+        var area = screen.WorkingArea;
+        var centered = owner is { IsHandleCreated: true } && !owner.IsDisposed
+            ? new Rectangle(
+                owner.Left + (owner.Width - desired.Width) / 2,
+                owner.Top + (owner.Height - desired.Height) / 2,
+                desired.Width,
+                desired.Height)
+            : new Rectangle(
+                area.Left + (area.Width - desired.Width) / 2,
+                area.Top + (area.Height - desired.Height) / 2,
+                desired.Width,
+                desired.Height);
+        Bounds = ClampToWorkArea(centered, area);
+        LayoutChrome();
     }
 
     private void RefreshContent()
@@ -499,16 +655,22 @@ public sealed class OnboardingDialog : Form
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         _header.BackColor = Theme.Surface;
+        _bodyPanel.BackColor = Theme.Bg;
         _footer.BackColor = Theme.Surface;
 
         Text = Strings.Get("OnboardingTitle");
+        AccessibleName = Text;
         _brandLabel.ForeColor = Theme.Text;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
 
         var stepKeys = new[] { "OnboardingStep1", "OnboardingStep2", "OnboardingStep3" };
         for (var i = 0; i < _stepPills.Count; i++)
         {
-            _stepPills[i].LabelText = Strings.Get(stepKeys[i]);
+            var label = Strings.Get(stepKeys[i]);
+            _stepPills[i].LabelText = label;
+            _stepPills[i].AccessibleName = i == _activeStep
+                ? Strings.Format("OnboardingStepProgress", i + 1, StepCount, label)
+                : label;
             _stepPills[i].State = i == _activeStep
                 ? StepPillState.Active
                 : (i < _activeStep ? StepPillState.Done : StepPillState.Upcoming);
@@ -571,7 +733,7 @@ public sealed class OnboardingDialog : Form
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
         _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
-        LayoutDefaultPdfButton(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
+        LayoutDefaultPdfButton(ScaleFactor);
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
         _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _activeStep == 1 && _showDefaultPdfHint && !isDefaultPdf;
@@ -613,13 +775,19 @@ public sealed class OnboardingDialog : Form
         }
 
         _skipButton.Text = Strings.Get("OnboardingSkip");
+        _skipButton.AccessibleName = _skipButton.Text;
         _skipButton.Visible = _activeStep < StepCount - 1;
-        LayoutSkipButton(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
         _backButton.Text = Strings.Get("OnboardingBack");
+        _backButton.AccessibleName = _backButton.Text;
         _backButton.Visible = _activeStep > 0;
         _nextButton.LabelText = Strings.Get(_activeStep < StepCount - 1 ? "OnboardingNext" : "OnboardingFinish");
         _nextButton.AccessibleName = _nextButton.LabelText;
         _nextButton.Invalidate();
+        LayoutFooterButtons(ScaleFactor);
+        if (IsHandleCreated)
+        {
+            _bodyPanel.PerformLayout();
+        }
 
         Invalidate();
     }
@@ -634,6 +802,20 @@ public sealed class OnboardingDialog : Form
         Close();
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        FitToWorkArea();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        RefreshContent();
+        LayoutChrome();
+        FocusActiveStepControl();
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape)
@@ -642,8 +824,17 @@ public sealed class OnboardingDialog : Form
             e.Handled = true;
             return;
         }
+        if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))
+        {
+            AdvanceOrFinish();
+            e.Handled = true;
+            return;
+        }
         base.OnKeyDown(e);
     }
+
+    private static bool IsKeyboardHandledControl(Control? control) => control is
+        ToolButton or PrimaryActionButton or ThemePreviewCard or TintSwatchControl;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -677,6 +868,36 @@ public sealed class OnboardingDialog : Form
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
+    /// <summary>
+    /// Default accessibility action for the self-painted onboarding controls, so
+    /// screen readers and UI Automation can invoke them like a click or Space.
+    /// </summary>
+    private sealed class ActionAccessibleObject : ControlAccessibleObject
+    {
+        private readonly Control _owner;
+        private readonly AccessibleRole _role;
+        private readonly Action _invoke;
+
+        public ActionAccessibleObject(Control owner, AccessibleRole role, Action invoke) : base(owner)
+        {
+            _owner = owner;
+            _role = role;
+            _invoke = invoke;
+        }
+
+        public override AccessibleRole Role => _role;
+
+        public override string? DefaultAction => _owner.Enabled ? "Press" : null;
+
+        public override void DoDefaultAction()
+        {
+            if (_owner.Enabled)
+            {
+                _invoke();
+            }
+        }
+    }
+
     private enum StepPillState { Upcoming, Active, Done }
 
     private sealed class StepPill : Control
@@ -685,6 +906,7 @@ public sealed class OnboardingDialog : Form
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
+            AccessibleRole = AccessibleRole.StaticText;
         }
 
         public string LabelText { get; set; } = string.Empty;
@@ -721,16 +943,73 @@ public sealed class OnboardingDialog : Form
 
         public PrimaryActionButton()
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.UserPaint
+                | ControlStyles.Selectable,
+                true);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
             Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
             MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
             MouseLeave += (_, _) => { _hovered = false; _pressed = false; Invalidate(); };
             MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } };
-            MouseUp += (_, _) => { _pressed = false; Invalidate(); };
+            MouseUp += (_, e) => { _pressed = false; Invalidate(); };
         }
 
         public string LabelText { get; set; } = string.Empty;
+
+        public void PerformClick()
+        {
+            if (Enabled)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+            => new ActionAccessibleObject(this, AccessibleRole.PushButton, PerformClick);
+
+        public Size MeasurePreferredSize(float scale = 1f)
+        {
+            if (scale <= 0)
+            {
+                scale = 1f;
+            }
+            var text = TextRenderer.MeasureText(
+                LabelText,
+                Font,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            return new Size(
+                text.Width + (int)Math.Round(18 * scale) * 2,
+                Math.Max((int)Math.Round(34 * scale), text.Height + (int)Math.Round(12 * scale)));
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -741,6 +1020,10 @@ public sealed class OnboardingDialog : Form
                 : (_hovered ? Color.FromArgb(230, Theme.Accent) : Theme.Accent);
             ThemePainter.FillRounded(e.Graphics, rect, 8, back);
             TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -3, -3), 6, Theme.AccentText);
+            }
         }
     }
 
@@ -751,7 +1034,15 @@ public sealed class OnboardingDialog : Form
         public ThemePreviewCard(AppTheme theme)
         {
             CardTheme = theme;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.UserPaint
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.Selectable,
+                true);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.RadioButton;
             Cursor = Cursors.Hand;
             MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
             MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
@@ -761,6 +1052,40 @@ public sealed class OnboardingDialog : Form
         public string CardText { get; set; } = string.Empty;
         public bool IsActive { get; set; }
 
+        public void PerformClick()
+        {
+            if (Enabled)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+            => new ActionAccessibleObject(this, AccessibleRole.RadioButton, PerformClick);
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             ThemePainter.PrepareHighQuality(e.Graphics);
@@ -768,6 +1093,10 @@ public sealed class OnboardingDialog : Form
             var back = IsActive ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
             ThemePainter.FillRounded(e.Graphics, rect, 9, back);
             ThemePainter.DrawRounded(e.Graphics, rect, 9, IsActive ? Theme.Accent : Theme.Border, IsActive ? 1.6f : 1f);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -3, -3), 7, Theme.Accent);
+            }
 
             var previewRect = new Rectangle(12, 10, Width - 24, 42);
             var palette = Theme.PaletteOf(CardTheme);
@@ -795,12 +1124,24 @@ public sealed class OnboardingDialog : Form
         {
             TintId = tintId;
             AccessibleRole = AccessibleRole.PushButton;
+            TabStop = true;
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         }
 
         public string TintId { get; }
         public bool IsActive { get; set; }
+
+        public void PerformClick()
+        {
+            if (Enabled)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+            => new ActionAccessibleObject(this, AccessibleRole.PushButton, PerformClick);
 
         protected override void OnMouseEnter(EventArgs e)
         {

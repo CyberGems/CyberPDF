@@ -143,6 +143,28 @@ const onboardingMainPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Main
 const trayControllerPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Services/TrayController.cs");
 check("onboarding dialog source exists", existsSync(onboardingDialogPath));
 check("onboarding main helper exists", existsSync(onboardingMainPath));
+const onboardingSource = existsSync(onboardingDialogPath) ? readFileSync(onboardingDialogPath, "utf8") : "";
+check(
+  "onboarding dialog scrolls its body and clamps to the work area",
+  onboardingSource.includes("_bodyPanel.AutoScroll = true")
+    && onboardingSource.includes("ClampToWorkArea")
+    && onboardingSource.includes("FitToWorkArea")
+    && onboardingSource.includes("AccessibleRole = AccessibleRole.Dialog")
+);
+check(
+  "onboarding dialog handles Enter/Escape and focusable custom controls",
+  onboardingSource.includes("if (e.KeyCode == Keys.Escape)")
+    && onboardingSource.includes("if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))")
+    && onboardingSource.includes("ControlStyles.Selectable")
+    && onboardingSource.includes("FocusActiveStepControl")
+);
+check(
+  "settings replays onboarding only after the modal closes",
+  settingsDialogSource.includes("ReplayOnboardingRequested = true;")
+    && settingsDialogSource.includes("Close();")
+    && readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.cs"), "utf8")
+      .includes("if (dialog.ReplayOnboardingRequested)")
+);
 const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
 check("tray pin tip gates on OnboardingCompleted", traySource.includes("OnboardingCompleted") && traySource.includes("NotifyOnboardingCompleted"));
 // Closing the pin tip through the field twice (Close then Dispose) crashed with
