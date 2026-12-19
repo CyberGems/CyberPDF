@@ -232,6 +232,35 @@ if (portable) {
 }
 
 {
+  const shortcutsModelPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/KeyboardShortcutsSheet.cs");
+  const shortcutsDialogPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/KeyboardShortcutsDialog.cs");
+  const shortcutsModelSource = existsSync(shortcutsModelPath) ? readFileSync(shortcutsModelPath, "utf8") : "";
+  const shortcutsDialogSource = existsSync(shortcutsDialogPath) ? readFileSync(shortcutsDialogPath, "utf8") : "";
+  const trayControllerSource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
+  check("keyboard shortcuts sheet model and dialog exist", existsSync(shortcutsModelPath) && existsSync(shortcutsDialogPath));
+  check(
+    "keyboard shortcuts sheet is searchable, localized and theme-tokenized",
+    shortcutsModelSource.includes("KeyboardShortcutsSheet")
+      && shortcutsModelSource.includes("Filter(")
+      && shortcutsModelSource.includes("ShortcutsSheetTitle")
+      && shortcutsDialogSource.includes("UndoableTextBox")
+      && shortcutsDialogSource.includes("ShortcutsSearchField")
+      && shortcutsDialogSource.includes("AccessibleRole.Dialog")
+      && shortcutsDialogSource.includes("Theme.")
+  );
+  check(
+    "keyboard shortcuts sheet is reachable from Ctrl+/, More > Help, Settings Help, page menu Help and tray Help",
+    mainSource.includes("case Keys.OemQuestion or Keys.Divide when e.Control:")
+      && mainSource.includes("CreateKeyboardShortcutsMenuItem")
+      && mainSource.includes("InputGestureText = \"Ctrl+/\"")
+      && mainSource.includes("ShowKeyboardShortcutsDialog")
+      && mainSource.includes("new KeyboardShortcutsDialog()")
+      && trayControllerSource.includes("_onShortcuts")
+      && trayControllerSource.includes("ShortcutsSheetTitle")
+  );
+}
+
+{
   const inventory = spawnSync(process.execPath, ["--test", "scripts/keyboard-inventory.checks.mjs"], { stdio: "inherit" });
   check("keyboard inventory", inventory.status === 0, `exit=${inventory.status}`);
 }

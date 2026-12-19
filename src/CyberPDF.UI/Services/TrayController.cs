@@ -42,6 +42,7 @@ public sealed class TrayController : IDisposable
     private readonly Action<bool> _onAbout;
     private readonly Action _onCheckUpdates;
     private readonly Action _onExit;
+    private readonly Action? _onShortcuts;
     private readonly NotifyIcon _notifyIcon;
     private readonly System.Windows.Forms.Timer _iconWatchdog;
     private readonly Stopwatch _runtime = Stopwatch.StartNew();
@@ -68,7 +69,8 @@ public sealed class TrayController : IDisposable
         Action onSettings,
         Action<bool> onAbout,
         Action onCheckUpdates,
-        Action onExit)
+        Action onExit,
+        Action? onShortcuts = null)
     {
         _ownerHandle = ownerHandle;
         _isWindowVisible = isWindowVisible;
@@ -80,6 +82,7 @@ public sealed class TrayController : IDisposable
         _onAbout = onAbout;
         _onCheckUpdates = onCheckUpdates;
         _onExit = onExit;
+        _onShortcuts = onShortcuts;
 
         _notifyIcon = new NotifyIcon
         {
@@ -222,6 +225,13 @@ public sealed class TrayController : IDisposable
             TrayMenuRow.Action(Strings.Get("GitHubStar"), IconKind.Star, () => _ = StarFromTrayAsync()),
             TrayMenuRow.Separator(),
             TrayMenuRow.Action(Strings.Get("TrayHelp"), IconKind.BookOpen, () => OpenExternal(Strings.Get("DocsUrl"))),
+        };
+        if (_onShortcuts is not null)
+        {
+            helpRows.Add(TrayMenuRow.Action(Strings.Get("ShortcutsSheetTitle"), IconKind.Help, _onShortcuts));
+        }
+        helpRows.AddRange(
+        [
             TrayMenuRow.Action(Strings.Get("TrayFaq"), IconKind.Help, () => OpenExternal(Strings.Get("FaqUrl"))),
             TrayMenuRow.Action(Strings.Get("TrayChangelog"), IconKind.Tag, () => OpenExternal(ReleasesUrl)),
             TrayMenuRow.Separator(),
@@ -232,7 +242,7 @@ public sealed class TrayController : IDisposable
             TrayMenuRow.Action(Strings.Get("TrayPinIcon"), IconKind.Pin, () => ShowTrayPinTip(automatic: false)),
             TrayMenuRow.Action(Strings.Get("TrayCheckUpdates"), IconKind.Reload, _onCheckUpdates),
             TrayMenuRow.Action(Strings.Get("TrayAbout"), IconKind.Info, () => _onAbout(false)),
-        };
+        ]);
         var helpFlyout = new TrayFlyoutModel(
             id: "help",
             width: TrayMenuMetrics.HelpFlyoutWidth,

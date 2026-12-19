@@ -62,6 +62,12 @@ public sealed class ContextMenuItem
 
     public IReadOnlyList<ContextMenuItem>? Children { get; }
 
+    /// <summary>
+    /// Optional shortcut printed at the right edge of the row. The name follows
+    /// the WPF menu property so the shared shortcut guard can read it.
+    /// </summary>
+    public string? InputGestureText { get; init; }
+
     internal MenuRowKind Kind { get; }
 
     internal bool StatusActive { get; }
@@ -219,8 +225,24 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             {
                 Enabled = item.Enabled,
                 ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
-                Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger),
+                Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger, item.InputGestureText),
             };
+            if (!tray && !string.IsNullOrEmpty(item.InputGestureText))
+            {
+                var labelWidth = TextRenderer.MeasureText(
+                    item.Text,
+                    font,
+                    Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                var gestureWidth = TextRenderer.MeasureText(
+                    item.InputGestureText,
+                    font,
+                    Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                entry.AutoSize = false;
+                entry.Width = labelWidth + gestureWidth + 64;
+                entry.Height = Math.Max(24, TextRenderer.MeasureText("Ag", font).Height + 8);
+            }
             if (tray)
             {
                 entry.AutoSize = false;
@@ -276,7 +298,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         Color? SwatchColor,
         MenuRowKind Kind = MenuRowKind.Command,
         bool StatusActive = false,
-        bool Danger = false);
+        bool Danger = false,
+        string? InputGestureText = null);
 
     /// <summary>
     /// Renders every row and its vector icon with the theme palette instead of
@@ -359,6 +382,30 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                         rect.Y,
                         TrayMenuMetrics.CommandTextWidth(hasSubMenu),
                         rect.Height);
+                }
+                else if (e.Item.Tag is MenuItemVisual { InputGestureText: { Length: > 0 } gesture })
+                {
+                    const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+                    var rect = e.TextRectangle;
+                    var itemFont = e.Item.Font;
+                    var gestureWidth = TextRenderer.MeasureText(
+                        e.Graphics,
+                        gesture,
+                        itemFont,
+                        Size.Empty,
+                        flags).Width;
+                    var gap = 12;
+                    var labelRect = new Rectangle(rect.X, rect.Y, Math.Max(0, rect.Width - gestureWidth - gap), rect.Height);
+                    TextRenderer.DrawText(e.Graphics, e.Item.Text ?? string.Empty, itemFont, labelRect, e.TextColor, flags | TextFormatFlags.EndEllipsis);
+                    var gestureRect = new Rectangle(rect.Right - gestureWidth, rect.Y, gestureWidth, rect.Height);
+                    TextRenderer.DrawText(
+                        e.Graphics,
+                        gesture,
+                        itemFont,
+                        gestureRect,
+                        Theme.TextMuted,
+                        flags);
+                    return;
                 }
                 base.OnRenderItemText(e);
             }
