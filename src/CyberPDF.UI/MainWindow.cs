@@ -2522,6 +2522,12 @@ public sealed partial class MainWindow : Form
             true));
         items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true));
         items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true));
+        items.Add(ContextMenuItem.Separator());
+        items.Add(new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
+            CreateKeyboardShortcutsMenuItem(),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Info)
+        ]));
 
         ThemedContextMenu.Create(items.ToArray()).Show(screenLocation);
     }
@@ -2965,6 +2971,27 @@ public sealed partial class MainWindow : Form
         ModalBackdrop.ShowDialog(this, dialog);
     }
 
+    private ContextMenuItem CreateKeyboardShortcutsMenuItem()
+        => new(Strings.Get("ShortcutsSheetTitle"), ShowKeyboardShortcutsDialog, IconKind.Help)
+        {
+            InputGestureText = "Ctrl+/"
+        };
+
+    private void ShowKeyboardShortcutsDialog()
+    {
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+        if (!Visible)
+        {
+            Show();
+        }
+        Activate();
+        using var dialog = new KeyboardShortcutsDialog();
+        ModalBackdrop.ShowDialog(this, dialog);
+    }
+
     private async Task StarFromMenuAsync()
     {
         var result = await GitHubStarService.StarAsync();
@@ -2995,6 +3022,7 @@ public sealed partial class MainWindow : Form
                 new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
                 ContextMenuItem.Separator(),
                 new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
+                CreateKeyboardShortcutsMenuItem(),
                 new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
                 new ContextMenuItem(Strings.Get("MoreChangelog"), () => OpenExternal(TrayController.ReleasesUrl), IconKind.Tag),
                 new ContextMenuItem(Strings.Get("MoreWebsite"), () => OpenExternal(TrayController.WebsiteUrl), IconKind.Gem),
@@ -3035,6 +3063,8 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
                 new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
+                ContextMenuItem.Separator(),
+                CreateKeyboardShortcutsMenuItem(),
                 ContextMenuItem.Separator(),
                 new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Gem)
             ]));
@@ -3659,6 +3689,10 @@ public sealed partial class MainWindow : Form
                 break;
             case Keys.Oemcomma when e.Control:
                 ShowSettingsDialog();
+                e.Handled = true;
+                break;
+            case Keys.OemQuestion or Keys.Divide when e.Control:
+                ShowKeyboardShortcutsDialog();
                 e.Handled = true;
                 break;
             case Keys.F1:
@@ -4428,7 +4462,12 @@ public sealed partial class MainWindow : Form
             },
             autoCheckUpdates => ShowAboutDialog(autoCheckUpdates),
             CheckForUpdatesFromTray,
-            ForceExitApplication);
+            ForceExitApplication,
+            onShortcuts: () =>
+            {
+                ShowFromTray();
+                ShowKeyboardShortcutsDialog();
+            });
         UpdateTrayTooltip();
     }
 

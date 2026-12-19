@@ -21,6 +21,9 @@ const settingsDialog = read('src/CyberPDF.UI/Controls/SettingsDialog.cs');
 const closeConfirm = read('src/CyberPDF.UI/Controls/CloseConfirmDialog.cs');
 const pageViewer = read('src/CyberPDF.UI/Controls/PageViewer.cs');
 const onboarding = read('src/CyberPDF.UI/Controls/OnboardingDialog.cs');
+const shortcutsSheet = read('src/CyberPDF.UI/Controls/KeyboardShortcutsSheet.cs');
+const shortcutsDialog = read('src/CyberPDF.UI/Controls/KeyboardShortcutsDialog.cs');
+const trayController = read('src/CyberPDF.UI/Services/TrayController.cs');
 
 const INVENTORY = [
   { chord: 'Ctrl+O', scope: 'open file', source: main, anchors: ['case Keys.O when e.Control:'] },
@@ -31,6 +34,7 @@ const INVENTORY = [
   { chord: 'ArrowUp/ArrowDown/Enter', scope: 'settings search results', source: settingsDialog, anchors: ['keyData == Keys.Down', 'keyData == Keys.Up', 'keyData == Keys.Enter'] },
   { chord: 'Ctrl+G', scope: 'page jump', source: main, anchors: ['case Keys.G when e.Control:'] },
   { chord: 'Ctrl+,', scope: 'settings dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
+  { chord: 'Ctrl+/', scope: 'keyboard shortcuts sheet', source: main, anchors: ['case Keys.OemQuestion or Keys.Divide when e.Control:', 'new KeyboardShortcutsDialog()', 'ModalBackdrop.ShowDialog(this, dialog)'] },
   { chord: 'F1', scope: 'about dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.F1:'] },
   { chord: 'Ctrl+Tab/Ctrl+Shift+Tab', scope: 'tab cycling (convention chords)', source: main, anchors: ['keyData == (Keys.Control | Keys.Tab)'] },
   { chord: 'Ctrl+T', scope: 'new tab', source: main, anchors: ['case Keys.T when e.Control:'] },
@@ -100,4 +104,27 @@ test('no global hotkey registration exists today (pinned empty set)', () => {
   };
   walk(path.join(root, 'src'));
   assert.deepEqual(hits, [], 'a global RegisterHotKey appeared; enumerate it in SUITE-KEYBOARD.md and this guard');
+});
+
+
+test('keyboard shortcuts sheet is searchable, localized, themed and reachable from Help surfaces', () => {
+  assert.ok(shortcutsSheet.includes('internal static IReadOnlyList<ShortcutGroup> Build()'));
+  assert.ok(shortcutsSheet.includes('internal static IReadOnlyList<ShortcutGroup> Filter('));
+  assert.ok(shortcutsSheet.includes('ShortcutsSheetTitle') && shortcutsSheet.includes('"Ctrl+/"'));
+  assert.ok(shortcutsSheet.includes('new ShortcutGroup("general"') && shortcutsSheet.includes('new ShortcutGroup("dialogs"'));
+  assert.ok(shortcutsDialog.includes('class KeyboardShortcutsDialog : Form'));
+  assert.ok(shortcutsDialog.includes('UndoableTextBox'));
+  assert.ok(shortcutsDialog.includes('AccessibleRole = AccessibleRole.Dialog'));
+  assert.ok(shortcutsDialog.includes('ShortcutsSearchField'));
+  assert.ok(shortcutsDialog.includes('ShortcutsSheetSearch'));
+  assert.ok(shortcutsDialog.includes('ShortcutsSheetNoResults'));
+  assert.ok(shortcutsDialog.includes('Keys.Escape'));
+  assert.ok(shortcutsDialog.includes('Theme.'));
+  assert.ok(!/Color\.FromArgb|#[0-9A-Fa-f]{6}/.test(shortcutsDialog), 'shortcuts dialog must use theme tokens, not literal colors');
+  assert.ok(main.includes('InputGestureText = "Ctrl+/"'));
+  assert.ok(main.includes('CreateKeyboardShortcutsMenuItem'));
+  assert.ok((main.match(/CreateKeyboardShortcutsMenuItem\(\)/g) ?? []).length >= 3);
+  assert.ok(main.includes('Strings.Get("ShortcutsSheetTitle")'));
+  assert.ok(trayController.includes('_onShortcuts'));
+  assert.ok(trayController.includes('Strings.Get("ShortcutsSheetTitle")'));
 });
