@@ -412,7 +412,7 @@ public sealed class SettingsDialog : Form
         _searchEmptyLabel.Dock = DockStyle.Fill;
         _searchEmptyLabel.AutoSize = false;
         _searchEmptyLabel.TextAlign = ContentAlignment.MiddleCenter;
-        _searchEmptyLabel.Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        _searchEmptyLabel.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         _searchEmptyLabel.BackColor = Theme.Bg;
         _searchEmptyLabel.ForeColor = Theme.TextMuted;
         _searchEmptyLabel.Visible = false;
@@ -461,7 +461,7 @@ public sealed class SettingsDialog : Form
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Point),
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = Theme.Accent,
             Bounds = new Rectangle(0, 0, width, 24),
         };
@@ -471,7 +471,7 @@ public sealed class SettingsDialog : Form
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Theme.TextMuted,
             Bounds = new Rectangle(0, 24, width, 18),
         };
