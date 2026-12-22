@@ -61,8 +61,15 @@ public sealed class SettingsDialog : Form
     private readonly ToolButton _rememberPosBtn = new();
     private readonly ToolButton _autoUpdateBtn = new();
     private readonly List<ToolButton> _closeBehaviorButtons = new();
+    private readonly ThemedToolTip _toolTip = new();
+    private readonly HashSet<Control> _appearanceCardControls = new();
     private readonly List<ThemeCard> _themeCards = new();
-    private readonly List<TintCard> _tintCards = new();
+    private readonly List<TintSwatch> _tintCards = new();
+    private int _appearanceCardLeft;
+    private int _appearanceCardWidth;
+    private int _appearanceDividerY;
+    private const int AppearanceThemeCardsOffset = 60;
+    private const int AppearanceCardBottomPad = 16;
     private readonly List<ToolButton> _langButtons = new();
     private readonly List<ToolButton> _cacheButtons = new();
     private readonly ToolButton _defaultPdfBtn = new();
@@ -376,6 +383,7 @@ public sealed class SettingsDialog : Form
         _bodyPanel.AutoScroll = true;
         _bodyPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
         _bodyPanel.SizeChanged += (_, _) => LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
+        _bodyPanel.Paint += RenderBodyPanel;
 
         var width = DesignWidth - NavWidth - BodyPaddingX * 2;
         BuildGeneralSection(width);
@@ -433,6 +441,30 @@ public sealed class SettingsDialog : Form
     {
         _sectionOf[control] = section;
         _bodyPanel.Controls.Add(control);
+    }
+
+    /// <summary>
+    /// Draws the shared appearance card behind the theme and tint controls. It
+    /// lives on the scrolling body because the pickers are direct children of
+    /// that body, so DPI scaling and scrolling stay uniform with every other row.
+    /// </summary>
+    private void RenderBodyPanel(object? sender, PaintEventArgs e)
+    {
+        if (_activeSection != 1 || _searchActive || _themeCards.Count == 0 || _tintCards.Count == 0)
+        {
+            return;
+        }
+
+        var firstCard = _themeCards[0];
+        var lastSwatch = _tintCards.OrderByDescending(swatch => swatch.Bottom).First();
+        var cardTop = firstCard.Top - AppearanceThemeCardsOffset;
+        var cardBottom = lastSwatch.Bottom + AppearanceCardBottomPad;
+        var bounds = new Rectangle(
+            _appearanceCardLeft,
+            cardTop,
+            _appearanceCardWidth,
+            Math.Max(1, cardBottom - cardTop));
+        PickerCardPainter.Paint(e.Graphics, bounds, cardTop + _appearanceDividerY);
     }
 
     /// <summary>
@@ -537,37 +569,67 @@ public sealed class SettingsDialog : Form
 
     private void BuildAppearanceSection(int width)
     {
-        AddRowLabels("Theme", "ThemeDesc", width, 0, section: 1);
+        const int cardPad = 16;
+        const int themeCardWidth = 160;
+        const int themeGap = 12;
+        const int swatchSize = 32;
+        const int swatchGap = 10;
+        var themeCardHeight = ThemeCard.HeightFor(themeCardWidth);
+        var themeCardsWidth = 3 * themeCardWidth + 2 * themeGap;
+        var themeStartX = (width - themeCardsWidth) / 2;
+        const int cardsY = 60;
+        var dividerY = cardsY + themeCardHeight + 14;
+        const int tintTitleOffset = 14;
+        const int descHeight = 18;
+        const int descGap = 20;
+        const int swatchOffset = 12;
+        var tintTitleY = dividerY + tintTitleOffset;
+        var tintDescY = tintTitleY + descGap;
+        var swatchY = tintDescY + descHeight + swatchOffset;
+        var cardHeight = swatchY + swatchSize + cardPad;
+
+        _appearanceCardLeft = 0;
+        _appearanceCardWidth = width;
+        _appearanceDividerY = dividerY;
+
+        var themeLabels = AddPickerLabels("Theme", "ThemeDesc", cardPad, 14, width - cardPad * 2, 1);
+        _appearanceCardControls.Add(themeLabels.Title);
+        _appearanceCardControls.Add(themeLabels.Desc);
+
         var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
         for (var i = 0; i < themes.Length; i++)
         {
             var card = new ThemeCard(themes[i]);
             var theme = themes[i];
             card.Click += (_, _) => SelectTheme(theme);
-            card.Size = new Size(196, 64);
-            card.Location = new Point(i * (196 + 8), 44);
-            AddToSection(card, 1);
+            card.Size = new Size(themeCardWidth, themeCardHeight);
+            card.Location = new Point(themeStartX + i * (themeCardWidth + themeGap), cardsY);
+            AddAppearanceControl(card, 1);
             _themeCards.Add(card);
         }
 
-        AddRowLabels("AccentTint", "AccentTintDesc", width, 128, section: 1);
-        const int tintColumns = 4;
-        const int tintGap = 8;
-        var tintWidth = (width - tintGap * (tintColumns - 1)) / tintColumns;
+        var tintLabels = AddPickerLabels("AccentTint", "AccentTintDesc", cardPad, tintTitleY, width - cardPad * 2, 1);
+        _appearanceCardControls.Add(tintLabels.Title);
+        _appearanceCardControls.Add(tintLabels.Desc);
+
+        var swatchTotal = AccentTints.All.Count * swatchSize
+            + (AccentTints.All.Count - 1) * swatchGap;
+        var swatchStartX = (width - swatchTotal) / 2;
         for (var i = 0; i < AccentTints.All.Count; i++)
         {
             var tintId = AccentTints.All[i];
-            var card = new TintCard(tintId);
-            card.Click += (_, _) => SelectTint(tintId);
-            var row = i / tintColumns;
-            var column = i % tintColumns;
-            card.Size = new Size(tintWidth, 34);
-            card.Location = new Point(column * (tintWidth + tintGap), 172 + row * 42);
-            AddToSection(card, 1);
-            _tintCards.Add(card);
+            var swatch = new TintSwatch(tintId)
+            {
+                Size = new Size(swatchSize, swatchSize),
+                Location = new Point(swatchStartX + i * (swatchSize + swatchGap), swatchY),
+            };
+            swatch.Click += (_, _) => SelectTint(tintId);
+            _toolTip.Attach(swatch, () => Strings.Get(AccentTints.LabelKey(tintId)), null);
+            AddAppearanceControl(swatch, 1);
+            _tintCards.Add(swatch);
         }
 
-        AddRowLabels("Language", "LanguageDesc", width, 268, section: 1);
+        AddRowLabels("Language", "LanguageDesc", width, cardHeight + 18, section: 1);
         // Six languages, laid out in two rows of three so the longest native
         // names (Português (Brasil)) fit without clipping at 96 DPI.
         var languageWidth = (width - 16) / 3;
@@ -579,10 +641,47 @@ public sealed class SettingsDialog : Form
             var row = i / 3;
             var column = i % 3;
             button.Size = new Size(languageWidth, 32);
-            button.Location = new Point(column * (languageWidth + 8), 268 + 44 + row * 40);
+            button.Location = new Point(column * (languageWidth + 8), cardHeight + 18 + 44 + row * 40);
             AddToSection(button, 1);
             _langButtons.Add(button);
         }
+    }
+
+    private void AddAppearanceControl(Control control, int section)
+    {
+        _appearanceCardControls.Add(control);
+        AddToSection(control, section);
+    }
+
+    /// <summary>Title and helper above the theme or tint picker inside the shared card.</summary>
+    private (Label Title, Label Desc) AddPickerLabels(
+        string titleKey, string descKey, int x, int y, int width, int section)
+    {
+        var title = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Theme.Surface,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = Theme.Text,
+            Bounds = new Rectangle(x, y, width, 20),
+        };
+        var desc = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Theme.Surface,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = Theme.TextMuted,
+            Bounds = new Rectangle(x, y + 20, width, 18),
+        };
+        _localizedLabels.Add((title, titleKey));
+        _localizedLabels.Add((desc, descKey));
+        AddToSection(title, section);
+        AddToSection(desc, section);
+        return (title, desc);
     }
 
     private void BuildPerformanceSection(int width)
@@ -1088,10 +1187,11 @@ public sealed class SettingsDialog : Form
         _bodyPanel.BackColor = Theme.Bg;
         foreach (Control child in _bodyPanel.Controls)
         {
-            if (child is not ThemeCard and not TintCard)
+            if (child is ThemeCard or TintSwatch)
             {
-                child.BackColor = Theme.Bg;
+                continue;
             }
+            child.BackColor = _appearanceCardControls.Contains(child) ? Theme.Surface : Theme.Bg;
         }
         _footerLabel.BackColor = Theme.Surface;
 
@@ -1177,15 +1277,18 @@ public sealed class SettingsDialog : Form
             _themeCards[i].CardText = Strings.Get(themeKeys[i]);
             _themeCards[i].IsActive = Theme.CurrentTheme == themes[i];
             _themeCards[i].AccessibleName = _themeCards[i].CardText;
+            _themeCards[i].Invalidate();
         }
 
         foreach (var tintCard in _tintCards)
         {
-            tintCard.CardText = Strings.Get(AccentTints.LabelKey(tintCard.TintId));
+            var label = Strings.Get(AccentTints.LabelKey(tintCard.TintId));
             tintCard.IsActive = string.Equals(Theme.CurrentTint, tintCard.TintId, StringComparison.Ordinal);
-            tintCard.AccessibleName = tintCard.CardText;
+            tintCard.AccessibleName = label;
             tintCard.Invalidate();
         }
+        _toolTip.RefreshLocalization();
+        _bodyPanel.Invalidate();
 
         // Native names come from the registry, so a new language appears here
         // without touching this loop.
@@ -1284,6 +1387,7 @@ public sealed class SettingsDialog : Form
     {
         if (disposing)
         {
+            _toolTip.Dispose();
             UncloakIfNeeded();
         }
         base.Dispose(disposing);
@@ -1362,167 +1466,4 @@ public sealed class SettingsDialog : Form
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
-    /// <summary>A selectable preview card for one theme, drawn from that theme's own palette.</summary>
-    private sealed class ThemeCard : Control
-    {
-        private bool _hovered;
-        private bool _active;
-
-        public ThemeCard(AppTheme theme)
-        {
-            CardTheme = theme;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            TabStop = true;
-            AccessibleRole = AccessibleRole.RadioButton;
-            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
-            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
-            GotFocus += (_, _) => Invalidate();
-            LostFocus += (_, _) => Invalidate();
-        }
-
-        public AppTheme CardTheme { get; }
-
-        public string CardText { get; set; } = string.Empty;
-
-        public bool IsActive
-        {
-            get => _active;
-            set
-            {
-                if (_active == value)
-                {
-                    return;
-                }
-                _active = value;
-                Invalidate();
-            }
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var rect = ClientRectangle;
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            var back = _active ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
-            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
-            ThemePainter.DrawRounded(e.Graphics, rect, 8, _active ? Theme.Accent : Theme.Border, _active ? 1.6f : 1f);
-
-            const int previewSize = 40;
-            var previewRect = new Rectangle(10, (rect.Height - previewSize) / 2, previewSize, previewSize);
-            var palette = Theme.PaletteOf(CardTheme);
-            ThemePainter.FillRounded(e.Graphics, previewRect, 5, Theme.FromHex(palette.Bg));
-            using (var bandBrush = new SolidBrush(Theme.FromHex(palette.SurfaceAlt)))
-            {
-                e.Graphics.FillRectangle(bandBrush, previewRect.X + 5, previewRect.Y + 7, previewSize - 10, 10);
-            }
-            using (var accentBrush = new SolidBrush(Theme.AccentOf(CardTheme, Theme.CurrentTint)))
-            {
-                e.Graphics.FillRectangle(accentBrush, previewRect.X + 5, previewRect.Y + 23, previewSize - 10, 6);
-            }
-            ThemePainter.DrawRounded(e.Graphics, previewRect, 5, Theme.FromHex(palette.PageBorder));
-
-            var textRect = new Rectangle(previewRect.Right + 8, 0, rect.Width - previewRect.Right - (_active ? 26 : 12), rect.Height);
-            TextRenderer.DrawText(e.Graphics, CardText, Font, textRect, _active ? Theme.Accent : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            if (_active)
-            {
-                Icons.Draw(e.Graphics, IconKind.Check, new Rectangle(rect.Width - 22, (rect.Height - 14) / 2, 14, 14), Theme.Accent);
-            }
-            if (Focused && ShowFocusCues)
-            {
-                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -1, -1), 8, Theme.Accent, 1.6f);
-            }
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode is Keys.Space or Keys.Enter)
-            {
-                OnClick(EventArgs.Empty);
-                e.Handled = true;
-            }
-            base.OnKeyDown(e);
-        }
-    }
-
-    /// <summary>Selectable accent tint chip showing a live swatch dot and localized label.</summary>
-    private sealed class TintCard : Control
-    {
-        private bool _hovered;
-        private bool _active;
-
-        public TintCard(string tintId)
-        {
-            TintId = tintId;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            TabStop = true;
-            AccessibleRole = AccessibleRole.RadioButton;
-            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
-            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
-            GotFocus += (_, _) => Invalidate();
-            LostFocus += (_, _) => Invalidate();
-        }
-
-        public string TintId { get; }
-
-        public string CardText { get; set; } = string.Empty;
-
-        public bool IsActive
-        {
-            get => _active;
-            set
-            {
-                if (_active == value)
-                {
-                    return;
-                }
-                _active = value;
-                Invalidate();
-            }
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var rect = ClientRectangle;
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            var back = _active ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
-            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
-            ThemePainter.DrawRounded(e.Graphics, rect, 8, _active ? Theme.Accent : Theme.Border, _active ? 1.6f : 1f);
-
-            const int dotSize = 14;
-            var dotRect = new Rectangle(10, (rect.Height - dotSize) / 2, dotSize, dotSize);
-            using (var dotBrush = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId)))
-            {
-                e.Graphics.FillEllipse(dotBrush, dotRect);
-            }
-            using (var dotBorder = new Pen(Color.FromArgb(90, Theme.Text)))
-            {
-                e.Graphics.DrawEllipse(dotBorder, dotRect);
-            }
-
-            var textX = dotRect.Right + 8;
-            var textRect = new Rectangle(textX, 0, Math.Max(10, rect.Width - textX - 8), rect.Height);
-            TextRenderer.DrawText(
-                e.Graphics,
-                CardText,
-                Font,
-                textRect,
-                _active ? Theme.Accent : Theme.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            if (Focused && ShowFocusCues)
-            {
-                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -1, -1), 8, Theme.Accent, 1.6f);
-            }
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode is Keys.Space or Keys.Enter)
-            {
-                OnClick(EventArgs.Empty);
-                e.Handled = true;
-            }
-            base.OnKeyDown(e);
-        }
-    }
 }

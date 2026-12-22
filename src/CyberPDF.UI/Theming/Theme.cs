@@ -153,10 +153,12 @@ public static class Theme
         [AccentTints.Cyan] = new TintPalette("#2AA9B8", "#30B8C8", "#1F6F7A"),
         [AccentTints.Blue] = new TintPalette("#5EA0F5", "#6BA8F8", "#225EB3"),
         [AccentTints.Violet] = new TintPalette("#A685F7", "#B296FA", "#6540C2"),
-        [AccentTints.Emerald] = new TintPalette("#34C282", "#3FD08E", "#17754B"),
-        [AccentTints.Amber] = new TintPalette("#E0A42B", "#EBB13C", "#915C08"),
-        [AccentTints.Coral] = new TintPalette("#F07E5A", "#F68D6B", "#B84220"),
+        [AccentTints.Pink] = new TintPalette("#F45BB8", "#F45BB8", "#B91C7A"),
         [AccentTints.Rose] = new TintPalette("#EC6C8F", "#F47C9D", "#B62B54"),
+        [AccentTints.Red] = new TintPalette("#FF4D4D", "#FF4D4D", "#7F1D1D"),
+        [AccentTints.Coral] = new TintPalette("#F07E5A", "#F68D6B", "#B84220"),
+        [AccentTints.Amber] = new TintPalette("#E0A42B", "#EBB13C", "#915C08"),
+        [AccentTints.Green] = new TintPalette("#34C282", "#3FD08E", "#17754B"),
         [AccentTints.Silver] = new TintPalette("#B4BBC4", "#B4BBC4", "#525862"),
     };
 

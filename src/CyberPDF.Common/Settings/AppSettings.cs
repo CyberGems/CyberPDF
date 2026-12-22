@@ -6,21 +6,28 @@ public static class AccentTints
     public const string Cyan = "cyan";
     public const string Blue = "blue";
     public const string Violet = "violet";
-    public const string Emerald = "emerald";
-    public const string Amber = "amber";
-    public const string Coral = "coral";
+    public const string Pink = "pink";
     public const string Rose = "rose";
+    public const string Red = "red";
+    public const string Coral = "coral";
+    public const string Amber = "amber";
+    public const string Green = "green";
     public const string Silver = "silver";
+
+    /// <summary>Legacy identifier stored by older profiles; normalized to Green.</summary>
+    public const string Emerald = "emerald";
 
     public static readonly IReadOnlyList<string> All =
     [
         Cyan,
         Blue,
         Violet,
-        Emerald,
-        Amber,
-        Coral,
+        Pink,
         Rose,
+        Red,
+        Coral,
+        Amber,
+        Green,
         Silver,
     ];
 
@@ -35,10 +42,12 @@ public static class AccentTints
         {
             Blue => Blue,
             Violet => Violet,
-            Emerald => Emerald,
-            Amber => Amber,
-            Coral => Coral,
+            Pink => Pink,
             Rose => Rose,
+            Red => Red,
+            Coral => Coral,
+            Amber => Amber,
+            Green or Emerald => Green,
             Silver => Silver,
             _ => Cyan,
         };
@@ -48,10 +57,12 @@ public static class AccentTints
     {
         Blue => "AccentTintBlue",
         Violet => "AccentTintViolet",
-        Emerald => "AccentTintEmerald",
-        Amber => "AccentTintAmber",
-        Coral => "AccentTintCoral",
+        Pink => "AccentTintPink",
         Rose => "AccentTintRose",
+        Red => "AccentTintRed",
+        Coral => "AccentTintCoral",
+        Amber => "AccentTintAmber",
+        Green => "AccentTintGreen",
         Silver => "AccentTintSilver",
         _ => "AccentTintCyan",
     };
