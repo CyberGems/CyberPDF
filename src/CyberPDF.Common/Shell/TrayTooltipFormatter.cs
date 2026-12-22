@@ -18,7 +18,7 @@ public static class TrayTooltipFormatter
             return AppName;
         }
 
-        var full = $"{AppName} · {clean}";
+        var full = $"CyberPDF · {clean}";
         if (full.Length <= MaxLength)
         {
             return full;

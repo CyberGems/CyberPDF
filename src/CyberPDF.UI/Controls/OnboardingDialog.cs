@@ -39,7 +39,7 @@ public sealed class OnboardingDialog : Form
     private readonly BufferedPanel _footer = new();
     private readonly ToolButton _skipButton = new();
     private readonly ToolButton _backButton = new();
-    private readonly PrimaryActionButton _nextButton = new();
+    private readonly KeyHintButton _nextButton = new();
 
     private readonly Label _welcomeHeading = new();
     private readonly Label _welcomeSubtitle = new();
@@ -226,6 +226,7 @@ public sealed class OnboardingDialog : Form
         _backButton.Bounds = new Rectangle(DesignWidth - 2 - 20 - 134 - 8 - 96, 12, 96, 34);
         _backButton.Click += (_, _) => SelectStep(_activeStep - 1);
 
+        _nextButton.KeyLabel = "↵";
         _nextButton.Bounds = new Rectangle(DesignWidth - 2 - 20 - 134, 12, 134, 34);
         _nextButton.Click += (_, _) => AdvanceOrFinish();
 
@@ -641,7 +642,7 @@ public sealed class OnboardingDialog : Form
         var top = Math.Max(0, (_footer.ClientSize.Height - height) / 2);
         var skipWidth = Math.Max((int)Math.Round(92 * scale), _skipButton.MeasurePreferredSize(scale).Width);
         var backWidth = Math.Max((int)Math.Round(96 * scale), _backButton.MeasurePreferredSize(scale).Width);
-        var nextWidth = Math.Max((int)Math.Round(134 * scale), _nextButton.MeasurePreferredSize(scale).Width);
+        var nextWidth = Math.Max((int)Math.Round(134 * scale), _nextButton.MeasureWidth(scale));
         _skipButton.SetBounds(pad, top, skipWidth, height);
         var nextX = _footer.ClientSize.Width - pad - nextWidth;
         var backX = nextX - gap - backWidth;
@@ -892,8 +893,8 @@ public sealed class OnboardingDialog : Form
         _backButton.Text = Strings.Get("OnboardingBack");
         _backButton.AccessibleName = _backButton.Text;
         _backButton.Visible = _activeStep > 0;
-        _nextButton.LabelText = Strings.Get(_activeStep < StepCount - 1 ? "OnboardingNext" : "OnboardingFinish");
-        _nextButton.AccessibleName = _nextButton.LabelText;
+        _nextButton.Text = Strings.Get(_activeStep < StepCount - 1 ? "OnboardingNext" : "OnboardingFinish");
+        _nextButton.AccessibleName = _nextButton.Text;
         _nextButton.Invalidate();
         LayoutFooterButtons(ScaleFactor);
         if (IsHandleCreated)
@@ -950,7 +951,7 @@ public sealed class OnboardingDialog : Form
     }
 
     private static bool IsKeyboardHandledControl(Control? control) => control is
-        ToolButton or PrimaryActionButton or ThemeCard or TintSwatch;
+        ToolButton or KeyHintButton or ThemeCard or TintSwatch;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -1051,98 +1052,6 @@ public sealed class OnboardingDialog : Form
             TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }
-
-    private sealed class PrimaryActionButton : Control
-    {
-        private bool _hovered;
-        private bool _pressed;
-
-        public PrimaryActionButton()
-        {
-            SetStyle(
-                ControlStyles.AllPaintingInWmPaint
-                | ControlStyles.OptimizedDoubleBuffer
-                | ControlStyles.UserPaint
-                | ControlStyles.Selectable,
-                true);
-            TabStop = true;
-            AccessibleRole = AccessibleRole.PushButton;
-            Cursor = Cursors.Hand;
-            Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
-            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
-            MouseLeave += (_, _) => { _hovered = false; _pressed = false; Invalidate(); };
-            MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } };
-            MouseUp += (_, e) => { _pressed = false; Invalidate(); };
-        }
-
-        public string LabelText { get; set; } = string.Empty;
-
-        public void PerformClick()
-        {
-            if (Enabled)
-            {
-                OnClick(EventArgs.Empty);
-            }
-        }
-
-        protected override AccessibleObject CreateAccessibilityInstance()
-            => new ActionAccessibleObject(this, AccessibleRole.PushButton, PerformClick);
-
-        public Size MeasurePreferredSize(float scale = 1f)
-        {
-            if (scale <= 0)
-            {
-                scale = 1f;
-            }
-            var text = TextRenderer.MeasureText(
-                LabelText,
-                Font,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            return new Size(
-                text.Width + (int)Math.Round(18 * scale) * 2,
-                Math.Max((int)Math.Round(34 * scale), text.Height + (int)Math.Round(12 * scale)));
-        }
-
-        protected override void OnGotFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnGotFocus(e);
-        }
-
-        protected override void OnLostFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnLostFocus(e);
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode is Keys.Enter or Keys.Space)
-            {
-                e.Handled = true;
-                OnClick(EventArgs.Empty);
-                return;
-            }
-            base.OnKeyDown(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            var back = _pressed
-                ? Color.FromArgb(200, Theme.Accent)
-                : (_hovered ? Color.FromArgb(230, Theme.Accent) : Theme.Accent);
-            ThemePainter.FillRounded(e.Graphics, rect, 8, back);
-            TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-            if (Focused && ShowFocusCues)
-            {
-                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -3, -3), 6, Theme.AccentText);
-            }
-        }
-    }
-
 
     private sealed class TipCard : Control
     {

@@ -15,7 +15,7 @@ public sealed class DocumentPropertiesDialog : Form
     private readonly Panel _titleBar = new();
     private readonly Label _titleLabel = new();
     private readonly ToolButton _closeButton = new();
-    private readonly ToolButton _okButton = new();
+    private readonly KeyHintButton _okButton = new();
 
     public DocumentPropertiesDialog(PdfDocument document, PdfMetadata metadata, string? filePath)
     {
@@ -131,9 +131,9 @@ public sealed class DocumentPropertiesDialog : Form
         }
 
         _okButton.Text = Strings.Get("Accept");
-        _okButton.ShowBorder = true;
-        _okButton.IsActive = true;
-        _okButton.Size = new Size((int)Math.Round(96 * scale), (int)Math.Round(34 * scale));
+        _okButton.KeyLabel = "↵";
+        _okButton.AccessibleName = Strings.Get("Accept");
+        _okButton.Size = new Size(Math.Max((int)Math.Round(96 * scale), _okButton.MeasureWidth(scale)), (int)Math.Round(34 * scale));
         _okButton.Location = new Point(ClientSize.Width - pad - _okButton.Width, ClientSize.Height - pad - _okButton.Height);
         _okButton.Click += (_, _) => Close();
         Controls.Add(_okButton);

@@ -184,12 +184,15 @@ check(
       && !settingsDialogSource.includes("class TintCard")
       && !onboardingSource.includes("class TintSwatchControl"));
 }
+const keyHintButtonPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/KeyHintButton.cs");
+const keyHintButtonSource = existsSync(keyHintButtonPath) ? readFileSync(keyHintButtonPath, "utf8") : "";
 check(
   "onboarding dialog handles Enter/Escape and focusable custom controls",
   onboardingSource.includes("if (e.KeyCode == Keys.Escape)")
     && onboardingSource.includes("if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))")
-    && onboardingSource.includes("ControlStyles.Selectable")
     && onboardingSource.includes("FocusActiveStepControl")
+    && keyHintButtonSource.includes("ControlStyles.Selectable")
+    && keyHintButtonSource.includes("public sealed class KeyHintButton")
 );
 check(
   "onboarding dialog is compact and sizes to the active step",
