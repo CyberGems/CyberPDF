@@ -151,6 +151,39 @@ check(
     && onboardingSource.includes("FitToWorkArea")
     && onboardingSource.includes("AccessibleRole = AccessibleRole.Dialog")
 );
+{
+  const pickerPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/AppearancePicker.cs");
+  const pickerSource = existsSync(pickerPath) ? readFileSync(pickerPath, "utf8") : "";
+  const accentTintsPath = resolve(import.meta.dirname, "../src/CyberPDF.Common/Settings/AppSettings.cs");
+  const accentTintsSource = existsSync(accentTintsPath) ? readFileSync(accentTintsPath, "utf8") : "";
+  const canonical = ["Cyan", "Blue", "Violet", "Pink", "Rose", "Red", "Coral", "Amber", "Green", "Silver"];
+  check(
+    "settings and onboarding share one appearance card with mini theme previews and tooltip swatches",
+    existsSync(pickerPath)
+      && pickerSource.includes("ThemeCard")
+      && pickerSource.includes("TintSwatch")
+      && pickerSource.includes("PickerCardPainter")
+      && settingsDialogSource.includes("RenderBodyPanel")
+      && settingsDialogSource.includes("_toolTip.Attach(swatch")
+      && settingsDialogSource.includes("PickerCardPainter.Paint")
+      && onboardingSource.includes("RenderBodyPanel")
+      && onboardingSource.includes("_toolTip.Attach(swatch")
+      && onboardingSource.includes("PickerCardPainter.Paint")
+      && canonical.every(name => accentTintsSource.includes(`public const string ${name} = "`))
+      && accentTintsSource.includes("Green or Emerald => Green")
+      && accentTintsSource.includes("\"AccentTintPink\"")
+      && accentTintsSource.includes("\"AccentTintRed\"")
+      && accentTintsSource.includes("\"AccentTintGreen\"")
+      && !onboardingSource.includes("OnboardingThemeLabel")
+      && !onboardingSource.includes("OnboardingTintLabel"));
+  check(
+    "tint swatches stay colour-only with tooltip and accessible name",
+    pickerSource.includes("AccessibleRole = AccessibleRole.RadioButton")
+      && settingsDialogSource.includes("tintCard.AccessibleName = label")
+      && onboardingSource.includes("swatch.AccessibleName = label")
+      && !settingsDialogSource.includes("class TintCard")
+      && !onboardingSource.includes("class TintSwatchControl"));
+}
 check(
   "onboarding dialog handles Enter/Escape and focusable custom controls",
   onboardingSource.includes("if (e.KeyCode == Keys.Escape)")

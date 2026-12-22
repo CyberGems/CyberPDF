@@ -63,7 +63,7 @@
 
 CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document.
 
-Three themes with 8 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
+Three themes with 10 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
 *Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. Your PDFs and annotations stay on your PC. CyberPDF contacts GitHub for update checks and downloads you request. You can turn off automatic checks in Settings.*
 
@@ -105,7 +105,7 @@ The engine paints straight into the bitmap the window draws, pages render in hor
 - Interactive status bar: previous and next page, click the page counter (`Ctrl+G`) to jump, click the zoom percentage for presets
 - Save a copy (`Ctrl+S`), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
 - Zoom from 10% to 800%, fit width, fit page, 100% reset and rotation in 90 degree steps
-- Three themes with 8 accent tints (including Silver, kept active across Default, Gray and Light), live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
+- Three themes with miniature window previews and 10 accent tints (including Silver, kept active across Default, Gray and Light) sharing one card in Settings and the welcome guide, live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
 - Settings with four sections, instant apply, and a header search field (`Ctrl+F`) that matches labels, descriptions, sections and options, groups results by section and jumps to the real control
 - System tray icon and themed quick menu (Show/Hide, Open PDF, Settings, Most recent PDFs, Help, About and update check)
 - About dialog with official icon, GitHub update check, one-click diagnostics copy and links to sibling CyberGems apps

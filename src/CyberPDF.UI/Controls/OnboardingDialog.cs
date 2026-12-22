@@ -46,9 +46,16 @@ public sealed class OnboardingDialog : Form
     private readonly Label _langHeader = new();
     private readonly List<ToolButton> _langButtons = new();
     private readonly Label _themeHeader = new();
-    private readonly List<ThemePreviewCard> _themeCards = new();
+    private readonly Label _themeHelper = new();
+    private readonly List<ThemeCard> _themeCards = new();
     private readonly Label _tintHeader = new();
-    private readonly List<TintSwatchControl> _tintSwatches = new();
+    private readonly Label _tintHelper = new();
+    private readonly List<TintSwatch> _tintSwatches = new();
+    private int _appearanceCardLeft;
+    private int _appearanceCardWidth;
+    private int _appearanceThemeCardsOffset;
+    private int _appearanceDividerY;
+    private int _appearanceCardBottomPad;
 
     private readonly Label _setupHeading = new();
     private readonly Label _setupSubtitle = new();
@@ -266,15 +273,53 @@ public sealed class OnboardingDialog : Form
             _langButtons.Add(btn);
         }
 
-        ConfigureSectionHeader(_themeHeader, new Rectangle(BodyPaddingX, yTop + 206, width, 20), step: 0);
-        var cardW = (width - 20) / 3;
+        const int cardPadX = 14;
+        const int themeCardWidth = 150;
+        const int themeCardGap = 12;
+        const int themeCardsTop = 56;
+        const int themeCardHeight = 113;
+        const int dividerOffset = themeCardsTop + themeCardHeight + 12;
+        const int tintTitleOffset = dividerOffset + 12;
+        const int tintDescOffset = tintTitleOffset + 20;
+        const int swatchOffset = tintDescOffset + 18 + 8;
+        const int swatchSize = 30;
+        const int swatchGap = 14;
+
+        var cardTop = yTop + 206;
+        _appearanceCardLeft = BodyPaddingX;
+        _appearanceCardWidth = width;
+        _appearanceThemeCardsOffset = themeCardsTop;
+        _appearanceDividerY = dividerOffset;
+        _appearanceCardBottomPad = cardPadX;
+        _bodyPanel.Paint += RenderBodyPanel;
+
+        _themeHeader.TextAlign = ContentAlignment.MiddleLeft;
+        _themeHeader.Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+        _themeHeader.Bounds = new Rectangle(BodyPaddingX + cardPadX, cardTop + 12, width - cardPadX * 2, 20);
+        _themeHeader.BackColor = Theme.Surface;
+        RegisterControl(_themeHeader, step: 0);
+
+        _themeHelper.AutoSize = false;
+        _themeHelper.AutoEllipsis = true;
+        _themeHelper.TextAlign = ContentAlignment.MiddleLeft;
+        _themeHelper.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+        _themeHelper.Bounds = new Rectangle(BodyPaddingX + cardPadX, cardTop + 32, width - cardPadX * 2, 18);
+        _themeHelper.BackColor = Theme.Surface;
+        RegisterControl(_themeHelper, step: 0);
+
+        var themeCardsWidth = 3 * themeCardWidth + 2 * themeCardGap;
+        var themeStartX = BodyPaddingX + (width - themeCardsWidth) / 2;
         var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
         for (var i = 0; i < themes.Length; i++)
         {
             var theme = themes[i];
-            var card = new ThemePreviewCard(theme)
+            var card = new ThemeCard(theme)
             {
-                Bounds = new Rectangle(BodyPaddingX + i * (cardW + 10), yTop + 230, cardW, 84),
+                Bounds = new Rectangle(
+                    themeStartX + i * (themeCardWidth + themeCardGap),
+                    cardTop + themeCardsTop,
+                    themeCardWidth,
+                    themeCardHeight),
             };
             card.Click += (_, _) =>
             {
@@ -285,18 +330,33 @@ public sealed class OnboardingDialog : Form
             _themeCards.Add(card);
         }
 
-        ConfigureSectionHeader(_tintHeader, new Rectangle(BodyPaddingX, yTop + 324, width, 20), step: 0);
-        // Spread the swatches across the full content width so the row reads as
-        // a balanced palette instead of clustering on the left.
-        const int swatchSize = 30;
+        _tintHeader.TextAlign = ContentAlignment.MiddleLeft;
+        _tintHeader.Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+        _tintHeader.Bounds = new Rectangle(BodyPaddingX + cardPadX, cardTop + tintTitleOffset, width - cardPadX * 2, 20);
+        _tintHeader.BackColor = Theme.Surface;
+        RegisterControl(_tintHeader, step: 0);
+
+        _tintHelper.AutoSize = false;
+        _tintHelper.AutoEllipsis = true;
+        _tintHelper.TextAlign = ContentAlignment.MiddleLeft;
+        _tintHelper.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+        _tintHelper.Bounds = new Rectangle(BodyPaddingX + cardPadX, cardTop + tintDescOffset, width - cardPadX * 2, 18);
+        _tintHelper.BackColor = Theme.Surface;
+        RegisterControl(_tintHelper, step: 0);
+
         var swatchCount = AccentTints.All.Count;
-        var swatchGap = swatchCount > 1 ? (width - swatchCount * swatchSize) / (swatchCount - 1) : 0;
+        var swatchTotal = swatchCount * swatchSize + (swatchCount - 1) * swatchGap;
+        var swatchStartX = BodyPaddingX + (width - swatchTotal) / 2;
         for (var i = 0; i < swatchCount; i++)
         {
             var tintId = AccentTints.All[i];
-            var swatch = new TintSwatchControl(tintId)
+            var swatch = new TintSwatch(tintId)
             {
-                Bounds = new Rectangle(BodyPaddingX + i * (swatchSize + swatchGap), yTop + 348, swatchSize, swatchSize),
+                Bounds = new Rectangle(
+                    swatchStartX + i * (swatchSize + swatchGap),
+                    cardTop + swatchOffset,
+                    swatchSize,
+                    swatchSize),
             };
             swatch.Click += (_, _) =>
             {
@@ -307,6 +367,26 @@ public sealed class OnboardingDialog : Form
             _toolTip.Attach(swatch, () => Strings.Get(AccentTints.LabelKey(tintId)), null);
             _tintSwatches.Add(swatch);
         }
+    }
+
+    /// <summary>Paints the shared card behind the theme and tint controls of step one.</summary>
+    private void RenderBodyPanel(object? sender, PaintEventArgs e)
+    {
+        if (_activeStep != 0 || _themeCards.Count == 0 || _tintSwatches.Count == 0)
+        {
+            return;
+        }
+
+        var firstCard = _themeCards[0];
+        var lastSwatch = _tintSwatches.OrderByDescending(swatch => swatch.Bottom).First();
+        var cardTop = firstCard.Top - _appearanceThemeCardsOffset;
+        var cardBottom = lastSwatch.Bottom + _appearanceCardBottomPad;
+        var bounds = new Rectangle(
+            _appearanceCardLeft,
+            cardTop,
+            _appearanceCardWidth,
+            Math.Max(1, cardBottom - cardTop));
+        PickerCardPainter.Paint(e.Graphics, bounds, cardTop + _appearanceDividerY);
     }
 
     private void BuildSetupStep(int width, int yTop)
@@ -706,10 +786,19 @@ public sealed class OnboardingDialog : Form
         _welcomeSubtitle.ForeColor = Theme.TextMuted;
         _langHeader.Text = Strings.Get("OnboardingLanguageLabel").ToUpperInvariant();
         _langHeader.ForeColor = Theme.Accent;
-        _themeHeader.Text = Strings.Get("OnboardingThemeLabel").ToUpperInvariant();
-        _themeHeader.ForeColor = Theme.Accent;
-        _tintHeader.Text = Strings.Get("OnboardingTintLabel").ToUpperInvariant();
-        _tintHeader.ForeColor = Theme.Accent;
+        _themeHeader.Text = Strings.Get("Theme");
+        _themeHeader.ForeColor = Theme.Text;
+        _themeHeader.BackColor = Theme.Surface;
+        _themeHelper.Text = Strings.Get("ThemeDesc");
+        _themeHelper.ForeColor = Theme.TextMuted;
+        _themeHelper.BackColor = Theme.Surface;
+        _tintHeader.Text = Strings.Get("AccentTint");
+        _tintHeader.ForeColor = Theme.Text;
+        _tintHeader.BackColor = Theme.Surface;
+        _tintHelper.Text = Strings.Get("AccentTintDesc");
+        _tintHelper.ForeColor = Theme.TextMuted;
+        _tintHelper.BackColor = Theme.Surface;
+        _bodyPanel.Invalidate();
 
         // Native names come from the registry; picking one applies it through
         // _onLanguageChanged, which relabels the dialog in place.
@@ -861,7 +950,7 @@ public sealed class OnboardingDialog : Form
     }
 
     private static bool IsKeyboardHandledControl(Control? control) => control is
-        ToolButton or PrimaryActionButton or ThemePreviewCard or TintSwatchControl;
+        ToolButton or PrimaryActionButton or ThemeCard or TintSwatch;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -1054,185 +1143,6 @@ public sealed class OnboardingDialog : Form
         }
     }
 
-    private sealed class ThemePreviewCard : Control
-    {
-        private bool _hovered;
-
-        public ThemePreviewCard(AppTheme theme)
-        {
-            CardTheme = theme;
-            SetStyle(
-                ControlStyles.AllPaintingInWmPaint
-                | ControlStyles.OptimizedDoubleBuffer
-                | ControlStyles.UserPaint
-                | ControlStyles.ResizeRedraw
-                | ControlStyles.Selectable,
-                true);
-            TabStop = true;
-            AccessibleRole = AccessibleRole.RadioButton;
-            Cursor = Cursors.Hand;
-            MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
-            MouseLeave += (_, _) => { _hovered = false; Invalidate(); };
-        }
-
-        public AppTheme CardTheme { get; }
-        public string CardText { get; set; } = string.Empty;
-        public bool IsActive { get; set; }
-
-        public void PerformClick()
-        {
-            if (Enabled)
-            {
-                OnClick(EventArgs.Empty);
-            }
-        }
-
-        protected override AccessibleObject CreateAccessibilityInstance()
-            => new ActionAccessibleObject(this, AccessibleRole.RadioButton, PerformClick);
-
-        protected override void OnGotFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnGotFocus(e);
-        }
-
-        protected override void OnLostFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnLostFocus(e);
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode is Keys.Enter or Keys.Space)
-            {
-                e.Handled = true;
-                OnClick(EventArgs.Empty);
-                return;
-            }
-            base.OnKeyDown(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            var back = IsActive ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.Surface);
-            ThemePainter.FillRounded(e.Graphics, rect, 9, back);
-            ThemePainter.DrawRounded(e.Graphics, rect, 9, IsActive ? Theme.Accent : Theme.Border, IsActive ? 1.6f : 1f);
-            if (Focused && ShowFocusCues)
-            {
-                ThemePainter.DrawRounded(e.Graphics, Rectangle.Inflate(rect, -3, -3), 7, Theme.Accent);
-            }
-
-            var previewRect = new Rectangle(12, 10, Width - 24, 42);
-            var palette = Theme.PaletteOf(CardTheme);
-            ThemePainter.FillRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.Bg));
-            using (var bandBrush = new SolidBrush(Theme.FromHex(palette.SurfaceAlt)))
-            {
-                e.Graphics.FillRectangle(bandBrush, previewRect.X + 8, previewRect.Y + 8, previewRect.Width - 16, 10);
-            }
-            using (var accentBrush = new SolidBrush(Theme.AccentOf(CardTheme, Theme.CurrentTint)))
-            {
-                e.Graphics.FillRectangle(accentBrush, previewRect.X + 8, previewRect.Y + 24, previewRect.Width / 2, 7);
-            }
-            ThemePainter.DrawRounded(e.Graphics, previewRect, 6, Theme.FromHex(palette.PageBorder));
-
-            var textRect = new Rectangle(8, previewRect.Bottom + 4, Width - 16, Height - previewRect.Bottom - 6);
-            TextRenderer.DrawText(e.Graphics, CardText, Font, textRect, IsActive ? Theme.Accent : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-        }
-    }
-
-    private sealed class TintSwatchControl : Control
-    {
-        private bool _hovered;
-
-        public TintSwatchControl(string tintId)
-        {
-            TintId = tintId;
-            AccessibleRole = AccessibleRole.PushButton;
-            TabStop = true;
-            Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        }
-
-        public string TintId { get; }
-        public bool IsActive { get; set; }
-
-        public void PerformClick()
-        {
-            if (Enabled)
-            {
-                OnClick(EventArgs.Empty);
-            }
-        }
-
-        protected override AccessibleObject CreateAccessibilityInstance()
-            => new ActionAccessibleObject(this, AccessibleRole.PushButton, PerformClick);
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hovered = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hovered = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-
-        protected override void OnGotFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnGotFocus(e);
-        }
-
-        protected override void OnLostFocus(EventArgs e)
-        {
-            Invalidate();
-            base.OnLostFocus(e);
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode is Keys.Enter or Keys.Space)
-            {
-                e.Handled = true;
-                OnClick(EventArgs.Empty);
-                return;
-            }
-            base.OnKeyDown(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            using (var bgBrush = new SolidBrush(Theme.Bg))
-            {
-                e.Graphics.FillRectangle(bgBrush, ClientRectangle);
-            }
-
-            var outer = new Rectangle(2, 2, Width - 5, Height - 5);
-            if (IsActive || _hovered || Focused)
-            {
-                using var ringPen = new Pen(IsActive ? Theme.Text : Theme.BorderStrong, IsActive ? 1.8f : 1.2f);
-                e.Graphics.DrawEllipse(ringPen, outer);
-            }
-
-            var dot = new Rectangle(6, 6, Width - 13, Height - 13);
-            using (var dotBrush = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId)))
-            {
-                e.Graphics.FillEllipse(dotBrush, dot);
-            }
-            using (var rimPen = new Pen(Theme.Border, 1f))
-            {
-                e.Graphics.DrawEllipse(rimPen, dot);
-            }
-        }
-    }
 
     private sealed class TipCard : Control
     {

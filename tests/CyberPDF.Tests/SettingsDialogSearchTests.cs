@@ -219,7 +219,7 @@ public sealed class SettingsDialogSearchTests
             var onKeyDown = typeof(SettingsDialog)
                 .GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-            dialog.SearchField.Text = "applied instantly";
+            dialog.SearchField.Text = "toggle between";
             Application.DoEvents();
             dialog.SearchField.Select(0, 0);
             Assert.True((bool)processCmdKey.Invoke(dialog, [new Message(), Keys.Control | Keys.F])!);
@@ -246,7 +246,7 @@ public sealed class SettingsDialogSearchTests
     {
         WithDialog((dialog, _) =>
         {
-            dialog.SearchField.Text = "applied instantly";
+            dialog.SearchField.Text = "toggle between";
             Application.DoEvents();
             Assert.Single(dialog.SearchResults);
             Assert.Equal("appearance.theme", dialog.SearchResults[0].Id);

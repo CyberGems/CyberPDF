@@ -63,7 +63,7 @@
 
 CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación.
 
-Tres temas con 8 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
+Tres temas con 10 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
 *Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Tus PDF y anotaciones se quedan en tu equipo. CyberPDF se conecta a GitHub para comprobar si hay actualizaciones o descargar una cuando lo pides. Puedes desactivar las comprobaciones automáticas en Ajustes.*
 
@@ -105,7 +105,7 @@ El motor pinta directamente en el mapa de bits que dibuja la ventana, las págin
 - Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar y clic en el zoom para ajustes rápidos
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
-- Tres temas con 8 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro), cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
+- Tres temas con vistas previas en miniatura y 10 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro) que comparten una tarjeta en Ajustes y en la guía de bienvenida, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
 - Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la cabecera (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
 - Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
