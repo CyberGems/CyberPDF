@@ -16,6 +16,32 @@ internal static class ClipboardSta
         return 0;
     });
 
+    /// <summary>
+    /// Writes text once the OS clipboard is free. Another process can hold the
+    /// clipboard briefly on a shared desktop, which surfaces as an
+    /// <see cref="InvalidOperationException"/> from <see cref="SetText"/>.
+    /// </summary>
+    public static void SetTextWhenAvailable(string text, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            try
+            {
+                SetText(text);
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    throw;
+                }
+                Thread.Sleep(150);
+            }
+        }
+    }
+
     [SuppressMessage(
         "Design",
         "CA1031:Do not catch general exception types",
