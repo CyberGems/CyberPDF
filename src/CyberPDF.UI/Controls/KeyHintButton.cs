@@ -33,6 +33,9 @@ public sealed class KeyHintButton : Control
         Cursor = Cursors.Hand;
     }
 
+    /// <summary>Optional leading icon, painted before the caption when set.</summary>
+    public IconKind Icon { get; set; } = IconKind.None;
+
     /// <summary>Key token painted in the trailing chip: <c>"↵"</c> or <c>"Esc"</c>.</summary>
     public string KeyLabel { get; set; } = string.Empty;
 
@@ -47,7 +50,8 @@ public sealed class KeyHintButton : Control
         var textWidth = TextRenderer.MeasureText(Text, Font, Size.Empty, Flags).Width;
         var keyWidth = ShowKeyHint ? KeyWidth(s) : 0;
         var gap = ShowKeyHint ? S(8) : 0;
-        return Math.Max(S(92), S(12) * 2 + textWidth + gap + keyWidth);
+        var iconWidth = Icon == IconKind.None ? 0 : (int)Math.Round(15 * s) + S(6);
+        return Math.Max(S(92), S(12) * 2 + textWidth + iconWidth + gap + keyWidth);
     }
 
     public void PerformClick()
@@ -119,15 +123,22 @@ public sealed class KeyHintButton : Control
 
         var textWidth = TextRenderer.MeasureText(g, Text, Font, Size.Empty, Flags).Width;
         var keyWidth = KeyWidth(scale);
+        var iconSize = Icon == IconKind.None ? 0 : (int)Math.Round(15 * scale);
+        var iconGap = iconSize > 0 ? S(6) : 0;
         var labelWidth = ShowKeyHint
             ? Width - S(10) - keyWidth - S(8) - S(12)
             : Width - S(12) * 2;
-        var textX = S(12) + Math.Max(0, (labelWidth - textWidth) / 2);
+        var textX = S(12) + iconSize + iconGap + Math.Max(0, (labelWidth - textWidth - iconSize - iconGap) / 2);
+        if (iconSize > 0)
+        {
+            var iconRect = new Rectangle(S(12), (Height - iconSize) / 2, iconSize, iconSize);
+            Icons.Draw(g, Icon, iconRect, Theme.Text, 1.45f);
+        }
         TextRenderer.DrawText(
             g,
             Text,
             Font,
-            new Rectangle(textX, 0, Math.Max(1, labelWidth), Height),
+            new Rectangle(textX, 0, Math.Max(1, labelWidth - iconSize - iconGap), Height),
             Theme.Text,
             Flags);
 

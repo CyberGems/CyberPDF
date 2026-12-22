@@ -27,6 +27,7 @@ const trayController = read('src/CyberPDF.UI/Services/TrayController.cs');
 const keyHintButton = read('src/CyberPDF.UI/Controls/KeyHintButton.cs');
 const passwordDialog = read('src/CyberPDF.UI/Controls/PasswordDialog.cs');
 const propertiesDialog = read('src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs');
+const updateNotice = read('src/CyberPDF.UI/Controls/UpdateNoticeWindow.cs');
 
 const INVENTORY = [
   { chord: 'Ctrl+O', scope: 'open file', source: main, anchors: ['case Keys.O when e.Control:'] },
@@ -128,6 +129,11 @@ test('dialog action bars use the shared KeyHintButton chip', () => {
   assert.ok(propertiesDialog.includes('_okButton.KeyLabel = "↵"'));
   assert.ok(onboarding.includes('_nextButton.KeyLabel = "↵"'));
   assert.ok(shortcutsDialog.includes('_footerCloseButton.KeyLabel = "Esc"'));
+  assert.ok(updateNotice.includes('_primaryButton.KeyLabel = "↵"'));
+  assert.ok(updateNotice.includes('_cancelButton.KeyLabel = "Esc"'));
+  assert.ok(updateNotice.includes("if (e.KeyCode == Keys.Enter && _phase is not (UpdateNoticePhase.Downloading or UpdateNoticePhase.Installing)"));
+  assert.ok(updateNotice.includes('private readonly KeyHintButton _primaryButton'));
+  assert.ok(updateNotice.includes('private readonly KeyHintButton _cancelButton'));
   assert.ok(shortcutsDialog.includes('private readonly KeyHintButton _footerCloseButton'));
   assert.ok(passwordDialog.includes('private readonly KeyHintButton _acceptButton'));
   assert.ok(passwordDialog.includes('private readonly KeyHintButton _cancelButton'));
