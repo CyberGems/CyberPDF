@@ -514,7 +514,58 @@ public sealed class TrayController : IDisposable
             form.Dispose();
         };
         _trayPinTipForm = form;
-        form.Present();
+        var anchor = TryGetTrayIconRect(out var trayIconRect) ? (Rectangle?)trayIconRect : null;
+        form.Present(anchor);
+    }
+
+    /// <summary>
+    /// Screen rectangle of the app's own tray icon, so the pin tip can anchor
+    /// to the display that owns it instead of always using the primary one.
+    /// </summary>
+    private static bool TryGetTrayIconRect(out Rectangle rect)
+    {
+        var result = Rectangle.Empty;
+        try
+        {
+            var processId = Environment.ProcessId;
+            EnumWindows((hWnd, _) =>
+            {
+                if (GetWindowThreadProcessId(hWnd, out var windowProcessId) == 0 || windowProcessId != (uint)processId)
+                {
+                    return true;
+                }
+                if (!GetWindowClassName(hWnd).StartsWith(WinFormsWindowClassPrefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                for (uint id = 1; id <= MaxNotifyIconId; id++)
+                {
+                    var identifier = new NotifyIconIdentifier
+                    {
+                        Size = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+                        Window = hWnd,
+                        Id = id,
+                        Item = Guid.Empty,
+                    };
+                    if (Shell_NotifyIconGetRect(ref identifier, out WindowRect windowRect) >= 0)
+                    {
+                        var candidate = Rectangle.FromLTRB(windowRect.Left, windowRect.Top, windowRect.Right, windowRect.Bottom);
+                        if (candidate.Width > 0 && candidate.Height > 0)
+                        {
+                            result = candidate;
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch
+        {
+            result = Rectangle.Empty;
+        }
+        rect = result;
+        return rect.Width > 0 && rect.Height > 0;
     }
 
     /// <summary>

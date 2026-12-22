@@ -114,9 +114,9 @@ internal sealed class TrayPinTipForm : Form
 
     protected override bool ShowWithoutActivation => true;
 
-    public void Present()
+    public void Present(Rectangle? trayIconRect = null)
     {
-        PositionBottomRight();
+        PositionBottomRight(trayIconRect);
         if (!Visible)
         {
             Show();
@@ -137,9 +137,25 @@ internal sealed class TrayPinTipForm : Form
         Invalidate();
     }
 
-    private void PositionBottomRight()
+    private void PositionBottomRight(Rectangle? trayIconRect = null)
     {
-        var work = Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
+        Screen? screen = null;
+        if (trayIconRect is { Width: > 0, Height: > 0 } anchor)
+        {
+            screen = Screen.FromPoint(new Point(anchor.Left + anchor.Width / 2, anchor.Top + anchor.Height / 2));
+        }
+        else
+        {
+            try
+            {
+                screen = Screen.FromPoint(Cursor.Position);
+            }
+            catch
+            {
+                screen = null;
+            }
+        }
+        var work = screen?.WorkingArea ?? Screen.PrimaryScreen?.WorkingArea ?? Screen.GetWorkingArea(Point.Empty);
         var mx = (int)Math.Round(12 * _scale);
         var my = (int)Math.Round(10 * _scale);
         Location = new Point(
