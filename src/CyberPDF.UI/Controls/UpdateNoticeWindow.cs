@@ -36,8 +36,8 @@ internal sealed class UpdateNoticeWindow : Form
     private readonly ToolButton _releaseButton = new();
     private readonly ToolButton _skipButton = new();
     private readonly ToolButton _laterButton = new();
-    private readonly ToolButton _primaryButton = new();
-    private readonly ToolButton _cancelButton = new();
+    private readonly KeyHintButton _primaryButton = new();
+    private readonly KeyHintButton _cancelButton = new();
 
     private UpdateCheckResult? _update;
     private UpdateNoticePhase _phase = UpdateNoticePhase.Available;
@@ -169,16 +169,13 @@ internal sealed class UpdateNoticeWindow : Form
         Controls.Add(_laterButton);
 
         _primaryButton.Bounds = new Rectangle(S(280), S(486), S(182), S(34));
-        _primaryButton.ShowBorder = true;
-        _primaryButton.IsActive = true;
-        _primaryButton.CornerRadius = 6;
+        _primaryButton.KeyLabel = "↵";
         _primaryButton.Click += (_, _) => PrimaryRequested();
         Controls.Add(_primaryButton);
 
         _cancelButton.Text = Strings.Get("UpdateCancel");
         _cancelButton.Bounds = new Rectangle(S(322), S(486), S(140), S(34));
-        _cancelButton.ShowBorder = true;
-        _cancelButton.CornerRadius = 6;
+        _cancelButton.KeyLabel = "Esc";
         _cancelButton.Visible = false;
         _cancelButton.AccessibleName = Strings.Get("UpdateCancel");
         _cancelButton.Click += (_, _) => CancelDownloadRequested?.Invoke(this, EventArgs.Empty);
@@ -345,6 +342,18 @@ internal sealed class UpdateNoticeWindow : Form
         if (e.KeyCode == Keys.Escape)
         {
             LaterRequested?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+
+        // The Enter badge on the primary button is a promise: Enter must run
+        // the same action the button runs, and only in the phases that offer
+        // it (Available, Ready and Error; hidden while downloading or
+        // installing). KeyHintButton.OnKeyDown already fires the click when
+        // the button itself has focus, so only the form-level path reaches here.
+        if (e.KeyCode == Keys.Enter && _phase is not (UpdateNoticePhase.Downloading or UpdateNoticePhase.Installing) && ActiveControl is not KeyHintButton)
+        {
+            PrimaryRequested();
             e.Handled = true;
         }
         base.OnKeyDown(e);

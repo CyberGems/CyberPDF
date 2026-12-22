@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Reflection;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Controls;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 using Xunit;
 
@@ -140,6 +141,53 @@ public sealed class KeyHintButtonTests
         {
             Theme.Apply(previousTheme, previousTint);
         }
+    }
+
+    [Fact]
+    public void UpdateNotice_EnterRunsPrimaryOnlyWhenVisibleAndEscapeDismisses()
+    {
+        RunSta(() =>
+        {
+            using var window = new UpdateNoticeWindow();
+            window.CreateControl();
+            var update = new UpdateCheckResult(
+                new Version(0, 3, 1),
+                new Version(0, 4, 0),
+                "0.4.0",
+                "https://github.com/CyberGems/CyberPDF/releases/tag/v0.4.0",
+                "https://github.com/CyberGems/CyberPDF/releases/download/v0.4.0/CyberPDF-Setup-0.4.0.exe",
+                "CyberPDF-Setup-0.4.0.exe",
+                null,
+                "What's new",
+                DateTimeOffset.UtcNow,
+                false,
+                UpdateCheckStatus.Available);
+
+            var downloads = 0;
+            var installs = 0;
+            var later = 0;
+            window.DownloadRequested += (_, _) => downloads++;
+            window.InstallRequested += (_, _) => installs++;
+            window.LaterRequested += (_, _) => later++;
+
+            window.Render(update, UpdateNoticePhase.Available, default, false, null);
+            RaiseKey(window, Keys.Enter);
+            Assert.Equal(1, downloads);
+            Assert.Equal(0, installs);
+
+            window.Render(update, UpdateNoticePhase.Ready, default, false, null);
+            RaiseKey(window, Keys.Enter);
+            Assert.Equal(1, installs);
+
+            window.Render(update, UpdateNoticePhase.Downloading, new UpdateDownloadProgress(50, 100), false, null);
+            RaiseKey(window, Keys.Enter);
+            Assert.Equal(1, downloads);
+            Assert.Equal(1, installs);
+
+            RaiseKey(window, Keys.Escape);
+            Assert.Equal(1, later);
+            return true;
+        });
     }
 
     [Fact]
