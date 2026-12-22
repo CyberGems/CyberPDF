@@ -14,8 +14,8 @@ public sealed class PasswordDialog : Form
     private readonly ToolButton _closeButton = new();
     private readonly Panel _inputHost = new();
     private readonly UndoableTextBox _passwordBox = new();
-    private readonly ToolButton _acceptButton = new();
-    private readonly ToolButton _cancelButton = new();
+    private readonly KeyHintButton _acceptButton = new();
+    private readonly KeyHintButton _cancelButton = new();
     private readonly Label _fileLabel = new();
     private readonly Label _promptLabel = new();
     private readonly Label _errorLabel = new();
@@ -141,16 +141,17 @@ public sealed class PasswordDialog : Form
         }
 
         _acceptButton.Text = Strings.Get("Accept");
-        _acceptButton.ShowBorder = true;
-        _acceptButton.IsActive = true;
-        _acceptButton.Size = new Size(Math.Max((int)Math.Round(96 * scale), _acceptButton.MeasurePreferredSize(scale).Width), (int)Math.Round(34 * scale));
+        _acceptButton.KeyLabel = "↵";
+        _acceptButton.AccessibleName = Strings.Get("Accept");
+        _acceptButton.Size = new Size(Math.Max((int)Math.Round(96 * scale), _acceptButton.MeasureWidth(scale)), (int)Math.Round(34 * scale));
         _acceptButton.Location = new Point(ClientSize.Width - pad - _acceptButton.Width, ClientSize.Height - pad - _acceptButton.Height);
         _acceptButton.Click += (_, _) => AcceptAndClose();
         Controls.Add(_acceptButton);
 
         _cancelButton.Text = Strings.Get("Cancel");
-        _cancelButton.ShowBorder = true;
-        _cancelButton.Size = new Size(Math.Max((int)Math.Round(96 * scale), _cancelButton.MeasurePreferredSize(scale).Width), (int)Math.Round(34 * scale));
+        _cancelButton.KeyLabel = "Esc";
+        _cancelButton.AccessibleName = Strings.Get("Cancel");
+        _cancelButton.Size = new Size(Math.Max((int)Math.Round(96 * scale), _cancelButton.MeasureWidth(scale)), (int)Math.Round(34 * scale));
         _cancelButton.Location = new Point(_acceptButton.Left - (int)Math.Round(8 * scale) - _cancelButton.Width, _acceptButton.Top);
         _cancelButton.Click += (_, _) =>
         {

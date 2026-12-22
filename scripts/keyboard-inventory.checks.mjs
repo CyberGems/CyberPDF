@@ -24,6 +24,9 @@ const onboarding = read('src/CyberPDF.UI/Controls/OnboardingDialog.cs');
 const shortcutsSheet = read('src/CyberPDF.UI/Controls/KeyboardShortcutsSheet.cs');
 const shortcutsDialog = read('src/CyberPDF.UI/Controls/KeyboardShortcutsDialog.cs');
 const trayController = read('src/CyberPDF.UI/Services/TrayController.cs');
+const keyHintButton = read('src/CyberPDF.UI/Controls/KeyHintButton.cs');
+const passwordDialog = read('src/CyberPDF.UI/Controls/PasswordDialog.cs');
+const propertiesDialog = read('src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs');
 
 const INVENTORY = [
   { chord: 'Ctrl+O', scope: 'open file', source: main, anchors: ['case Keys.O when e.Control:'] },
@@ -47,7 +50,8 @@ const INVENTORY = [
   { chord: 'Escape/Enter', scope: 'about dialog close keys', source: about, anchors: ['if (e.KeyCode is Keys.Escape or Keys.Enter)'] },
   { chord: 'Escape/Enter', scope: 'settings dialog close keys and layered search clear', source: settingsDialog, anchors: ['if ((e.KeyCode is Keys.Escape or Keys.Enter) && HandleDialogKeyDown(e.KeyCode))', 'if (_searchField.TextLength > 0)', 'if (_searchActive)'] },
   { chord: 'Escape/Space', scope: 'close-confirmation cancel/quit', source: closeConfirm, anchors: ['if (keyData == Keys.Escape)', 'if (keyData == Keys.Space && !_rememberRow.Focused)'] },
-  { chord: 'Enter/Escape', scope: 'onboarding next/finish and skip/finish', source: onboarding, anchors: ['if (e.KeyCode == Keys.Escape)', 'if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))', 'if (e.KeyCode is Keys.Enter or Keys.Space)'] },
+  { chord: 'Enter/Escape', scope: 'onboarding next/finish and skip/finish', source: onboarding, anchors: ['if (e.KeyCode == Keys.Escape)', 'if (e.KeyCode == Keys.Enter && !e.Shift && !IsKeyboardHandledControl(ActiveControl))'] },
+  { chord: 'Enter/Space', scope: 'shared dialog action button activation', source: keyHintButton, anchors: ['if (e.KeyCode is Keys.Space or Keys.Enter)'] },
 ];
 
 test('every documented local shortcut still exists at its dispatch site', () => {
@@ -106,6 +110,33 @@ test('no global hotkey registration exists today (pinned empty set)', () => {
   assert.deepEqual(hits, [], 'a global RegisterHotKey appeared; enumerate it in SUITE-KEYBOARD.md and this guard');
 });
 
+
+test('dialog action bars use the shared KeyHintButton chip', () => {
+  // One shared chip component, one paint path. A second one-off chip would
+  // drift from the suite dialog action bar standard, so the guard pins both
+  // the component contract and the dialog call sites.
+  assert.ok(keyHintButton.includes('public sealed class KeyHintButton : Control'));
+  assert.ok(keyHintButton.includes('public string KeyLabel'));
+  assert.ok(keyHintButton.includes('public int MeasureWidth(float scale)'));
+  assert.ok(keyHintButton.includes('if (e.KeyCode is Keys.Space or Keys.Enter)'));
+  assert.ok(keyHintButton.includes('Theme.Surface'));
+  assert.ok(keyHintButton.includes('Theme.TextMuted'));
+  assert.ok(!/Color\.FromArgb|#[0-9A-Fa-f]{6}/.test(keyHintButton), 'KeyHintButton must use theme tokens, not literal colors');
+  // Primary actions show the Enter return glyph; cancels show Esc as text.
+  assert.ok(passwordDialog.includes('_acceptButton.KeyLabel = "↵"'));
+  assert.ok(passwordDialog.includes('_cancelButton.KeyLabel = "Esc"'));
+  assert.ok(propertiesDialog.includes('_okButton.KeyLabel = "↵"'));
+  assert.ok(onboarding.includes('_nextButton.KeyLabel = "↵"'));
+  assert.ok(shortcutsDialog.includes('_footerCloseButton.KeyLabel = "Esc"'));
+  assert.ok(shortcutsDialog.includes('private readonly KeyHintButton _footerCloseButton'));
+  assert.ok(passwordDialog.includes('private readonly KeyHintButton _acceptButton'));
+  assert.ok(passwordDialog.includes('private readonly KeyHintButton _cancelButton'));
+  assert.ok(propertiesDialog.includes('private readonly KeyHintButton _okButton'));
+  assert.ok(onboarding.includes('private readonly KeyHintButton _nextButton'));
+  // No dialog may keep a private key-chip control anymore.
+  assert.ok(!shortcutsDialog.includes('private sealed class ShortcutActionButton'));
+  assert.ok(!onboarding.includes('private sealed class PrimaryActionButton'));
+});
 
 test('keyboard shortcuts sheet is searchable, localized, themed and reachable from Help surfaces', () => {
   assert.ok(shortcutsSheet.includes('internal static IReadOnlyList<ShortcutGroup> Build()'));
