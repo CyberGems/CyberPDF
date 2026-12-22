@@ -1,8 +1,6 @@
-using System.Runtime.InteropServices;
 using CyberPDF.Common.Settings;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
-using FlaUI.Core.Exceptions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Xunit;
@@ -87,13 +85,13 @@ public sealed class ReaderEndToEndTests : IDisposable
                 () =>
                 {
                     Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_F);
-                    if (!WaitFor(() => IsShown(app, "SearchField"), TimeSpan.FromMilliseconds(700)))
+                    if (!SharedDesktop.WaitFor(() => SharedDesktop.IsShown(app, "SearchField"), TimeSpan.FromMilliseconds(700)))
                     {
                         return;
                     }
                     Keyboard.Type("needle");
                 },
-                () => IsElementNamed(app, "SearchResults", "1 of 1"),
+                () => SharedDesktop.IsElementNamed(app, "SearchResults", "1 of 1"),
                 "search reports one match");
             Keyboard.Press(VirtualKeyShort.RETURN);
             Keyboard.Press(VirtualKeyShort.ESCAPE);
@@ -117,7 +115,7 @@ public sealed class ReaderEndToEndTests : IDisposable
             // The selection is real text: copy it and read the clipboard back.
             // The context menu took the foreground, so the window is raised
             // again (with retries) before the shortcut is sent.
-            SeedClipboard("__cyberpdf_e2e__");
+            ClipboardSta.SetTextWhenAvailable("__cyberpdf_e2e__", UiTimeout);
             RepeatUntil(
                 app,
                 () =>
@@ -139,7 +137,7 @@ public sealed class ReaderEndToEndTests : IDisposable
             // persist the session on the real user-closing path.
             var closeButton = window.FindFirstDescendant(cf => cf.ByName("Close window"));
             Assert.NotNull(closeButton);
-            PerformDefaultAction(closeButton!, "Close window");
+            SharedDesktop.PerformDefaultAction(closeButton!, "Close window");
             app.WaitForExit(TimeSpan.FromSeconds(30));
         }
 
@@ -178,7 +176,7 @@ public sealed class ReaderEndToEndTests : IDisposable
             () =>
             {
                 Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_G);
-                if (!WaitFor(() => IsShown(app, "PageJumpField"), TimeSpan.FromMilliseconds(700)))
+                if (!SharedDesktop.WaitFor(() => SharedDesktop.IsShown(app, "PageJumpField"), TimeSpan.FromMilliseconds(700)))
                 {
                     return;
                 }
@@ -189,29 +187,17 @@ public sealed class ReaderEndToEndTests : IDisposable
             description);
     }
 
-    private static bool IsShown(CyberPdfApp app, string automationId)
-    {
-        var element = app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
-        return element is not null && !element.Properties.IsOffscreen.ValueOrDefault;
-    }
-
-    private static bool IsElementNamed(CyberPdfApp app, string automationId, string name)
-    {
-        var element = app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
-        return element is not null
-            && !element.Properties.IsOffscreen.ValueOrDefault
-            && element.Name == name;
-    }
-
     private void OpenAndInvokeViewerMenuItem(CyberPdfApp app, AutomationElement viewer, string name)
     {
+        var hwnd = viewer.Properties.NativeWindowHandle.ValueOrDefault;
+        Assert.NotEqual(IntPtr.Zero, hwnd);
         AutomationElement? item = null;
         for (var attempt = 0; attempt < 10; attempt++)
         {
-            PostViewerRightClick(viewer);
-            if (WaitFor(() => (item = FindMenuItem(app, name)) is not null, RetryWindow))
+            SharedDesktop.PostRightClick(hwnd);
+            if (SharedDesktop.WaitFor(() => (item = FindMenuItem(app, name)) is not null, RetryWindow))
             {
-                PerformDefaultAction(item!, $"menu item '{name}'");
+                SharedDesktop.PerformDefaultAction(item!, $"menu item '{name}'");
                 return;
             }
         }
@@ -219,61 +205,6 @@ public sealed class ReaderEndToEndTests : IDisposable
         _output.WriteLine(_profile.Describe());
         throw new XunitException(
             $"menu item '{name}' did not appear after repeated right-clicks.{Environment.NewLine}{_profile.Describe()}");
-    }
-
-    private static void PostViewerRightClick(AutomationElement viewer)
-    {
-        var hwnd = viewer.Properties.NativeWindowHandle.ValueOrDefault;
-        Assert.NotEqual(IntPtr.Zero, hwnd);
-        Assert.True(GetClientRect(hwnd, out var rect), "PageViewer client rect is available.");
-        var x = Math.Max(1, rect.Right / 2);
-        var y = Math.Max(1, rect.Bottom / 2);
-        var lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
-        const uint WmMouseMove = 0x0200;
-        const uint WmRButtonDown = 0x0204;
-        const uint WmRButtonUp = 0x0205;
-        Assert.True(PostMessage(hwnd, WmMouseMove, IntPtr.Zero, lParam), "PageViewer receives mouse move.");
-        Assert.True(PostMessage(hwnd, WmRButtonDown, (IntPtr)0x0002, lParam), "PageViewer receives right-button down.");
-        Thread.Sleep(30);
-        Assert.True(PostMessage(hwnd, WmRButtonUp, IntPtr.Zero, lParam), "PageViewer receives right-button up.");
-    }
-
-    private static void SeedClipboard(string text)
-    {
-        var deadline = DateTime.UtcNow + UiTimeout;
-        while (true)
-        {
-            try
-            {
-                ClipboardSta.SetText(text);
-                return;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ExternalException)
-            {
-                if (DateTime.UtcNow >= deadline)
-                {
-                    throw;
-                }
-                Thread.Sleep(150);
-            }
-        }
-    }
-
-    private static void PerformDefaultAction(AutomationElement element, string description)
-    {
-        var invoke = element.Patterns.Invoke.PatternOrDefault;
-        if (invoke is not null)
-        {
-            invoke.Invoke();
-            return;
-        }
-        var legacy = element.Patterns.LegacyIAccessible.PatternOrDefault;
-        if (legacy is not null)
-        {
-            legacy.DoDefaultAction();
-            return;
-        }
-        throw new XunitException($"{description} exposes no invoke or default action pattern.");
     }
 
     private AutomationElement WaitForElement(CyberPdfApp app, string automationId)
@@ -311,34 +242,13 @@ public sealed class ReaderEndToEndTests : IDisposable
         {
             app.BringToFront();
             action();
-            if (WaitFor(condition, RetryWindow))
+            if (SharedDesktop.WaitFor(condition, RetryWindow))
             {
                 return;
             }
         }
 
         WaitUntil(condition, description, TimeSpan.FromSeconds(10));
-    }
-
-    private static bool WaitFor(Func<bool> condition, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                if (condition())
-                {
-                    return true;
-                }
-            }
-            catch (Exception ex) when (IsTransient(ex))
-            {
-                // The UI may be rebuilding; poll again inside the short window.
-            }
-            Thread.Sleep(100);
-        }
-        return false;
     }
 
     private void WaitUntil(Func<bool> condition, string description, TimeSpan? timeout = null)
@@ -355,7 +265,7 @@ public sealed class ReaderEndToEndTests : IDisposable
                     return;
                 }
             }
-            catch (Exception ex) when (IsTransient(ex))
+            catch (Exception ex) when (SharedDesktop.IsTransient(ex))
             {
                 lastError = ex;
             }
@@ -367,25 +277,6 @@ public sealed class ReaderEndToEndTests : IDisposable
         throw new XunitException(
             $"{description} did not happen within {limit.TotalSeconds:0}s.{detail}{Environment.NewLine}{_profile.Describe()}");
     }
-
-    private static bool IsTransient(Exception ex)
-        => ex is COMException or ElementNotAvailableException or InvalidOperationException or TimeoutException;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetClientRect(IntPtr hWnd, out NativeRect rect);
 
     private static bool SamePath(string left, string right)
         => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
