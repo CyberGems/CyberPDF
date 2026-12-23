@@ -103,6 +103,13 @@ internal static class UpdateService
 
             var assets = ReadAssets(root);
             var asset = SelectAsset(assets, portable);
+            // An asset without a SHA-256 digest cannot be verified, so it is
+            // not downloadable. Report it the same as a missing package
+            // instead of letting the download skip verification.
+            if (asset is not null && !IsValidSha256Hex(asset.Sha256))
+            {
+                asset = null;
+            }
             var newer = latest > current;
             var status = !newer
                 ? UpdateCheckStatus.UpToDate
@@ -248,20 +255,16 @@ internal static class UpdateService
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(expectedSha256))
+        if (!IsValidSha256Hex(expectedSha256))
         {
-            await using var stream = File.OpenRead(temporary);
-            var actual = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-            byte[] expected;
-            try
-            {
-                expected = Convert.FromHexString(expectedSha256.Trim());
-            }
-            catch (FormatException)
-            {
-                throw new InvalidDataException("The published SHA-256 is not valid.");
-            }
+            File.Delete(temporary);
+            throw new InvalidDataException("The release did not provide a valid SHA-256 digest for this update.");
+        }
 
+        await using (var stream = File.OpenRead(temporary))
+        {
+            var actual = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+            var expected = Convert.FromHexString(expectedSha256!.Trim());
             if (!CryptographicOperations.FixedTimeEquals(actual, expected))
             {
                 File.Delete(temporary);
@@ -341,6 +344,9 @@ internal static class UpdateService
 
     private static Version? ParseVersion(string? text) =>
         Version.TryParse(text?.Trim().TrimStart('v', 'V'), out var version) ? version : null;
+
+    internal static bool IsValidSha256Hex(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static bool IsAllowedDownloadHost(string host) =>
         host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
