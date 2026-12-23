@@ -192,8 +192,17 @@ public static class Theme
         return FromHex(hex);
     }
 
-    /// <summary>Fixed brand cyan for wordmarks and app identity, unaffected by UI accent tints.</summary>
+    /// <summary>Fixed official brand cyan for external and suite identity surfaces, unaffected by UI accent tints.</summary>
     public static Color BrandAccent => AccentOf(CurrentTheme, AccentTints.Cyan);
+
+    /// <summary>Calibrated five-token icon palette for the active theme and accent tint.</summary>
+    public static BrandPalette Brand => BrandPalettes.Resolve(CurrentTheme, CurrentTint);
+
+    /// <summary>Adaptive wordmark suffix color (55% brand bright blended with 45% primary text).</summary>
+    public static Color WordmarkSuffix => BrandPalettes.MixWordmarkSuffix(Brand.Bright, Text);
+
+    /// <summary>Opaque wordmark prefix color composited over <paramref name="surface"/> at 80% text opacity.</summary>
+    public static Color WordmarkPrefix(Color surface) => BrandPalettes.PrefixColor(Text, surface);
 
     public static bool IsDark => CurrentTheme != AppTheme.Light;
 

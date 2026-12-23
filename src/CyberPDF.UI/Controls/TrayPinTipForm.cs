@@ -225,12 +225,10 @@ internal sealed class TrayPinTipForm : Form
         ThemePainter.FillRounded(g, cardRect, S(14), Theme.Surface);
         ThemePainter.DrawRounded(g, cardRect, S(14), Theme.BorderStrong);
 
-        // App icon rendered directly without an outer badge container
+        // Adaptive vector icon rendered directly without an outer badge container.
+        // The TrayPinAnimationPanel below keeps the real fixed cyan tray PNG.
         var badgeRect = new Rectangle(_pad, S(15), S(34), S(34));
-        if (_appIcon != null)
-        {
-            g.DrawImage(_appIcon, badgeRect);
-        }
+        BrandIconPainter.Draw(g, badgeRect);
 
         // Title
         var titleRect = new Rectangle(badgeRect.Right + S(10), S(12), _closeButton.Left - badgeRect.Right - S(16), S(42));

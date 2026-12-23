@@ -80,7 +80,6 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _sidePanelButton = new();
     private readonly SidePanel _sidePanel;
     private readonly WelcomeView _welcomeView;
-    private readonly Image? _appIconBitmap;
     private ResizeBorderFilter? _resizeFilter;
     private ThemedToolTip? _toolTip;
     private TrayController? _trayController;
@@ -170,12 +169,12 @@ public sealed partial class MainWindow : Form
         _viewer = new PageViewer(engine);
         _sidePanel = new SidePanel(engine);
 
-        LoadEmbeddedIcons(out var windowIcon, out _appIconBitmap);
+        var windowIcon = LoadEmbeddedWindowIcon();
         if (windowIcon is not null)
         {
             Icon = windowIcon;
         }
-        _welcomeView = new WelcomeView(_appIconBitmap);
+        _welcomeView = new WelcomeView();
         _welcomeView.SetRecentFiles(_settings.RecentFiles);
 
         SuspendLayout();
@@ -232,7 +231,7 @@ public sealed partial class MainWindow : Form
         _titleBar.Resize += (_, _) => PositionTitleLabel();
 
         _brandButton.Dock = DockStyle.Left;
-        _brandButton.Width = 104;
+        _brandButton.Width = 116;
         _brandButton.BackColor = Theme.Bg;
         _brandButton.Cursor = Cursors.Hand;
         _brandButton.AccessibleName = Strings.Get("AboutTitle");
@@ -253,6 +252,7 @@ public sealed partial class MainWindow : Form
             var gap = Math.Max(4, (int)Math.Round(6 * scale));
             ThemePainter.PrepareHighQuality(e.Graphics);
 
+            var surface = _brandHovered ? Theme.Hover : Theme.Bg;
             if (_brandHovered)
             {
                 var pill = Rectangle.Inflate(_brandButton.ClientRectangle, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale));
@@ -260,21 +260,11 @@ public sealed partial class MainWindow : Form
             }
 
             var x = padX;
-            if (_appIconBitmap is not null)
-            {
-                var iy = (_brandButton.Height - iconSize) / 2;
-                e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                e.Graphics.DrawImage(_appIconBitmap, new Rectangle(x, iy, iconSize, iconSize));
-                x += iconSize + gap;
-            }
+            var iy = (_brandButton.Height - iconSize) / 2;
+            BrandIconPainter.Draw(e.Graphics, new Rectangle(x, iy, iconSize, iconSize));
+            x += iconSize + gap;
 
-            using var brandFont = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
-            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            var cyberSize = TextRenderer.MeasureText(e.Graphics, "Cyber", brandFont, new Size(int.MaxValue, int.MaxValue), flags);
-            var textY = (_brandButton.Height - cyberSize.Height) / 2;
-            TextRenderer.DrawText(e.Graphics, "Cyber", brandFont, new Point(x, textY), Theme.Text, flags);
-            TextRenderer.DrawText(e.Graphics, "PDF", brandFont, new Point(x + cyberSize.Width, textY), Theme.BrandAccent, flags);
+            BrandIconPainter.DrawWordmark(e.Graphics, x, 0, _brandButton.Height, 13.5f * scale, GraphicsUnit.Pixel, surface);
         };
 
         _titleLabel.AutoSize = false;
@@ -3904,7 +3894,7 @@ public sealed partial class MainWindow : Form
         _scrollBar.Width = Math.Max(8, (int)Math.Round(10 * scale));
         _hScrollBar.Height = Math.Max(8, (int)Math.Round(10 * scale));
         _titleBar.Height = (int)Math.Round(TitleBarHeight * scale);
-        _brandButton.Width = (int)Math.Round(114 * scale);
+        _brandButton.Width = (int)Math.Round(116 * scale);
         PositionTitleLabel();
         _tabStrip.Height = (int)Math.Round(32 * scale);
         _toolbar.Height = (int)Math.Round(ToolbarHeight * scale);
@@ -4640,7 +4630,6 @@ public sealed partial class MainWindow : Form
             DwmWindow.TrySetCloaked(Handle, false);
             _presentationCloaked = false;
         }
-        _appIconBitmap?.Dispose();
         base.OnFormClosing(e);
     }
 
@@ -4659,35 +4648,20 @@ public sealed partial class MainWindow : Form
         _store.Save(_settings);
     }
 
-    private static void LoadEmbeddedIcons(out Icon? windowIcon, out Image? titleBitmap)
+    private static Icon? LoadEmbeddedWindowIcon()
     {
-        windowIcon = null;
-        titleBitmap = null;
         var assembly = Assembly.GetExecutingAssembly();
         var names = assembly.GetManifestResourceNames();
 
-        // GDI+ reads the stream for the whole lifetime of the icon or image,
-        // so both manifest streams stay open alongside the objects returned
-        // through the out parameters instead of being disposed here.
+        // GDI+ reads the stream for the whole lifetime of the icon, so the
+        // manifest stream stays open alongside the returned Icon instance.
         var icoName = names.FirstOrDefault(n => n.EndsWith("CyberPDF.ico", StringComparison.OrdinalIgnoreCase));
-        if (icoName is not null)
+        if (icoName is null)
         {
-            var stream = assembly.GetManifestResourceStream(icoName);
-            if (stream is not null)
-            {
-                windowIcon = new Icon(stream);
-            }
+            return null;
         }
-
-        var pngName = names.FirstOrDefault(n => n.EndsWith("CyberPDF.png", StringComparison.OrdinalIgnoreCase));
-        if (pngName is not null)
-        {
-            var stream = assembly.GetManifestResourceStream(pngName);
-            if (stream is not null)
-            {
-                titleBitmap = Image.FromStream(stream);
-            }
-        }
+        var stream = assembly.GetManifestResourceStream(icoName);
+        return stream is null ? null : new Icon(stream);
     }
 
     /// <summary>
