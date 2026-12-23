@@ -77,7 +77,7 @@ internal sealed class UpdateNoticeWindow : Form
 
         _iconPanel.Bounds = new Rectangle(S(18), S(10), S(24), S(24));
         _iconPanel.BackColor = Color.Transparent;
-        _iconPanel.Paint += (_, e) => Icons.Draw(e.Graphics, IconKind.Gem, new Rectangle(0, 0, _iconPanel.Width, _iconPanel.Height), Theme.Accent);
+        _iconPanel.Paint += (_, e) => BrandIconPainter.Draw(e.Graphics, new Rectangle(0, 0, _iconPanel.Width, _iconPanel.Height));
         _header.Controls.Add(_iconPanel);
 
         _titleLabel.Bounds = new Rectangle(S(50), S(9), ClientSize.Width - S(100), S(26));
@@ -182,6 +182,31 @@ internal sealed class UpdateNoticeWindow : Form
         Controls.Add(_cancelButton);
 
         Paint += (_, e) => ThemePainter.DrawRounded(e.Graphics, ClientRectangle, S(10), Theme.BorderStrong);
+        Theme.Changed += OnThemeChanged;
+    }
+
+    private void OnThemeChanged()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+        if (InvokeRequired)
+        {
+            BeginInvoke(OnThemeChanged);
+            return;
+        }
+        _iconPanel.Invalidate();
+        Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Theme.Changed -= OnThemeChanged;
+        }
+        base.Dispose(disposing);
     }
 
     public void Render(

@@ -31,7 +31,6 @@ public sealed class OnboardingDialog : Form
     private readonly ThemedToolTip _toolTip = new();
 
     private readonly BufferedPanel _header = new();
-    private readonly Label _brandLabel = new();
     private readonly ToolButton _closeButton = new();
     private readonly List<StepPill> _stepPills = new();
 
@@ -167,21 +166,22 @@ public sealed class OnboardingDialog : Form
         _header.Paint += (_, e) =>
         {
             var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            var iconSize = Math.Max(14, (int)Math.Round(18 * scale));
-            var badgeRect = new Rectangle(18, (_header.Height - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(e.Graphics, IconKind.BookOpen, badgeRect, Theme.Accent, 1.5f);
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var iconSize = Math.Max(16, (int)Math.Round(20 * scale));
+            var iconX = (int)Math.Round(18 * scale);
+            var badgeRect = new Rectangle(iconX, (_header.Height - iconSize) / 2, iconSize, iconSize);
+            BrandIconPainter.Draw(e.Graphics, badgeRect);
+            BrandIconPainter.DrawWordmark(
+                e.Graphics,
+                badgeRect.Right + (int)Math.Round(8 * scale),
+                0,
+                _header.Height - 1,
+                13.5f * scale,
+                GraphicsUnit.Pixel,
+                Theme.Surface);
             using var pen = new Pen(Theme.Border);
             e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
         };
-
-        _brandLabel.AutoSize = false;
-        _brandLabel.BackColor = Color.Transparent;
-        _brandLabel.Text = "CyberPDF";
-        _brandLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _brandLabel.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _brandLabel.Bounds = new Rectangle(42, 0, 108, HeaderHeight - 1);
-        _brandLabel.MouseDown += TitleBarMouseDown;
-        _header.Controls.Add(_brandLabel);
 
         const int pillWidth = 86;
         const int pillGap = 6;
@@ -764,7 +764,7 @@ public sealed class OnboardingDialog : Form
 
         Text = Strings.Get("OnboardingTitle");
         AccessibleName = Text;
-        _brandLabel.ForeColor = Theme.Text;
+        _header.Invalidate();
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
 
         var stepKeys = new[] { "OnboardingStep1", "OnboardingStep2", "OnboardingStep3" };

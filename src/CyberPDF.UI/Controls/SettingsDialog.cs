@@ -75,7 +75,7 @@ public sealed class SettingsDialog : Form
     private readonly ToolButton _defaultPdfBtn = new();
     private readonly Label _defaultPdfHint = new();
     private readonly ToolButton _welcomeGuideBtn = new();
-    private readonly Label _footerLabel = new();
+    private readonly BufferedPanel _footerBar = new();
 
     /// <summary>Row labels keyed by string id, so a language change relabels every section.</summary>
     private readonly List<(Label Label, string Key)> _localizedLabels = new();
@@ -143,7 +143,7 @@ public sealed class SettingsDialog : Form
         Controls.Add(_resultsPanel);
         Controls.Add(_navPanel);
         Controls.Add(_header);
-        Controls.Add(_footerLabel);
+        Controls.Add(_footerBar);
 
         SelectSection(0);
         RefreshContent();
@@ -725,19 +725,42 @@ public sealed class SettingsDialog : Form
 
     private void BuildFooter()
     {
-        _footerLabel.Dock = DockStyle.Bottom;
-        _footerLabel.Height = 40;
-        _footerLabel.TextAlign = ContentAlignment.MiddleCenter;
-        _footerLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _footerLabel.Paint += (_, e) =>
+        _footerBar.Dock = DockStyle.Bottom;
+        _footerBar.Height = 40;
+        _footerBar.BackColor = Theme.Surface;
+        _footerBar.AccessibleRole = _onAboutRequested is not null ? AccessibleRole.PushButton : AccessibleRole.StatusBar;
+        _footerBar.Paint += (_, e) =>
         {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 0, 0, _footerLabel.Width, 0);
+            g.DrawLine(pen, 0, 0, _footerBar.Width, 0);
+
+            var iconSize = Math.Max(14, (int)Math.Round(16 * scale));
+            var gap = Math.Max(4, (int)Math.Round(6 * scale));
+            var metaText = $" · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+
+            var wordmarkSize = BrandIconPainter.MeasureWordmark(g, 12f * scale, GraphicsUnit.Pixel);
+            using var metaFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+            var metaSize = TextRenderer.MeasureText(g, metaText, metaFont, new Size(int.MaxValue, int.MaxValue), flags);
+
+            var totalW = iconSize + gap + wordmarkSize.Width + metaSize.Width;
+            var x = Math.Max(0, (_footerBar.ClientSize.Width - totalW) / 2);
+            var iconY = (_footerBar.ClientSize.Height - iconSize) / 2;
+
+            BrandIconPainter.Draw(g, new Rectangle(x, iconY, iconSize, iconSize));
+            x += iconSize + gap;
+            x += BrandIconPainter.DrawWordmark(g, x, 0, _footerBar.ClientSize.Height, 12f * scale, GraphicsUnit.Pixel, Theme.Surface);
+
+            var metaY = (_footerBar.ClientSize.Height - metaSize.Height) / 2;
+            TextRenderer.DrawText(g, metaText, metaFont, new Point(x, metaY), Theme.TextMuted, flags);
         };
         if (_onAboutRequested is not null)
         {
-            _footerLabel.Cursor = Cursors.Hand;
-            _footerLabel.Click += (_, _) => _onAboutRequested();
+            _footerBar.Cursor = Cursors.Hand;
+            _footerBar.Click += (_, _) => _onAboutRequested();
         }
     }
 
@@ -1193,7 +1216,7 @@ public sealed class SettingsDialog : Form
             }
             child.BackColor = _appearanceCardControls.Contains(child) ? Theme.Surface : Theme.Bg;
         }
-        _footerLabel.BackColor = Theme.Surface;
+        _footerBar.BackColor = Theme.Surface;
 
         _searchHost.BackColor = Theme.Canvas;
         _searchField.BackColor = Theme.Canvas;
@@ -1329,8 +1352,8 @@ public sealed class SettingsDialog : Form
         _welcomeGuideBtn.Width = Math.Min(_welcomeGuideBtn.MeasurePreferredSize(dpiScale).Width, (int)Math.Round(280 * dpiScale));
         _welcomeGuideBtn.Invalidate();
 
-        _footerLabel.Text = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
-        _footerLabel.ForeColor = Theme.TextMuted;
+        _footerBar.AccessibleName = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
+        _footerBar.Invalidate();
 
         if (_searchActive && SettingsSearch.Tokenize(_searchField.Text).Count > 0)
         {

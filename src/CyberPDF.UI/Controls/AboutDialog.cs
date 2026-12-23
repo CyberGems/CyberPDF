@@ -56,7 +56,6 @@ public sealed class AboutDialog : Form
 
     private static readonly HttpClient SharedHttp = CreateHttpClient();
 
-    private readonly Image? _appBitmap;
     private readonly List<Image> _ownedImages = [];
     private readonly ThemedToolTip _toolTip = new();
     private readonly System.Windows.Forms.Timer _copiedTimer = new() { Interval = 1800 };
@@ -107,12 +106,6 @@ public sealed class AboutDialog : Form
             true);
         KeyPreview = true;
         Text = Strings.Get("AboutTitle");
-
-        _appBitmap = LoadEmbeddedImage("CyberPDF.png");
-        if (_appBitmap is not null)
-        {
-            _ownedImages.Add(_appBitmap);
-        }
 
         _copiedTimer.Tick += (_, _) =>
         {
@@ -210,20 +203,14 @@ public sealed class AboutDialog : Form
         };
         heroIcon.Paint += (_, e) =>
         {
-            if (_appBitmap is null)
-            {
-                return;
-            }
             ThemePainter.PrepareHighQuality(e.Graphics);
-            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            e.Graphics.DrawImage(_appBitmap, 0, 0, heroIcon.Width, heroIcon.Height);
+            BrandIconPainter.Draw(e.Graphics, new Rectangle(0, 0, heroIcon.Width, heroIcon.Height));
         };
         heroIcon.MouseDown += DragMouseDown;
         Controls.Add(heroIcon);
         y += S(78);
 
-        // Two-tone heading matching CyberNotes ("Cyber" + accent "PDF").
+        // Two-tone adaptive heading ("Cyber" + tinted "PDF").
         var titlePanel = new Panel
         {
             Bounds = new Rectangle(pad, y, innerW, S(34)),
@@ -232,15 +219,7 @@ public sealed class AboutDialog : Form
         titlePanel.Paint += (_, e) =>
         {
             ThemePainter.PrepareHighQuality(e.Graphics);
-            using var titleFont = new Font("Segoe UI", 17.5f, FontStyle.Bold, GraphicsUnit.Point);
-            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            var leftSize = TextRenderer.MeasureText(e.Graphics, "Cyber", titleFont, new Size(int.MaxValue, int.MaxValue), flags);
-            var rightSize = TextRenderer.MeasureText(e.Graphics, "PDF", titleFont, new Size(int.MaxValue, int.MaxValue), flags);
-            var totalW = leftSize.Width + rightSize.Width;
-            var startX = (titlePanel.Width - totalW) / 2;
-            var textY = (titlePanel.Height - leftSize.Height) / 2;
-            TextRenderer.DrawText(e.Graphics, "Cyber", titleFont, new Point(startX, textY), Theme.Text, flags);
-            TextRenderer.DrawText(e.Graphics, "PDF", titleFont, new Point(startX + leftSize.Width, textY), Theme.BrandAccent, flags);
+            BrandIconPainter.DrawWordmarkCentered(e.Graphics, titlePanel.ClientRectangle, 17.5f, GraphicsUnit.Point, Theme.Bg);
         };
         Controls.Add(titlePanel);
         y += S(34);

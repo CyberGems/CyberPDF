@@ -9,16 +9,14 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class WelcomeView : Control
 {
-    private readonly Image? _logo;
     private readonly ToolButton _openButton = new();
     private readonly ToolButton _clearRecentButton = new();
     private readonly List<string> _recentFiles = new();
     private readonly List<Rectangle> _itemBounds = new();
     private int _hoverIndex = -1;
 
-    public WelcomeView(Image? logo)
+    public WelcomeView()
     {
-        _logo = logo;
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer
@@ -139,20 +137,16 @@ public sealed class WelcomeView : Control
         _itemBounds.Clear();
 
         var logoSize = (int)Math.Round(48 * scale);
-        if (_logo is not null)
-        {
-            var logoRect = new Rectangle(card.X + (card.Width - logoSize) / 2, card.Y, logoSize, logoSize);
-            g.DrawImage(_logo, logoRect);
-        }
+        var logoRect = new Rectangle(card.X + (card.Width - logoSize) / 2, card.Y, logoSize, logoSize);
+        BrandIconPainter.Draw(g, logoRect);
 
-        using var titleFont = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Point);
         using var subFont = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
         using var sectionFont = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
         using var itemTitleFont = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
         using var itemPathFont = new Font("Segoe UI", 8f, FontStyle.Regular, GraphicsUnit.Point);
 
         var titleRect = new Rectangle(card.X, card.Y + (int)Math.Round(56 * scale), card.Width, (int)Math.Round(28 * scale));
-        ThemePainter.DrawCenteredText(g, Strings.Get("AppTitle"), titleFont, Theme.Text, titleRect);
+        BrandIconPainter.DrawWordmarkCentered(g, titleRect, 15f, GraphicsUnit.Point, Theme.Canvas);
 
         var hintRect = new Rectangle(card.X, card.Y + (int)Math.Round(84 * scale), card.Width, (int)Math.Round(22 * scale));
         ThemePainter.DrawCenteredText(g, Strings.Get("DropHint"), subFont, Theme.TextMuted, hintRect);

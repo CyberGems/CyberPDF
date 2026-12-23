@@ -151,7 +151,6 @@ internal sealed class TrayMenuForm : Form
 
     private readonly TrayMenuModel _model;
     private readonly float _scale;
-    private readonly Image? _appIcon;
     private readonly ThemedToolTip _toolTip = new();
     private readonly System.Windows.Forms.Timer _hoverOpenTimer = new() { Interval = HoverOpenDelayMs };
     private readonly System.Windows.Forms.Timer _hoverCloseTimer = new() { Interval = HoverCloseDelayMs };
@@ -193,7 +192,6 @@ internal sealed class TrayMenuForm : Form
         Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
 
         _scale = ResolveScaleFactor();
-        _appIcon = TrayMenuChrome.LoadEmbeddedImage("CyberPDF.png");
 
         _hoverOpenTimer.Tick += (_, _) =>
         {
@@ -564,25 +562,40 @@ internal sealed class TrayMenuForm : Form
             badgeSize);
         ThemePainter.FillRounded(g, badgeRect, S(6), Theme.SurfaceAlt);
         ThemePainter.DrawRounded(g, badgeRect, S(6), Theme.Border, 1f);
-        if (_appIcon is not null)
-        {
-            var imgPad = S(3);
-            g.DrawImage(_appIcon, new Rectangle(badgeRect.X + imgPad, badgeRect.Y + imgPad, badgeSize - imgPad * 2, badgeSize - imgPad * 2));
-        }
+        var imgPad = S(3);
+        BrandIconPainter.Draw(g, new Rectangle(badgeRect.X + imgPad, badgeRect.Y + imgPad, badgeSize - imgPad * 2, badgeSize - imgPad * 2));
 
         var textX = badgeRect.Right + S(8);
-        using var nameFont = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
         using var verFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
-        var nameW = TextRenderer.MeasureText(g, _model.AppName, nameFont, Size.Empty, flags).Width;
-        TextRenderer.DrawText(
-            g,
-            _model.AppName,
-            nameFont,
-            new Rectangle(textX, _headerHitRect.Y, nameW, _headerHitRect.Height),
-            Theme.Text,
-            flags);
+        int nameW;
+        if (_model.AppName.StartsWith("Cyber", StringComparison.Ordinal) && _model.AppName.Length > 5)
+        {
+            var headerSurface = _headerHovered ? Theme.Hover : Theme.TraySurface;
+            nameW = BrandIconPainter.DrawWordmark(
+                g,
+                textX,
+                _headerHitRect.Y,
+                _headerHitRect.Height,
+                13.5f * _scale,
+                GraphicsUnit.Pixel,
+                headerSurface,
+                "Cyber",
+                _model.AppName[5..]);
+        }
+        else
+        {
+            using var nameFont = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+            nameW = TextRenderer.MeasureText(g, _model.AppName, nameFont, Size.Empty, flags).Width;
+            TextRenderer.DrawText(
+                g,
+                _model.AppName,
+                nameFont,
+                new Rectangle(textX, _headerHitRect.Y, nameW, _headerHitRect.Height),
+                Theme.Text,
+                flags);
+        }
 
         if (!string.IsNullOrEmpty(_model.Version))
         {
@@ -657,7 +670,6 @@ internal sealed class TrayMenuForm : Form
             _hoverCloseTimer.Dispose();
             CloseFlyout();
             _toolTip.Dispose();
-            _appIcon?.Dispose();
         }
         base.Dispose(disposing);
     }
