@@ -16,6 +16,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+// Release workflow hardening (SUITE-SECURITY.md section 6): pinned actions,
+// build provenance, SBOM and reusable-workflow pins must stay in place.
+{
+  const releaseGuard = spawnSync(process.execPath, ["scripts/check-release-workflow.mjs"], { stdio: "inherit" });
+  if (releaseGuard.status !== 0) process.exit(1);
+}
+
 const portable = process.argv.includes("--portable");
 
 const exe = resolve(import.meta.dirname, "../src/CyberPDF.UI/bin/Debug/net10.0-windows/CyberPDF.exe");
