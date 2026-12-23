@@ -189,6 +189,43 @@ public sealed class UpdateServiceTests
         Assert.Equal("0123456789abcdef", asset.Sha256);
     }
 
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true)]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0123456789abcdef", false)]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg", false)]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef ", false)]
+    public void IsValidSha256Hex_AcceptsOnlySixtyFourHexDigits(string? value, bool expected)
+    {
+        Assert.Equal(expected, UpdateService.IsValidSha256Hex(value));
+    }
+
+    [Fact]
+    public void ReadAssets_KeepsShortDigestRawSoTheCheckCanRejectIt()
+    {
+        // A digest that is present but not a full SHA-256 must not be treated
+        // as verified: the download path rejects it and the check reports the
+        // package as unavailable. This pins the raw value through ReadAssets.
+        using var document = JsonDocument.Parse("""
+            {
+              "assets": [
+                {
+                  "name": "CyberPDF-Setup-1.0.0.exe",
+                  "browser_download_url": "https://github.com/CyberGems/CyberPDF/releases/download/v1.0.0/CyberPDF-Setup-1.0.0.exe",
+                  "digest": "sha256:0123456789abcdef"
+                }
+              ]
+            }
+            """);
+
+        var asset = Assert.Single(UpdateService.ReadAssets(document.RootElement));
+
+        Assert.Equal("0123456789abcdef", asset.Sha256);
+        Assert.False(UpdateService.IsValidSha256Hex(asset.Sha256));
+    }
+
     [Fact]
     public void ReleaseNotes_ExtractsEnglishHighlightsAndDropsDownloadNoise()
     {
