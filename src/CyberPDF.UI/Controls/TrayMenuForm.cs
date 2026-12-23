@@ -864,6 +864,7 @@ internal sealed class TrayFlyoutForm : Form
     private readonly List<FlyoutSlot> _slots = [];
     private readonly List<Image> _ownedImages = [];
     private readonly Image?[] _suiteIcons;
+    private readonly Image? _suiteBrandLogo;
 
     private Rectangle _brandHitRect;
     private Rectangle _brandDividerRect;
@@ -911,6 +912,12 @@ internal sealed class TrayFlyoutForm : Form
             {
                 _ownedImages.Add(img);
             }
+        }
+
+        _suiteBrandLogo = TrayMenuChrome.LoadEmbeddedImage("Assets.cybergems-logo.png");
+        if (_suiteBrandLogo is not null)
+        {
+            _ownedImages.Add(_suiteBrandLogo);
         }
 
         BuildLayout();
@@ -1122,7 +1129,14 @@ internal sealed class TrayFlyoutForm : Form
                 _brandHitRect.Y + (_brandHitRect.Height - gemSize) / 2,
                 gemSize,
                 gemSize);
-            Icons.Draw(g, IconKind.Gem, gemRect, Theme.Accent, 1.5f);
+            if (_suiteBrandLogo is not null)
+            {
+                g.DrawImage(_suiteBrandLogo, gemRect);
+            }
+            else
+            {
+                Icons.Draw(g, IconKind.Gem, gemRect, Theme.Accent, 1.5f);
+            }
 
             using var brandFont = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
             var labelX = gemRect.Right + S(6);
