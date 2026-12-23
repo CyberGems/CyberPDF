@@ -140,23 +140,42 @@ public sealed class AdaptiveBrandingTests
     }
 
     [Fact]
-    public void BrandIconPainterRendersAllThreeLayersWithoutClippingAndPunchesCounters()
+    public void CyberPdfIconMaintainsHighInternalContrastAcrossAllThirtyPalettes()
+    {
+        foreach (var entry in ExpectedTable)
+        {
+            var palette = BrandPalettes.Resolve(entry.Theme, entry.Tint);
+            var accent = BrandIconPainter.ResolveAccent(entry.Theme, palette);
+            var ratio = ContrastRatio(palette.Base, accent);
+            Assert.True(
+                ratio >= 6.0,
+                $"{entry.Theme}/{entry.Tint} internal icon contrast {ratio:F2}:1 < 6.0:1 (base={palette.Base}, accent={accent})");
+        }
+
+        var graySilverAccent = BrandIconPainter.ResolveAccent(
+            AppTheme.Gray,
+            BrandPalettes.Resolve(AppTheme.Gray, AccentTints.Silver));
+        AssertMonochrome(graySilverAccent);
+    }
+
+    [Fact]
+    public void BrandIconPainterRendersBaseAndAccentWithoutClippingAndPunchesCounters()
     {
         foreach (var (theme, tint) in RenderCases)
         {
             var palette = BrandPalettes.Resolve(theme, tint);
+            var accent = BrandIconPainter.ResolveAccent(theme, palette);
             foreach (var size in IconSizes)
             {
                 using var bmp = new Bitmap(size, size);
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.Clear(Color.Transparent);
-                    BrandIconPainter.Draw(g, new Rectangle(0, 0, size, size), palette);
+                    BrandIconPainter.Draw(g, new Rectangle(0, 0, size, size), theme, palette);
                 }
 
-                var hasMid = false;
                 var hasBase = false;
-                var hasBright = false;
+                var hasAccent = false;
                 for (var y = 0; y < size; y++)
                 {
                     for (var x = 0; x < size; x++)
@@ -179,24 +198,41 @@ public sealed class AdaptiveBrandingTests
                         }
                         if (pixel.A >= 200)
                         {
-                            if (IsClose(pixel, palette.Mid, 12)) hasMid = true;
                             if (IsClose(pixel, palette.Base, 12)) hasBase = true;
-                            if (IsClose(pixel, palette.Bright, 12)) hasBright = true;
+                            if (IsClose(pixel, accent, 12)) hasAccent = true;
                         }
                     }
                 }
 
-                Assert.True(hasMid, $"{theme}/{tint} at {size}px missing Mid layer");
                 Assert.True(hasBase, $"{theme}/{tint} at {size}px missing Base layer");
+                Assert.True(hasAccent, $"{theme}/{tint} at {size}px missing Accent layer");
+
+                // Confirm the top horizontal bar inside the dark document body renders Accent.
+                var barScale = size / 442f;
+                var hasTopBar = false;
                 if (size >= 48)
                 {
-                    Assert.True(hasBright, $"{theme}/{tint} at {size}px missing Bright layer");
+                    var x0 = (int)Math.Floor((109f + 8f) * barScale);
+                    var x1 = (int)Math.Ceiling((189f + 8f) * barScale);
+                    var y0 = (int)Math.Floor((75f + 8f) * barScale);
+                    var y1 = (int)Math.Ceiling((101f + 8f) * barScale);
+                    for (var y = y0; y <= y1 && !hasTopBar; y++)
+                    {
+                        for (var x = x0; x <= x1; x++)
+                        {
+                            var pixel = bmp.GetPixel(x, y);
+                            if (pixel.A >= 200 && IsClose(pixel, accent, 12))
+                            {
+                                hasTopBar = true;
+                                break;
+                            }
+                        }
+                    }
                 }
                 else
                 {
                     // At 18px the top bar (26 SVG units) is ~1.06px tall and anti-aliases over Base.
-                    var hasTintedBar = false;
-                    for (var y = 3; y <= 5 && !hasTintedBar; y++)
+                    for (var y = 3; y <= 5 && !hasTopBar; y++)
                     {
                         for (var x = 4; x <= 8; x++)
                         {
@@ -206,27 +242,27 @@ public sealed class AdaptiveBrandingTests
                                 + Math.Abs(pixel.B - palette.Base.B);
                             if (pixel.A >= 200 && dist >= 30)
                             {
-                                hasTintedBar = true;
+                                hasTopBar = true;
                                 break;
                             }
                         }
                     }
-                    Assert.True(hasTintedBar, $"{theme}/{tint} at {size}px missing anti-aliased Bright bar over Base");
                 }
+                Assert.True(hasTopBar, $"{theme}/{tint} at {size}px missing top horizontal Accent bar");
             }
 
-            // At 128px, check that the inner counters of P (~87, 263) and D (~174, 277) show Mid, not Base.
+            // At 128px, check that the inner counters of P (~87, 263) and D (~174, 277) show Accent, not Base.
             using var large = new Bitmap(128, 128);
             using (var g = Graphics.FromImage(large))
             {
                 g.Clear(Color.Transparent);
-                BrandIconPainter.Draw(g, new Rectangle(0, 0, 128, 128), palette);
+                BrandIconPainter.Draw(g, new Rectangle(0, 0, 128, 128), theme, palette);
             }
             var scale = 128f / 442f;
             var pCounter = large.GetPixel((int)Math.Round((87f + 8f) * scale), (int)Math.Round((263f + 8f) * scale));
             var dCounter = large.GetPixel((int)Math.Round((174f + 8f) * scale), (int)Math.Round((277f + 8f) * scale));
-            Assert.True(IsClose(pCounter, palette.Mid, 12), $"{theme}/{tint}: P counter should show Mid, got {pCounter}");
-            Assert.True(IsClose(dCounter, palette.Mid, 12), $"{theme}/{tint}: D counter should show Mid, got {dCounter}");
+            Assert.True(IsClose(pCounter, accent, 12), $"{theme}/{tint}: P counter should show Accent, got {pCounter}");
+            Assert.True(IsClose(dCounter, accent, 12), $"{theme}/{tint}: D counter should show Accent, got {dCounter}");
         }
     }
 
@@ -303,6 +339,24 @@ public sealed class AdaptiveBrandingTests
     {
         Assert.Equal(c.R, c.G);
         Assert.Equal(c.G, c.B);
+    }
+
+    private static double ContrastRatio(Color a, Color b)
+    {
+        var l1 = RelativeLuminance(a);
+        var l2 = RelativeLuminance(b);
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+    }
+
+    private static double RelativeLuminance(Color c)
+    {
+        static double Channel(byte v)
+        {
+            var s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        return 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
     }
 
     private static bool IsClose(Color actual, Color expected, int tolerance) =>
