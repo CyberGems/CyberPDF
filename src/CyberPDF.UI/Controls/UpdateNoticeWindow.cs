@@ -22,6 +22,7 @@ internal sealed class UpdateNoticeWindow : Form
 {
     private readonly Panel _header = new();
     private readonly Label _titleLabel = new();
+    private readonly Panel _wordmarkPanel = new();
     private readonly ToolButton _closeButton = new();
     private readonly Panel _iconPanel = new();
     private readonly Panel _badgeRow = new();
@@ -64,7 +65,10 @@ internal sealed class UpdateNoticeWindow : Form
         ForeColor = Theme.Text;
         DoubleBuffered = true;
         KeyPreview = true;
-        Text = Strings.Get("UpdateAvailableHeadline");
+        // This is a standalone window with no title bar, so the window title and
+        // the header wordmark are what identify it as CyberPDF to the task
+        // switcher and to screen readers.
+        Text = "CyberPDF · " + Strings.Get("UpdateAvailableHeadline");
 
         var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
         int S(int px) => (int)Math.Round(px * scale);
@@ -80,7 +84,7 @@ internal sealed class UpdateNoticeWindow : Form
         _iconPanel.Paint += (_, e) => BrandIconPainter.Draw(e.Graphics, new Rectangle(0, 0, _iconPanel.Width, _iconPanel.Height));
         _header.Controls.Add(_iconPanel);
 
-        _titleLabel.Bounds = new Rectangle(S(50), S(9), ClientSize.Width - S(100), S(26));
+        _titleLabel.Bounds = new Rectangle(S(50), S(18), ClientSize.Width - S(100), S(21));
         _titleLabel.BackColor = Color.Transparent;
         _titleLabel.ForeColor = Theme.Text;
         _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
@@ -88,6 +92,18 @@ internal sealed class UpdateNoticeWindow : Form
         _titleLabel.Text = Strings.Get("UpdateAvailableHeadline");
         _titleLabel.MouseDown += DragMouseDown;
         _header.Controls.Add(_titleLabel);
+
+        _wordmarkPanel.Bounds = new Rectangle(S(50), S(4), ClientSize.Width - S(100), S(14));
+        _wordmarkPanel.BackColor = Color.Transparent;
+        _wordmarkPanel.AccessibleName = "CyberPDF";
+        _wordmarkPanel.AccessibleRole = AccessibleRole.StaticText;
+        _wordmarkPanel.MouseDown += DragMouseDown;
+        _wordmarkPanel.Paint += (_, e) =>
+        {
+            var paintScale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            BrandIconPainter.DrawWordmark(e.Graphics, 0, 0, _wordmarkPanel.Height, 11.5f * paintScale, GraphicsUnit.Pixel, Theme.Bg);
+        };
+        _header.Controls.Add(_wordmarkPanel);
 
         _closeButton.Icon = IconKind.Close;
         _closeButton.Bounds = new Rectangle(_header.Width - S(38), S(6), S(30), S(28));
@@ -197,6 +213,7 @@ internal sealed class UpdateNoticeWindow : Form
             return;
         }
         _iconPanel.Invalidate();
+        _wordmarkPanel.Invalidate();
         Invalidate();
     }
 
@@ -288,7 +305,7 @@ internal sealed class UpdateNoticeWindow : Form
     /// </summary>
     public void RefreshLanguage()
     {
-        Text = Strings.Get("UpdateAvailableHeadline");
+        Text = "CyberPDF · " + Strings.Get("UpdateAvailableHeadline");
         _titleLabel.Text = Strings.Get("UpdateAvailableHeadline");
         _closeButton.AccessibleName = Strings.Get("UpdateLater");
         _notesTitle.Text = Strings.Get("UpdateWhatsNew");
@@ -305,6 +322,9 @@ internal sealed class UpdateNoticeWindow : Form
     /// <summary>Visible labels captured for the localization regression test.</summary>
     internal (string NotesTitle, string Status, string Primary) LocalizedTextForTest =>
         (_notesTitle.Text, _statusLabel.Text, _primaryButton.Text);
+
+    /// <summary>App name exposed by the painted header wordmark, captured for tests.</summary>
+    internal string WordmarkAccessibleNameForTest => _wordmarkPanel.AccessibleName ?? string.Empty;
 
     /// <summary>Scrolls the notes list, used by the <c>--update-notice</c> probe.</summary>
     internal void ScrollNotesForTest(int offset) => _notesView.ScrollBy(offset);

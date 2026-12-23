@@ -141,11 +141,47 @@ public sealed class UpdateServiceTests
                 window.RefreshLanguage();
                 window.Render(update, UpdateNoticePhase.Available, default, false, null);
 
-                Assert.Equal(Strings.Get("UpdateAvailableHeadline"), window.Text);
+                Assert.Equal("CyberPDF · " + Strings.Get("UpdateAvailableHeadline"), window.Text);
                 var text = window.LocalizedTextForTest;
                 Assert.Equal(Strings.Get("UpdateWhatsNew"), text.NotesTitle);
                 Assert.Equal(Strings.Get("UpdateAvailableHint"), text.Status);
                 Assert.Equal(Strings.Get("UpdateDownload"), text.Primary);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                Strings.Current = previous;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void NoticeWindow_IdentifiesCyberPDFInTitleAndHeaderWordmark()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var previous = Strings.Current;
+            try
+            {
+                using var window = new UpdateNoticeWindow();
+                window.CreateControl();
+                Assert.Equal("CyberPDF", window.WordmarkAccessibleNameForTest);
+                foreach (var language in Languages.All)
+                {
+                    Strings.Current = language;
+                    window.RefreshLanguage();
+                    Assert.Equal("CyberPDF · " + Strings.Get("UpdateAvailableHeadline"), window.Text);
+                    Assert.Equal("CyberPDF", window.WordmarkAccessibleNameForTest);
+                }
             }
             catch (Exception ex)
             {
