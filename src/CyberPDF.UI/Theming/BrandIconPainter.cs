@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Globalization;
+using CyberPDF.Common.Settings;
 
 namespace CyberPDF.UI.Theming;
 
@@ -23,7 +24,7 @@ public static class BrandIconPainter
         BuildPathLayer(
             "M61 36l0 170 -24 0c-5,0 -10,6 -10,10l0 122c0,5 5,10 10,10l24 0 0 43c0,16 13,31 28,31l273 0c15,0 28,-15 28,-30l0 -268c-3,-1 -3,-1 -5,-3l-32 -26c-12,-10 -23,-21 -36,-30 -3,-3 -5,-5 -8,-8l-46 -38c-2,-2 -16,-14 -18,-14l-156 0c-15,0 -28,14 -28,31z",
             FillMode.Alternate,
-            BrandRole.Mid),
+            BrandRole.Accent),
         // Inner dark document body.
         BuildPathLayer(
             "M244 11c2,11 -2,113 1,117 1,2 117,0 138,1l1 249c0,40 -13,37 -48,37l-209 0c-58,0 -62,6 -59,-66 7,-1 181,-1 201,-1 54,0 51,6 51,-30l0 -80c0,-38 3,-32 -49,-32 -21,0 -196,1 -203,-1 -2,-40 -1,-95 -1,-138 0,-12 -2,-34 3,-44 7,-12 18,-12 35,-12 18,0 130,-1 139,0z",
@@ -59,20 +60,29 @@ public static class BrandIconPainter
         BuildPathLayer(
             "M109 88c0,7 4,13 8,13l72 0c11,0 13,-26 -1,-26l-69 0c-6,0 -10,5 -10,13z",
             FillMode.Alternate,
-            BrandRole.Bright),
+            BrandRole.Accent),
     ];
 
-    /// <summary>Draws the adaptive CyberPDF brand icon using the active theme and tint.</summary>
-    public static void Draw(Graphics g, Rectangle bounds) => Draw(g, bounds, Theme.Brand);
+    /// <summary>
+    /// Resolves the high-contrast luminous icon accent for the active theme:
+    /// <see cref="BrandPalette.Bright"/> on dark themes and <see cref="BrandPalette.Tab"/>
+    /// on Light so dark "PDF" letters and the top bar clear 6:1 contrast across all 30 palettes.
+    /// </summary>
+    public static Color ResolveAccent(AppTheme theme, BrandPalette palette) =>
+        theme == AppTheme.Light ? palette.Tab : palette.Bright;
 
-    /// <summary>Draws the adaptive CyberPDF brand icon using the supplied calibrated palette.</summary>
-    public static void Draw(Graphics g, Rectangle bounds, BrandPalette palette)
+    /// <summary>Draws the adaptive CyberPDF brand icon using the active theme and tint.</summary>
+    public static void Draw(Graphics g, Rectangle bounds) => Draw(g, bounds, Theme.CurrentTheme, Theme.Brand);
+
+    /// <summary>Draws the adaptive CyberPDF brand icon using the supplied theme and calibrated palette.</summary>
+    public static void Draw(Graphics g, Rectangle bounds, AppTheme theme, BrandPalette palette)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             return;
         }
 
+        var accent = ResolveAccent(theme, palette);
         var side = Math.Min(bounds.Width, bounds.Height);
         var offsetX = bounds.X + (bounds.Width - side) / 2f;
         var offsetY = bounds.Y + (bounds.Height - side) / 2f;
@@ -91,12 +101,7 @@ public static class BrandIconPainter
 
             foreach (var layer in Layers)
             {
-                var color = layer.Role switch
-                {
-                    BrandRole.Mid => palette.Mid,
-                    BrandRole.Bright => palette.Bright,
-                    _ => palette.Base,
-                };
+                var color = layer.Role == BrandRole.Accent ? accent : palette.Base;
                 using var path = new GraphicsPath(layer.Points, layer.Types, layer.FillMode);
                 using var brush = new SolidBrush(color);
                 g.FillPath(brush, path);
@@ -348,8 +353,7 @@ public static class BrandIconPainter
     private enum BrandRole
     {
         Base,
-        Mid,
-        Bright,
+        Accent,
     }
 
     private sealed record CachedLayer(PointF[] Points, byte[] Types, FillMode FillMode, BrandRole Role);
