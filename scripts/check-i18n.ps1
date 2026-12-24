@@ -413,7 +413,29 @@ if (Test-Path -LiteralPath $srcDir) {
         Where-Object { $_.FullName -notmatch '[\\/]Locales[\\/]' }
     if ($sources.Count -gt 0) {
         $corpus = ($sources | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
-        $dead = @($referenceKeys | Where-Object { $corpus -notmatch ('"' + [regex]::Escape($_) + '"') })
+        # SuiteCatalog.PitchKeyFor derives Suite<Name> keys from suite.json at runtime.
+        $manifestKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $suiteManifestPath = Join-Path $Root 'src\CyberPDF.UI\Assets\Suite\suite.json'
+        if (Test-Path -LiteralPath $suiteManifestPath) {
+            $manifest = ConvertFrom-Json -InputObject (Read-Utf8Text $suiteManifestPath)
+            foreach ($app in @($manifest.apps)) {
+                $slug = if ($app -and $app.slug) { [string]$app.slug } else { '' }
+                if ([string]::IsNullOrWhiteSpace($slug)) {
+                    continue
+                }
+                $stem = if ($slug.StartsWith('cyber', [System.StringComparison]::OrdinalIgnoreCase) -and $slug.Length -gt 5) {
+                    $slug.Substring(5)
+                }
+                else {
+                    $slug
+                }
+                $pitchKey = 'Suite' + $(if ($stem.Length -gt 0) { [char]::ToUpperInvariant($stem[0]) + $stem.Substring(1) } else { '' })
+                [void]$manifestKeys.Add($pitchKey)
+            }
+        }
+        $dead = @($referenceKeys | Where-Object {
+            -not $manifestKeys.Contains($_) -and $corpus -notmatch ('"' + [regex]::Escape($_) + '"')
+        })
         if ($dead.Count -gt 0) {
             Write-Detail "$($dead.Count) catalog key(s) are not referenced by any source: $(Format-Sample $dead)"
             Add-Failure 'Dead keys' $dead.Count
