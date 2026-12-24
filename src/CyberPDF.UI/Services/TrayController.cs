@@ -161,20 +161,6 @@ public sealed class TrayController : IDisposable
     /// <summary>The open pin tip, for localization tests.</summary>
     internal TrayPinTipForm? TrayPinTipFormForTest => _trayPinTipForm;
 
-    private static readonly (string Slug, string Name, string PitchKey)[] SuiteCatalog =
-    [
-        ("cyberclock", "CyberClock", "SuiteClock"),
-        ("cyberfeeds", "CyberFeeds", "SuiteFeeds"),
-        ("cyberlauncher", "CyberLauncher", "SuiteLauncher"),
-        ("cybermanager", "CyberManager", "SuiteManager"),
-        ("cybernotes", "CyberNotes", "SuiteNotes"),
-        ("cyberpaste", "CyberPaste", "SuitePaste"),
-        ("cybersnap", "CyberSnap", "SuiteSnap"),
-        ("cybertray", "CyberTray", "SuiteTray"),
-        ("cyberviewer", "CyberViewer", "SuiteViewer"),
-        ("cyberwall", "CyberWall", "SuiteWall"),
-    ];
-
     private void ShowContextMenu()
     {
         if (_disposed || _isClosing)
@@ -248,23 +234,35 @@ public sealed class TrayController : IDisposable
             width: TrayMenuMetrics.HelpFlyoutWidth,
             rows: helpRows);
 
-        var suiteApps = new List<TraySuiteEntry>(SuiteCatalog.Length);
-        foreach (var (slug, name, pitchKey) in SuiteCatalog)
+        // Gate: persisted preference, re-read so a Settings change applies
+        // without restarting. When off, neither the entry nor the flyout is
+        // built. Host app excluded via the slug filter in SuiteCatalog.
+        var showSuite = new SettingsStore().Load().ShowSuiteRecommendations;
+        TrayFlyoutModel? suiteFlyout = null;
+        if (showSuite)
         {
-            suiteApps.Add(new TraySuiteEntry(
-                slug,
-                name,
-                TrayMenuText.SuiteDescription(Strings.Get(pitchKey)),
-                $"{WebsiteUrl}/apps/{slug}/"));
+            var catalog = SuiteCatalog.Load("cyberpdf");
+            var suiteApps = new List<TraySuiteEntry>(catalog.Count);
+            foreach (var app in catalog)
+            {
+                suiteApps.Add(new TraySuiteEntry(
+                    app.Slug,
+                    app.Name,
+                    TrayMenuText.SuiteDescription(Strings.Get(SuiteCatalog.PitchKeyFor(app.Slug))),
+                    app.Site));
+            }
+            if (suiteApps.Count > 0)
+            {
+                suiteFlyout = new TrayFlyoutModel(
+                    id: "suite",
+                    width: TrayMenuMetrics.SuiteFlyoutWidth,
+                    suiteApps: suiteApps,
+                    showSuiteBrandHeader: true,
+                    onBrandClick: () => OpenExternal(WebsiteUrl),
+                    footerButtonText: Strings.Get("TrayAllApps"),
+                    onFooterClick: () => OpenExternal(SuiteUrl));
+            }
         }
-        var suiteFlyout = new TrayFlyoutModel(
-            id: "suite",
-            width: TrayMenuMetrics.SuiteFlyoutWidth,
-            suiteApps: suiteApps,
-            showSuiteBrandHeader: true,
-            onBrandClick: () => OpenExternal(WebsiteUrl),
-            footerButtonText: Strings.Get("TrayAllApps"),
-            onFooterClick: () => OpenExternal(SuiteUrl));
 
         var rows = new List<TrayMenuRow>
         {
@@ -274,14 +272,18 @@ public sealed class TrayController : IDisposable
             TrayMenuRow.Separator(),
         };
         rows.AddRange(recentRows);
-        rows.AddRange(
-        [
+        var tailRows = new List<TrayMenuRow>
+        {
             TrayMenuRow.Separator(),
             TrayMenuRow.Submenu(Strings.Get("TrayHelp"), IconKind.Help, helpFlyout),
-            TrayMenuRow.Submenu(Strings.Get("TrayMoreFromCyberGems"), IconKind.Gem, suiteFlyout),
-            TrayMenuRow.Separator(),
-            TrayMenuRow.Action(Strings.Get("TrayExit"), IconKind.Power, _onExit, danger: true),
-        ]);
+        };
+        if (suiteFlyout is not null)
+        {
+            tailRows.Add(TrayMenuRow.Submenu(Strings.Get("TrayMoreFromCyberGems"), IconKind.Gem, suiteFlyout));
+        }
+        tailRows.Add(TrayMenuRow.Separator());
+        tailRows.Add(TrayMenuRow.Action(Strings.Get("TrayExit"), IconKind.Power, _onExit, danger: true));
+        rows.AddRange(tailRows);
 
         var model = new TrayMenuModel(
             appName: "CyberPDF",
@@ -412,13 +414,18 @@ public sealed class TrayController : IDisposable
 
     private static void OpenExternal(string target)
     {
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return;
+        }
         try
         {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch (SystemException ex)
         {
-            Core.Diagnostics.AppLog.Warn($"Tray OpenExternal failed for {target}: {ex.Message}");
+            Core.Diagnostics.AppLog.Warn($"Tray OpenExternal failed for {uri.AbsoluteUri}: {ex.Message}");
         }
     }
 

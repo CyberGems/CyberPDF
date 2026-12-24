@@ -110,6 +110,12 @@ public sealed class AppSettings
     public string? SkippedUpdateVersion { get; set; }
 
     /// <summary>
+    /// Whether the tray "More from CyberGems" flyout is offered. Off hides the
+    /// entry and its flyout entirely; the About dialog keeps its own list.
+    /// </summary>
+    public bool ShowSuiteRecommendations { get; set; } = true;
+
+    /// <summary>
     /// Whether the side panel is open, for documents that were never opened
     /// before. A document with its own choice in <see cref="DocumentViewState"/>
     /// overrides this.

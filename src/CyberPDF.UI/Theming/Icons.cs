@@ -268,6 +268,11 @@ public static class Icons
                 g.DrawLines(pen, new[] { new PointF(6f, 3.5f), new PointF(10.5f, 8f), new PointF(6f, 12.5f) });
                 break;
 
+            case IconKind.ArrowRight:
+                g.DrawLine(pen, 3f, 8f, 13f, 8f);
+                g.DrawLines(pen, new[] { new PointF(9f, 4f), new PointF(13f, 8f), new PointF(9f, 12f) });
+                break;
+
             case IconKind.Sliders:
                 g.DrawLine(pen, 2.5f, 4.5f, 13.5f, 4.5f);
                 g.FillEllipse(brush, 8.4f, 3.2f, 2.7f, 2.6f);
@@ -599,6 +604,7 @@ public enum IconKind
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ArrowRight,
     Search,
     SidePanel,
     Copy,
