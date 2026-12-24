@@ -362,6 +362,29 @@ internal sealed class TrayPinTipForm : Form
         }
     }
 
+    private static Color WithReadableWhiteText(Color color)
+    {
+        static double Linearize(byte channel)
+        {
+            var v = channel / 255.0;
+            return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        }
+
+        for (var step = 100; step >= 0; step--)
+        {
+            var r = (byte)Math.Round(color.R * step / 100.0);
+            var g = (byte)Math.Round(color.G * step / 100.0);
+            var b = (byte)Math.Round(color.B * step / 100.0);
+            var luminance = 0.2126 * Linearize(r) + 0.7152 * Linearize(g) + 0.0722 * Linearize(b);
+            if (1.05 / (luminance + 0.05) >= 4.5)
+            {
+                return Color.FromArgb(r, g, b);
+            }
+        }
+
+        return Color.Black;
+    }
+
     private sealed class AccentActionButton : Control
     {
         private readonly float _scale;
@@ -404,14 +427,14 @@ internal sealed class TrayPinTipForm : Form
             ThemePainter.PrepareHighQuality(g);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             var alpha = _pressed ? 210 : _hovered ? 235 : 255;
-            ThemePainter.FillRounded(g, r, (int)Math.Round(8 * _scale), Color.FromArgb(alpha, Theme.Accent));
+            ThemePainter.FillRounded(g, r, (int)Math.Round(8 * _scale), Color.FromArgb(alpha, WithReadableWhiteText(Theme.Accent)));
             using var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
             TextRenderer.DrawText(
                 g,
                 LabelText,
                 boldFont,
                 ClientRectangle,
-                Theme.AccentText,
+                Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
@@ -460,8 +483,8 @@ internal sealed class TrayPinTipForm : Form
             var box = new Rectangle(1, (Height - boxSize) / 2, boxSize, boxSize);
             if (_checked)
             {
-                ThemePainter.FillRounded(g, box, S(4), Theme.Accent);
-                Icons.Draw(g, IconKind.Check, Rectangle.Inflate(box, -S(2), -S(2)), Theme.AccentText, 1.6f);
+                ThemePainter.FillRounded(g, box, S(4), WithReadableWhiteText(Theme.Accent));
+                Icons.Draw(g, IconKind.Check, Rectangle.Inflate(box, -S(2), -S(2)), Color.White, 1.6f);
             }
             else
             {
