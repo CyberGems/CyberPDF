@@ -60,6 +60,7 @@ public sealed class SettingsDialog : Form
     private readonly ToolButton _restoreSessionBtn = new();
     private readonly ToolButton _rememberPosBtn = new();
     private readonly ToolButton _autoUpdateBtn = new();
+    private readonly ToolButton _showSuiteBtn = new();
     private readonly List<ToolButton> _closeBehaviorButtons = new();
     private readonly ThemedToolTip _toolTip = new();
     private readonly HashSet<Control> _appearanceCardControls = new();
@@ -556,7 +557,15 @@ public sealed class SettingsDialog : Form
         };
         AddToggleRow(_autoUpdateBtn, "TitleAutoUpdate", "AutoUpdateDesc", width, 204, section: 0);
 
-        AddRowLabels("SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", width, 264, section: 0);
+        _showSuiteBtn.Click += (_, _) =>
+        {
+            _settings.ShowSuiteRecommendations = !_settings.ShowSuiteRecommendations;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddToggleRow(_showSuiteBtn, "TitleShowSuiteRecommendations", "ShowSuiteRecommendationsDesc", width, 264, section: 0);
+
+        AddRowLabels("SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", width, 322, section: 0);
         BeginGroupRow();
         _welcomeGuideBtn.ShowBorder = true;
         _welcomeGuideBtn.Click += (_, _) =>
@@ -564,7 +573,7 @@ public sealed class SettingsDialog : Form
             ReplayOnboardingRequested = true;
             Close();
         };
-        AddGroupRowControl(_welcomeGuideBtn, 210, 264 + 44, section: 0);
+        AddGroupRowControl(_welcomeGuideBtn, 210, 322 + 44, section: 0);
     }
 
     private void BuildAppearanceSection(int width)
@@ -1117,6 +1126,8 @@ public sealed class SettingsDialog : Form
                 return ActiveCloseBehaviorButton();
             case "general.autoUpdate":
                 return _autoUpdateBtn;
+            case "general.showSuite":
+                return _showSuiteBtn;
             case "general.welcomeGuide":
                 return _welcomeGuideBtn;
             case "appearance.theme":
@@ -1281,6 +1292,11 @@ public sealed class SettingsDialog : Form
         _autoUpdateBtn.Icon = _settings.AutoCheckForUpdates ? IconKind.Check : IconKind.None;
         _autoUpdateBtn.IsActive = _settings.AutoCheckForUpdates;
         _autoUpdateBtn.AccessibleName = Strings.Get("TitleAutoUpdate");
+
+        _showSuiteBtn.Text = Strings.Get(_settings.ShowSuiteRecommendations ? "ToggleOn" : "ToggleOff");
+        _showSuiteBtn.Icon = _settings.ShowSuiteRecommendations ? IconKind.Check : IconKind.None;
+        _showSuiteBtn.IsActive = _settings.ShowSuiteRecommendations;
+        _showSuiteBtn.AccessibleName = Strings.Get("TitleShowSuiteRecommendations");
 
         var closeBehavior = CloseBehaviors.Normalize(_settings.CloseBehavior);
         var closeKeys = new[] { "CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit" };

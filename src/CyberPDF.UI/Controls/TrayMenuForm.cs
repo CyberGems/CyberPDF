@@ -1204,7 +1204,7 @@ internal sealed class TrayFlyoutForm : Form
 
             Icons.Draw(
                 g,
-                IconKind.ChevronRight,
+                IconKind.ArrowRight,
                 new Rectangle(startX, _footerHitRect.Y + (_footerHitRect.Height - iconSize) / 2, iconSize, iconSize),
                 Theme.Accent,
                 1.6f);
@@ -1430,9 +1430,14 @@ internal sealed class TrayFlyoutForm : Form
 
     private static void OpenUrlSafely(string url)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return;
+        }
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch
         {

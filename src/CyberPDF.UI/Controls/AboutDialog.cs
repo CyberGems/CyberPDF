@@ -38,21 +38,7 @@ public sealed class AboutDialog : Form
     private const string SiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{SiteUrl}/#apps";
 
-    private sealed record SuiteAppEntry(string Slug, string FileName, string PitchKey);
-
-    private static readonly SuiteAppEntry[] SuitePool =
-    [
-        new("cyberclock", "cyberclock.png", "SuiteClock"),
-        new("cyberfeeds", "cyberfeeds.png", "SuiteFeeds"),
-        new("cyberlauncher", "cyberlauncher.png", "SuiteLauncher"),
-        new("cybermanager", "cybermanager.png", "SuiteManager"),
-        new("cybernotes", "cybernotes.png", "SuiteNotes"),
-        new("cyberpaste", "cyberpaste.png", "SuitePaste"),
-        new("cybersnap", "cybersnap.png", "SuiteSnap"),
-        new("cybertray", "cybertray.png", "SuiteTray"),
-        new("cyberviewer", "cyberviewer.png", "SuiteViewer"),
-        new("cyberwall", "cyberwall.png", "SuiteWall"),
-    ];
+    private sealed record SuiteAppEntry(string Slug, string FileName, string PitchKey, string Site);
 
     private static readonly HttpClient SharedHttp = CreateHttpClient();
 
@@ -355,7 +341,7 @@ public sealed class AboutDialog : Form
                 var iy = (btn.Height - imgSize) / 2;
                 e.Graphics.DrawImage(iconImg, ix, iy, imgSize, imgSize);
             };
-            var url = $"{SiteUrl}/apps/{app.Slug}/";
+            var url = app.Site;
             var pitchKey = app.PitchKey;
             btn.Click += (_, _) => OpenUrl(url);
             _toolTip.Attach(btn, () => Strings.Get(pitchKey), null);
@@ -622,7 +608,11 @@ public sealed class AboutDialog : Form
 
     private static List<SuiteAppEntry> PickRandomSuiteApps(int count)
     {
-        var pool = (SuiteAppEntry[])SuitePool.Clone();
+        // Shares the tray's suite.json loader; file names and pitch keys are
+        // derived from the slug, so no second hardcoded list is kept here.
+        var pool = SuiteCatalog.Load()
+            .Select(app => new SuiteAppEntry(app.Slug, $"{app.Slug}.png", SuiteCatalog.PitchKeyFor(app.Slug), app.Site))
+            .ToArray();
         Random.Shared.Shuffle(pool);
         var list = new List<SuiteAppEntry>(Math.Min(count, pool.Length));
         for (var i = 0; i < Math.Min(count, pool.Length); i++)
@@ -674,13 +664,18 @@ public sealed class AboutDialog : Form
 
     private static void OpenUrl(string url)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return;
+        }
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch (SystemException ex)
         {
-            Core.Diagnostics.AppLog.Warn($"OpenUrl failed for {url}: {ex.Message}");
+            Core.Diagnostics.AppLog.Warn($"OpenUrl failed for {uri.AbsoluteUri}: {ex.Message}");
         }
     }
 

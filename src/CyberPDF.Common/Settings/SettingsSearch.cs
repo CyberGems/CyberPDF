@@ -44,6 +44,8 @@ public static class SettingsSearch
             OptionKeys: ["CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit"]),
         new("general.autoUpdate", 0, "SettingsNavGeneral",
             "TitleAutoUpdate", "AutoUpdateDesc"),
+        new("general.showSuite", 0, "SettingsNavGeneral",
+            "TitleShowSuiteRecommendations", "ShowSuiteRecommendationsDesc"),
         new("general.welcomeGuide", 0, "SettingsNavGeneral",
             "SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc",
             OptionKeys: ["SettingsWelcomeGuideBtn"]),
