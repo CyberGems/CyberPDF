@@ -1,6 +1,9 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
@@ -12,14 +15,37 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class CloseConfirmDialog : Form
 {
+    private const int LogicalWidth = 500;
+    private const int CardRadius = 14;
+    private const int SidePad = 24;
+    private const int FooterHeight = 52;
+
     private readonly ThemedToolTip _toolTip = new();
-    private readonly Panel _header = new();
-    private readonly Label _titleLabel = new();
-    private readonly ToolButton _closeBtn = new();
-    private readonly Label _descLabel = new();
+    private readonly CloseIconButton _closeBtn;
     private readonly ActionCard _trayCard;
     private readonly ActionCard _quitCard;
     private readonly RememberCheckRow _rememberRow;
+
+    private Font? _titleFont;
+    private Font? _descFont;
+    private Font? _cardTitleFont;
+    private Font? _cardSubFont;
+    private Font? _keyChipFont;
+    private Font? _rememberFont;
+
+    private float _scale = 1f;
+    private bool _scaleInitialized;
+    private bool _cloaked;
+
+    private Rectangle _titleRect;
+    private Rectangle _descRect;
+    private Rectangle _footerRect;
+
+    private Bitmap? _backdropCache;
+    private AppTheme _backdropTheme;
+    private string _backdropTint = AccentTints.Cyan;
+    private Size _backdropSize;
+    private float _backdropScale;
 
     public CloseConfirmDialog()
     {
@@ -28,104 +54,267 @@ public sealed class CloseConfirmDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        AutoScaleMode = AutoScaleMode.None;
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        Padding = new Padding(1);
         DoubleBuffered = true;
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer
+            | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw,
+            true);
         KeyPreview = true;
+        AccessibleRole = AccessibleRole.Dialog;
         Text = Strings.Get("CloseDialogTitle");
+        MouseDown += DragMouseDown;
 
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        int S(int px) => (int)Math.Round(px * scale);
-
-        ClientSize = new Size(S(500), S(326));
-        var pad = S(24);
-        var width = ClientSize.Width - pad * 2;
-
-        _header.Bounds = new Rectangle(1, 1, ClientSize.Width - 2, S(52));
-        _header.BackColor = Color.Transparent;
-        _header.MouseDown += DragMouseDown;
-
-        _titleLabel.Bounds = new Rectangle(pad - 1, S(14), width - S(40), S(28));
-        _titleLabel.BackColor = Color.Transparent;
-        _titleLabel.ForeColor = Theme.Text;
-        _titleLabel.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _titleLabel.Text = Strings.Get("CloseDialogTitle");
-        _titleLabel.MouseDown += DragMouseDown;
-
-        _closeBtn.Icon = IconKind.Close;
-        _closeBtn.Bounds = new Rectangle(_header.Width - S(44), S(12), S(30), S(28));
-        _closeBtn.IsWindowChrome = true;
-        _closeBtn.IsDanger = true;
-        _closeBtn.CornerRadius = 6;
-        _closeBtn.AccessibleName = Strings.Get("CloseWindow");
+        _closeBtn = new CloseIconButton
+        {
+            AccessibleName = Strings.Get("CloseWindow"),
+        };
         _closeBtn.Click += (_, _) =>
         {
             DialogResult = DialogResult.Cancel;
             Close();
         };
         _toolTip.Attach(_closeBtn, () => Strings.Get("CloseWindow"), () => "Esc");
-
-        _header.Controls.Add(_titleLabel);
-        _header.Controls.Add(_closeBtn);
-        Controls.Add(_header);
-
-        var y = S(58);
-        _descLabel.Bounds = new Rectangle(pad, y, width, S(42));
-        _descLabel.BackColor = Color.Transparent;
-        _descLabel.ForeColor = Theme.TextMuted;
-        _descLabel.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _descLabel.Text = Strings.Get("CloseDialogDesc");
-        Controls.Add(_descLabel);
-        y += S(54);
+        Controls.Add(_closeBtn);
 
         _trayCard = new ActionCard(
             IconKind.TrayMinimize,
-            Theme.Accent,
-            Color.FromArgb(32, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B),
-            Color.FromArgb(95, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B),
+            isDanger: false,
             Strings.Get("CloseOptionTrayTitle"),
             Strings.Get("CloseOptionTrayDesc"),
-            "↵",
-            scale)
-        {
-            Bounds = new Rectangle(pad, y, width, S(68)),
-        };
+            "↵");
         _trayCard.Click += (_, _) => SelectChoice(CloseBehaviors.Tray);
         Controls.Add(_trayCard);
-        y += S(80);
 
-        var danger = Theme.DangerHover;
         _quitCard = new ActionCard(
             IconKind.Power,
-            danger,
-            Color.FromArgb(36, danger.R, danger.G, danger.B),
-            Color.FromArgb(95, danger.R, danger.G, danger.B),
+            isDanger: true,
             Strings.Get("CloseOptionQuitTitle"),
             Strings.Get("CloseOptionQuitDesc"),
-            Strings.Get("CloseKeySpace"),
-            scale)
-        {
-            Bounds = new Rectangle(pad, y, width, S(68)),
-        };
+            Strings.Get("CloseKeySpace"));
         _quitCard.Click += (_, _) => SelectChoice(CloseBehaviors.Quit);
         Controls.Add(_quitCard);
-        y += S(84);
 
-        _rememberRow = new RememberCheckRow(Strings.Get("RememberChoice"), scale)
-        {
-            Bounds = new Rectangle(pad, y, width, S(28)),
-        };
+        _rememberRow = new RememberCheckRow(Strings.Get("RememberChoice"));
         Controls.Add(_rememberRow);
+
+        _scale = ResolveInitialScale();
+        RebuildFonts();
+        RebuildLayout();
     }
 
     public string Choice { get; private set; } = CloseBehaviors.Quit;
 
     public bool RememberChoice => _rememberRow.Checked;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.Style |= 0x02000000; // WS_CLIPCHILDREN
+            cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_scaleInitialized)
+        {
+            _scaleInitialized = true;
+            var resolved = ResolveCurrentScale();
+            if (Math.Abs(resolved - _scale) > 0.01f)
+            {
+                _scale = resolved;
+                RebuildFonts();
+                RebuildLayout();
+            }
+        }
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var resolved = ResolveCurrentScale();
+        if (Math.Abs(resolved - _scale) > 0.01f)
+        {
+            _scale = resolved;
+            RebuildFonts();
+            RebuildLayout();
+            if (Owner is { IsDisposed: false })
+            {
+                var ownerCenter = new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2);
+                Location = new Point(ownerCenter.X - Width / 2, ownerCenter.Y - Height / 2);
+            }
+        }
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        var newScale = e.DeviceDpiNew > 0 ? e.DeviceDpiNew / 96f : ResolveCurrentScale();
+        if (Math.Abs(newScale - _scale) <= 0.01f)
+        {
+            return;
+        }
+        _scale = newScale;
+        RebuildFonts();
+        RebuildLayout();
+        InvalidateBackdrop();
+        Invalidate(true);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            PerformLayout();
+            Invalidate(true);
+            Update();
+            DwmWindow.Flush();
+        }
+        finally
+        {
+            RevealModal();
+        }
+    }
+
+    private void RevealModal()
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ModalBackdrop.RevealWithDialog(this);
+        }
+        _cloaked = false;
+    }
+
+    private void UncloakIfNeeded()
+    {
+        if (_cloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+        }
+        _cloaked = false;
+    }
+
+    private float ResolveInitialScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        try
+        {
+            return TrayMenuChrome.ResolveMonitorScale(Cursor.Position, fallback);
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private float ResolveCurrentScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : _scale;
+        var point = Owner is { IsDisposed: false }
+            ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+            : Cursor.Position;
+        return TrayMenuChrome.ResolveMonitorScale(point, fallback);
+    }
+
+    private int S(int px) => (int)Math.Round(px * _scale);
+
+    private void RebuildFonts()
+    {
+        DisposeFonts();
+        _titleFont = new Font("Segoe UI", 16f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _descFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _cardTitleFont = new Font("Segoe UI Semibold", 13.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _cardSubFont = new Font("Segoe UI", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _keyChipFont = new Font("Segoe UI Semibold", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _rememberFont = new Font("Segoe UI Semibold", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        _trayCard.ApplyTypography(_cardTitleFont, _cardSubFont, _keyChipFont, _scale);
+        _quitCard.ApplyTypography(_cardTitleFont, _cardSubFont, _keyChipFont, _scale);
+        _rememberRow.ApplyTypography(_rememberFont, _scale);
+        _closeBtn.ScaleFactor = _scale;
+    }
+
+    private void DisposeFonts()
+    {
+        _titleFont?.Dispose();
+        _descFont?.Dispose();
+        _cardTitleFont?.Dispose();
+        _cardSubFont?.Dispose();
+        _keyChipFont?.Dispose();
+        _rememberFont?.Dispose();
+        _titleFont = null;
+        _descFont = null;
+        _cardTitleFont = null;
+        _cardSubFont = null;
+        _keyChipFont = null;
+        _rememberFont = null;
+    }
+
+    private void RebuildLayout()
+    {
+        var width = S(LogicalWidth);
+        var pad = S(SidePad);
+        var innerW = width - pad * 2;
+
+        var closeSize = S(28);
+        _closeBtn.Bounds = new Rectangle(width - S(14) - closeSize, S(16), closeSize, closeSize);
+
+        var y = S(22);
+        var titleH = S(26);
+        _titleRect = new Rectangle(pad, y, Math.Max(80, _closeBtn.Left - pad - S(8)), titleH);
+        y += titleH + S(8);
+
+        var descText = Strings.Get("CloseDialogDesc");
+        var descMeasured = MeasureTextAccurate(
+            descText,
+            _descFont!,
+            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl,
+            innerW);
+        var descH = Math.Max(S(24), descMeasured.Height + S(4));
+        _descRect = new Rectangle(pad, y, innerW, descH);
+        y += descH + S(20);
+
+        var cardH = S(68);
+        _trayCard.Bounds = new Rectangle(pad, y, innerW, cardH);
+        y += cardH + S(10);
+
+        _quitCard.Bounds = new Rectangle(pad, y, innerW, cardH);
+        y += cardH + S(22);
+
+        var footerH = S(FooterHeight);
+        _footerRect = new Rectangle(0, y, width, footerH);
+        _rememberRow.Bounds = new Rectangle(pad, y + (footerH - S(28)) / 2, innerW, S(28));
+
+        var totalHeight = y + footerH;
+        var sizeChanged = ClientSize.Width != width || ClientSize.Height != totalHeight;
+        ClientSize = new Size(width, totalHeight);
+        if (IsHandleCreated && sizeChanged)
+        {
+            TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+        }
+        InvalidateBackdrop();
+    }
+
+    private static Size MeasureTextAccurate(string text, Font font, TextFormatFlags flags, int maxWidth)
+    {
+        using var bmp = new Bitmap(1, 1, PixelFormat.Format32bppRgb);
+        using var g = Graphics.FromImage(bmp);
+        return TextRenderer.MeasureText(g, text, font, new Size(maxWidth, int.MaxValue), flags);
+    }
 
     private void SelectChoice(string choice)
     {
@@ -155,11 +344,135 @@ public sealed class CloseConfirmDialog : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    private void InvalidateBackdrop()
+    {
+        _backdropCache?.Dispose();
+        _backdropCache = null;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (ClientSize.Width <= 1 || ClientSize.Height <= 1)
+        {
+            base.OnPaintBackground(e);
+            return;
+        }
+        EnsureBackdropCache();
+        if (_backdropCache is not null)
+        {
+            e.Graphics.DrawImageUnscaled(_backdropCache, 0, 0);
+        }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e);
-        using var border = new Pen(Theme.BorderStrong);
-        e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        if (ClientSize.Width <= 1 || ClientSize.Height <= 1)
+        {
+            return;
+        }
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+
+        TextRenderer.DrawText(
+            g,
+            Strings.Get("CloseDialogTitle"),
+            _titleFont!,
+            _titleRect,
+            Theme.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        TextRenderer.DrawText(
+            g,
+            Strings.Get("CloseDialogDesc"),
+            _descFont!,
+            _descRect,
+            Theme.TextMuted,
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+    }
+
+    private void EnsureBackdropCache()
+    {
+        if (_backdropCache is not null
+            && _backdropSize == ClientSize
+            && _backdropTheme == Theme.CurrentTheme
+            && string.Equals(_backdropTint, Theme.CurrentTint, StringComparison.Ordinal)
+            && Math.Abs(_backdropScale - _scale) <= 0.001f)
+        {
+            return;
+        }
+
+        _backdropCache?.Dispose();
+        var w = Math.Max(2, ClientSize.Width);
+        var h = Math.Max(2, ClientSize.Height);
+        var radius = S(CardRadius);
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Theme.AboutCardBottom);
+            ThemePainter.PrepareHighQuality(g);
+
+            var cardBounds = new Rectangle(0, 0, w - 1, h - 1);
+            using var cardPath = ThemePainter.RoundedRect(cardBounds, radius);
+
+            using (var bgBrush = new LinearGradientBrush(cardBounds, Theme.AboutCardTop, Theme.AboutCardBottom, LinearGradientMode.Vertical))
+            {
+                g.FillPath(bgBrush, cardPath);
+            }
+
+            var clipState = g.Save();
+            g.SetClip(cardPath, CombineMode.Intersect);
+
+            if (Theme.AboutAmbientGlowPrimary.A > 0)
+            {
+                var leftGlow = new Rectangle(-w / 3, -h / 2, (int)(w * 1.15), (int)(h * 0.95));
+                using var glowPath = new GraphicsPath();
+                glowPath.AddEllipse(leftGlow);
+                using var glowBrush = new PathGradientBrush(glowPath)
+                {
+                    CenterColor = Theme.AboutAmbientGlowPrimary,
+                    SurroundColors = [Color.Transparent],
+                };
+                g.FillPath(glowBrush, glowPath);
+            }
+
+            var specLeft = Math.Max(radius, w / 10);
+            var specRight = Math.Min(w - radius, w - w / 10);
+            if (specRight > specLeft + 4)
+            {
+                using var specBrush = new LinearGradientBrush(
+                    new Point(specLeft, 1),
+                    new Point(specRight, 1),
+                    Color.Transparent,
+                    Color.Transparent);
+                specBrush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.Transparent, Theme.AboutTopSpecularity, Theme.AboutTopSpecularity, Color.Transparent],
+                    Positions = [0f, 0.2f, 0.8f, 1f],
+                };
+                using var specPen = new Pen(specBrush, 1f);
+                g.DrawLine(specPen, specLeft, 1, specRight, 1);
+            }
+
+            if (!_footerRect.IsEmpty)
+            {
+                using var footerBrush = new SolidBrush(Theme.AboutFooterBg);
+                g.FillRectangle(footerBrush, _footerRect);
+                using var footerBorder = new Pen(Theme.Border, 1f);
+                g.DrawLine(footerBorder, 0, _footerRect.Top, w, _footerRect.Top);
+            }
+
+            g.Restore(clipState);
+
+            using var borderPen = new Pen(Theme.AboutCardBorder, 1.25f);
+            g.DrawPath(borderPen, cardPath);
+        }
+
+        _backdropCache = bmp;
+        _backdropSize = ClientSize;
+        _backdropTheme = Theme.CurrentTheme;
+        _backdropTint = Theme.CurrentTint;
+        _backdropScale = _scale;
     }
 
     private void DragMouseDown(object? sender, MouseEventArgs e)
@@ -172,10 +485,19 @@ public sealed class CloseConfirmDialog : Form
         SendMessage(Handle, 0x00A1, 2, IntPtr.Zero);
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        UncloakIfNeeded();
+        base.OnFormClosing(e);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            UncloakIfNeeded();
+            InvalidateBackdrop();
+            DisposeFonts();
             _toolTip.Dispose();
         }
         base.Dispose(disposing);
@@ -187,46 +509,129 @@ public sealed class CloseConfirmDialog : Form
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
+    private sealed class CloseIconButton : Control
+    {
+        private bool _hovered;
+        private bool _pressed;
+
+        public CloseIconButton()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
+                | ControlStyles.Selectable,
+                true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            Cursor = Cursors.Hand;
+        }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var active = _hovered || _pressed;
+            if (active)
+            {
+                ThemePainter.FillRounded(g, bounds, S(7), _pressed ? Theme.Pressed : Theme.Hover);
+            }
+            var size = S(13);
+            Icons.Draw(g, IconKind.Close, new Rectangle((Width - size) / 2, (Height - size) / 2, size, size), active ? Theme.Text : Theme.TextMuted, 1.45f);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(bounds, -1, -1), S(7), Theme.Accent, 1f);
+            }
+        }
+    }
+
     private sealed class ActionCard : Control
     {
         private readonly IconKind _icon;
-        private readonly Color _iconInk;
-        private readonly Color _badgeFill;
-        private readonly Color _badgeBorder;
+        private readonly bool _isDanger;
         private readonly string _title;
         private readonly string _subtitle;
         private readonly string _keyLabel;
-        private readonly float _scale;
+        private Font? _titleFont;
+        private Font? _subFont;
+        private Font? _keyFont;
+        private float _scale = 1f;
         private bool _hovered;
+        private bool _pressed;
 
-        public ActionCard(
-            IconKind icon,
-            Color iconInk,
-            Color badgeFill,
-            Color badgeBorder,
-            string title,
-            string subtitle,
-            string keyLabel,
-            float scale)
+        public ActionCard(IconKind icon, bool isDanger, string title, string subtitle, string keyLabel)
         {
             _icon = icon;
-            _iconInk = iconInk;
-            _badgeFill = badgeFill;
-            _badgeBorder = badgeBorder;
+            _isDanger = isDanger;
             _title = title;
             _subtitle = subtitle;
             _keyLabel = keyLabel;
-            _scale = scale;
 
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.ResizeRedraw
                 | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
                 | ControlStyles.Selectable,
                 true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
             AccessibleName = $"{title}. {subtitle}";
+        }
+
+        public void ApplyTypography(Font titleFont, Font subFont, Font keyFont, float scale)
+        {
+            _titleFont = titleFont;
+            _subFont = subFont;
+            _keyFont = keyFont;
+            _scale = scale;
+            Invalidate();
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -239,88 +644,155 @@ public sealed class CloseConfirmDialog : Form
         protected override void OnMouseLeave(EventArgs e)
         {
             _hovered = false;
+            _pressed = false;
             Invalidate();
             base.OnMouseLeave(e);
         }
 
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (_titleFont is null || _subFont is null || _keyFont is null)
+            {
+                return;
+            }
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
             int S(int px) => (int)Math.Round(px * _scale);
 
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            ThemePainter.FillRounded(g, rect, S(10), _hovered ? Theme.Hover : Theme.Surface);
-            ThemePainter.DrawRounded(g, rect, S(10), _hovered ? Theme.BorderStrong : Theme.Border);
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var active = _hovered || _pressed;
+            var fill = _pressed
+                ? Theme.Pressed
+                : _hovered
+                    ? (_isDanger ? Theme.ModalDangerCardHoverBg : Theme.AboutActionHoverBg)
+                    : Theme.AboutActionBg;
+            var border = active
+                ? (_isDanger ? Theme.ModalDangerCardHoverBorder : Theme.AboutActionHoverBorder)
+                : Theme.Border;
+
+            ThemePainter.FillRounded(g, rect, S(10), fill);
+            ThemePainter.DrawRounded(g, rect, S(10), border, 1f);
 
             var badgeSize = S(40);
             var badgeRect = new Rectangle(S(14), (Height - badgeSize) / 2, badgeSize, badgeSize);
-            ThemePainter.FillRounded(g, badgeRect, S(10), _badgeFill);
-            ThemePainter.DrawRounded(g, badgeRect, S(10), _badgeBorder);
+            var badgeFill = _isDanger ? Theme.ModalDangerBadgeFill : Theme.ModalAccentBadgeFill;
+            var badgeBorder = _isDanger ? Theme.ModalDangerBadgeBorder : Theme.ModalAccentBadgeBorder;
+            var iconInk = _isDanger
+                ? Theme.DangerHover
+                : (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent);
+            ThemePainter.FillRounded(g, badgeRect, S(10), badgeFill);
+            ThemePainter.DrawRounded(g, badgeRect, S(10), badgeBorder, 1f);
 
             var glyphRect = Rectangle.Inflate(badgeRect, -S(11), -S(11));
-            Icons.Draw(g, _icon, glyphRect, _iconInk, 1.55f);
+            Icons.Draw(g, _icon, glyphRect, iconInk, 1.55f);
 
-            using var keyFont = new Font("Segoe UI", 8f, FontStyle.Regular, GraphicsUnit.Point);
-            var keyMeasured = TextRenderer.MeasureText(g, _keyLabel, keyFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            var chipW = Math.Max(S(24), keyMeasured.Width + S(12));
-            var chipH = keyMeasured.Height + S(6);
+            var keyMeasured = TextRenderer.MeasureText(
+                g,
+                _keyLabel,
+                _keyFont,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            var chipW = Math.Max(S(26), keyMeasured.Width + S(14));
+            var chipH = Math.Max(S(22), keyMeasured.Height + S(8));
             var chipRect = new Rectangle(Width - S(14) - chipW, (Height - chipH) / 2, chipW, chipH);
-            ThemePainter.FillRounded(g, chipRect, S(5), Theme.SurfaceAlt);
-            ThemePainter.DrawRounded(g, chipRect, S(5), Theme.BorderStrong);
+            ThemePainter.FillRounded(g, chipRect, S(5), Theme.ModalKeyChipBg);
+            ThemePainter.DrawRounded(g, chipRect, S(5), Theme.ModalKeyChipBorder, 1f);
             TextRenderer.DrawText(
                 g,
                 _keyLabel,
-                keyFont,
+                _keyFont,
                 chipRect,
                 Theme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
 
-            var textX = badgeRect.Right + S(12);
+            var textX = badgeRect.Right + S(14);
             var textW = Math.Max(40, chipRect.Left - textX - S(10));
-            using var titleFont = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
-            using var subFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
             var midY = Height / 2;
-
             TextRenderer.DrawText(
                 g,
                 _title,
-                titleFont,
+                _titleFont,
                 new Rectangle(textX, midY - S(20), textW, S(20)),
                 Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(
                 g,
                 _subtitle,
-                subFont,
+                _subFont,
                 new Rectangle(textX, midY + S(2), textW, S(18)),
                 Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(rect, -1, -1), S(10), Theme.Accent, 1f);
+            }
         }
     }
 
     private sealed class RememberCheckRow : Control
     {
         private readonly string _label;
-        private readonly float _scale;
+        private Font? _font;
+        private float _scale = 1f;
         private bool _checked;
         private bool _hovered;
 
-        public RememberCheckRow(string label, float scale)
+        public RememberCheckRow(string label)
         {
             _label = label;
-            _scale = scale;
-
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.ResizeRedraw
                 | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
                 | ControlStyles.Selectable,
                 true);
+            BackColor = Color.Transparent;
             TabStop = true;
             Cursor = Cursors.Hand;
             AccessibleName = label;
+            AccessibleRole = AccessibleRole.CheckButton;
+        }
+
+        public void ApplyTypography(Font font, float scale)
+        {
+            _font = font;
+            _scale = scale;
+            Invalidate();
         }
 
         public bool Checked
@@ -370,8 +842,24 @@ public sealed class CloseConfirmDialog : Form
             base.OnKeyDown(e);
         }
 
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (_font is null)
+            {
+                return;
+            }
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
             int S(int px) => (int)Math.Round(px * _scale);
@@ -385,18 +873,17 @@ public sealed class CloseConfirmDialog : Form
             }
             else
             {
-                ThemePainter.FillRounded(g, boxRect, S(4), Theme.Surface);
-                ThemePainter.DrawRounded(g, boxRect, S(4), _hovered || Focused ? Theme.Accent : Theme.BorderStrong);
+                ThemePainter.FillRounded(g, boxRect, S(4), Theme.AboutActionBg);
+                ThemePainter.DrawRounded(g, boxRect, S(4), _hovered || Focused ? Theme.Accent : Theme.BorderStrong, 1f);
             }
 
-            using var font = new Font("Segoe UI", 9.25f, FontStyle.Bold, GraphicsUnit.Point);
             var textRect = new Rectangle(boxRect.Right + S(10), 0, Math.Max(20, Width - boxRect.Right - S(10)), Height);
             TextRenderer.DrawText(
                 g,
                 _label,
-                font,
+                _font,
                 textRect,
-                Theme.Text,
+                _hovered ? Theme.Text : Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }

@@ -52,7 +52,9 @@ internal static class ScreenshotProbe
         bool closeDialog = false,
         bool settingsDialog = false,
         bool updateNotice = false,
-        int noticeScroll = 0)
+        int noticeScroll = 0,
+        string? aboutState = null,
+        bool shortcutsDialog = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -284,21 +286,27 @@ internal static class ScreenshotProbe
             return;
         }
 
-        if (settingsDialog || aboutDialog || closeDialog)
+        if (settingsDialog || aboutDialog || closeDialog || shortcutsDialog)
         {
             using Form modal = closeDialog
                 ? new Controls.CloseConfirmDialog()
-                : settingsDialog
-                    ? new Controls.SettingsDialog(
-                        new Common.Settings.AppSettings(),
-                        _ => { },
-                        _ => { },
-                        _ => { },
-                        () => { })
-                    : new Controls.AboutDialog(autoCheckUpdates: false);
+                : shortcutsDialog
+                    ? new Controls.KeyboardShortcutsDialog()
+                    : settingsDialog
+                        ? new Controls.SettingsDialog(
+                            new Common.Settings.AppSettings(),
+                            _ => { },
+                            _ => { },
+                            _ => { },
+                            () => { })
+                        : new Controls.AboutDialog(autoCheckUpdates: false);
             modal.StartPosition = FormStartPosition.Manual;
             modal.Location = window.Location;
             modal.Show(window);
+            if (modal is Controls.AboutDialog about && !string.IsNullOrWhiteSpace(aboutState))
+            {
+                about.ApplyProbeUpdateState(aboutState);
+            }
             await Task.Delay(150);
             Application.DoEvents();
 

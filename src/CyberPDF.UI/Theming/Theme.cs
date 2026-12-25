@@ -425,6 +425,49 @@ public static class Theme
         _ => Blend(Surface, Bg, 0.65),
     };
 
+    // Shared suite modal tokens for CloseConfirmDialog, KeyboardShortcutsDialog, and VersionBadge.
+
+    public static Color ModalSectionDivider => CurrentTheme == AppTheme.Gray
+        ? Color.FromArgb(75, Accent)
+        : Color.FromArgb(96, Accent);
+
+    public static Color ModalAccentBadgeFill => CurrentTheme switch
+    {
+        AppTheme.Gray => SurfaceAlt,
+        AppTheme.Light => Color.FromArgb(24, Accent),
+        _ => Color.FromArgb(32, Accent),
+    };
+
+    public static Color ModalAccentBadgeBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => BorderStrong,
+        AppTheme.Light => Color.FromArgb(80, Accent),
+        _ => Color.FromArgb(96, Accent),
+    };
+
+    public static Color ModalDangerBadgeFill => Color.FromArgb(IsDark ? 36 : 24, DangerHover);
+
+    public static Color ModalDangerBadgeBorder => Color.FromArgb(IsDark ? 95 : 78, DangerHover);
+
+    public static Color ModalDangerCardHoverBg => Color.FromArgb(IsDark ? 28 : 18, DangerHover);
+
+    public static Color ModalDangerCardHoverBorder => Color.FromArgb(IsDark ? 120 : 96, DangerHover);
+
+    public static Color ModalKeyChipBg => SurfaceAlt;
+
+    public static Color ModalKeyChipBorder => BorderStrong;
+
+    public static Color VersionBadgeAccentFill => CurrentTheme switch
+    {
+        AppTheme.Gray => SurfaceAlt,
+        AppTheme.Light => Color.FromArgb(26, Accent),
+        _ => Color.FromArgb(40, Accent),
+    };
+
+    public static Color VersionBadgeAccentBorder => CurrentTheme == AppTheme.Gray ? BorderStrong : Accent;
+
+    public static Color VersionBadgeAccentText => CurrentTheme == AppTheme.Gray ? Text : Accent;
+
     /// <summary>Blends <paramref name="a"/> toward <paramref name="b"/> by <paramref name="bWeight"/> (0..1).</summary>
     public static Color Blend(Color a, Color b, double bWeight)
     {

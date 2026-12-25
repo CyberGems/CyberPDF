@@ -370,7 +370,44 @@ public sealed class AboutDialog : Form
         }
         finally
         {
-            UncloakIfNeeded();
+            RevealModal();
+        }
+    }
+
+    private void RevealModal()
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ModalBackdrop.RevealWithDialog(this);
+        }
+        _cloaked = false;
+    }
+
+    internal void ApplyProbeUpdateState(string state)
+    {
+        var normalized = state.Trim().ToLowerInvariant();
+        switch (normalized)
+        {
+            case "available":
+                _availableVersionText = "0.5.0";
+                _availableReleaseUrl = $"{RepoUrl}/releases/latest";
+                SetUpdateState(UpdateUiState.Available);
+                break;
+            case "uptodate":
+                _availableVersionText = string.Empty;
+                _availableReleaseUrl = null;
+                SetUpdateState(UpdateUiState.UpToDate);
+                break;
+            case "checking":
+                _availableVersionText = string.Empty;
+                _availableReleaseUrl = null;
+                SetUpdateState(UpdateUiState.Checking);
+                break;
+            case "error":
+                _availableVersionText = string.Empty;
+                _availableReleaseUrl = null;
+                SetUpdateState(UpdateUiState.Error);
+                break;
         }
     }
 
@@ -661,9 +698,9 @@ public sealed class AboutDialog : Form
         var badgeH = _versionBadges.Height;
 
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-        var installedWidth = TextRenderer.MeasureText(installedText, _badgeFont!, Size.Empty, flags).Width + padding;
-        var availableWidth = TextRenderer.MeasureText(availableText, _badgeFont!, Size.Empty, flags).Width + padding;
-        var arrowWidth = Math.Max(S(14), TextRenderer.MeasureText(_versionArrow.Text, _arrowFont!, Size.Empty, flags).Width + S(2));
+        var installedWidth = MeasureTextAccurate(installedText, _badgeFont!, flags).Width + padding;
+        var availableWidth = MeasureTextAccurate(availableText, _badgeFont!, flags).Width + padding;
+        var arrowWidth = Math.Max(S(14), MeasureTextAccurate(_versionArrow.Text, _arrowFont!, flags).Width + S(2));
         var totalWidth = installedWidth + gap + arrowWidth + gap + availableWidth;
         var x = Math.Max(0, (_versionBadges.Width - totalWidth) / 2);
 

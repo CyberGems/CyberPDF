@@ -16,30 +16,32 @@ internal sealed class VersionBadge : Panel
         _accent = accent;
         BackColor = Color.Transparent;
         SetStyle(
-            ControlStyles.AllPaintingInWmPaint |
-            ControlStyles.UserPaint |
-            ControlStyles.OptimizedDoubleBuffer,
+            ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.UserPaint
+            | ControlStyles.OptimizedDoubleBuffer
+            | ControlStyles.SupportsTransparentBackColor,
             true);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var rect = ClientRectangle;
-        var radius = rect.Height / 2;
-        var fill = _accent ? Color.FromArgb(40, Theme.Accent) : Theme.SurfaceAlt;
-        var border = _accent ? Theme.Accent : Theme.BorderStrong;
-        var foreground = _accent ? Theme.Accent : Theme.TextMuted;
+        ThemePainter.PrepareHighQuality(e.Graphics);
+        var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+        var radius = Math.Max(2, rect.Height / 2);
+        var fill = _accent ? Theme.VersionBadgeAccentFill : Theme.SurfaceAlt;
+        var border = _accent ? Theme.VersionBadgeAccentBorder : Theme.BorderStrong;
+        var foreground = _accent ? Theme.VersionBadgeAccentText : Theme.TextMuted;
         ThemePainter.FillRounded(e.Graphics, rect, radius, fill);
-        ThemePainter.DrawRounded(e.Graphics, rect, radius, border);
+        ThemePainter.DrawRounded(e.Graphics, rect, radius, border, 1f);
         TextRenderer.DrawText(
             e.Graphics,
             Text,
             Font,
-            rect,
+            ClientRectangle,
             foreground,
-            TextFormatFlags.HorizontalCenter |
-            TextFormatFlags.VerticalCenter |
-            TextFormatFlags.SingleLine |
-            TextFormatFlags.NoPadding);
+            TextFormatFlags.HorizontalCenter
+            | TextFormatFlags.VerticalCenter
+            | TextFormatFlags.SingleLine
+            | TextFormatFlags.NoPadding);
     }
 }

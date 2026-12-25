@@ -3497,11 +3497,19 @@ public sealed partial class MainWindow : Form
 
     private void ToggleMaximize()
     {
-        // Composite while frozen so maximize/restore presents in one clean frame.
+        // Composite while transitioning so maximize/restore presents in one clean frame.
         RunCompositedTransition(() =>
-            WindowState = WindowState == FormWindowState.Maximized
-                ? FormWindowState.Normal
-                : FormWindowState.Maximized);
+        {
+            var targetMaximized = WindowState != FormWindowState.Maximized;
+            var desiredPadding = targetMaximized ? Padding.Empty : new Padding(1);
+            if (Padding != desiredPadding)
+            {
+                Padding = desiredPadding;
+            }
+            WindowState = targetMaximized
+                ? FormWindowState.Maximized
+                : FormWindowState.Normal;
+        });
     }
 
     /// <summary>
@@ -3787,14 +3795,14 @@ public sealed partial class MainWindow : Form
         {
             _maximizeButton.Icon = WindowState == FormWindowState.Maximized ? IconKind.Restore : IconKind.Maximize;
         }
-        if (_inCompositedTransition)
-        {
-            return;
-        }
         var desiredPadding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
         if (Padding != desiredPadding)
         {
             Padding = desiredPadding;
+        }
+        if (_inCompositedTransition)
+        {
+            return;
         }
         // Keep the page fitted to the window while the user has not chosen a zoom
         // level explicitly, which is what every reader does on resize.
@@ -4076,9 +4084,10 @@ public sealed partial class MainWindow : Form
                 BeginSilentPresentation();
             }
         }
-        else if (m.Msg == WmEraseBkgnd && (_silentPresentation || _inCompositedTransition))
+        else if (m.Msg == WmEraseBkgnd && IsHandleCreated)
         {
-            // Suppress parent erase flash while painting a composited transition or cloaked restore.
+            // MainWindow paints via UserPaint/AllPaintingInWmPaint; suppressing
+            // native background erases avoids flash frames on resize and restore.
             m.Result = (IntPtr)1;
             return;
         }
@@ -4151,6 +4160,35 @@ public sealed partial class MainWindow : Form
     [DllImport("user32.dll")]
     private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
 
+    private const int GwlExStyle = -20;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    private static long GetWindowExStyle(IntPtr hWnd) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, GwlExStyle).ToInt64() : GetWindowLong32(hWnd, GwlExStyle);
+
+    private static void SetWindowExStyle(IntPtr hWnd, long style)
+    {
+        if (IntPtr.Size == 8)
+        {
+            _ = SetWindowLongPtr64(hWnd, GwlExStyle, new IntPtr(style));
+        }
+        else
+        {
+            _ = SetWindowLong32(hWnd, GwlExStyle, (int)style);
+        }
+    }
+
     private void SetComposited(bool enabled)
     {
         if (_enableComposited == enabled)
@@ -4160,7 +4198,12 @@ public sealed partial class MainWindow : Form
         _enableComposited = enabled;
         if (IsHandleCreated && !IsDisposed)
         {
-            UpdateStyles();
+            var current = GetWindowExStyle(Handle);
+            var updated = enabled ? (current | WsExComposited) : (current & ~WsExComposited);
+            if (updated != current)
+            {
+                SetWindowExStyle(Handle, updated);
+            }
         }
     }
 
@@ -4227,19 +4270,18 @@ public sealed partial class MainWindow : Form
     }
 
     /// <summary>
-    /// Composites a visible maximize/restore while redraw is frozen, then
-    /// updates synchronously in one frame before turning compositing back off.
+    /// Composites a visible maximize/restore with WS_EX_COMPOSITED active so
+    /// every docked control and the document surface present in one frame.
     /// </summary>
     private void RunCompositedTransition(Action action)
     {
-        var freezePaint = IsHandleCreated && !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
-        if (freezePaint)
+        var composite = IsHandleCreated && !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
+        if (composite)
         {
             _inCompositedTransition = true;
-            SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+            SetComposited(true);
         }
 
-        SuspendLayout();
         try
         {
             action();
@@ -4250,36 +4292,31 @@ public sealed partial class MainWindow : Form
                 {
                     Padding = desiredPadding;
                 }
+                if (_maximizeButton.Icon != IconKind.None)
+                {
+                    _maximizeButton.Icon = WindowState == FormWindowState.Maximized ? IconKind.Restore : IconKind.Maximize;
+                }
+            }
+            if (composite && IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized && Visible)
+            {
+                if (!_userZoomed && !_fitPageActive && _document is not null)
+                {
+                    FitWidthOnOpen();
+                    SyncScrollBar();
+                    UpdateStatus();
+                }
+                PerformLayout();
+                Invalidate(true);
+                Update();
+                DwmWindow.Flush();
             }
         }
         finally
         {
-            ResumeLayout(true);
-            try
-            {
-                if (freezePaint && IsHandleCreated && !IsDisposed)
-                {
-                    if (!_userZoomed && !_fitPageActive && _document is not null && WindowState != FormWindowState.Minimized)
-                    {
-                        FitWidthOnOpen();
-                        SyncScrollBar();
-                        UpdateStatus();
-                    }
-                    SendMessage(Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
-                    if (WindowState != FormWindowState.Minimized && Visible)
-                    {
-                        RedrawWindow(
-                            Handle,
-                            IntPtr.Zero,
-                            IntPtr.Zero,
-                            RdwInvalidate | RdwAllChildren | RdwFrame | RdwUpdateNow);
-                        DwmWindow.Flush();
-                    }
-                }
-            }
-            finally
+            if (composite)
             {
                 _inCompositedTransition = false;
+                SetComposited(false);
             }
         }
     }
