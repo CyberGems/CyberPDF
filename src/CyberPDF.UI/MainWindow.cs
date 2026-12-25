@@ -3497,19 +3497,15 @@ public sealed partial class MainWindow : Form
 
     private void ToggleMaximize()
     {
-        // Composite while transitioning so maximize/restore presents in one clean frame.
-        RunCompositedTransition(() =>
+        var targetMaximized = WindowState != FormWindowState.Maximized;
+        var desiredPadding = targetMaximized ? Padding.Empty : new Padding(1);
+        if (Padding != desiredPadding)
         {
-            var targetMaximized = WindowState != FormWindowState.Maximized;
-            var desiredPadding = targetMaximized ? Padding.Empty : new Padding(1);
-            if (Padding != desiredPadding)
-            {
-                Padding = desiredPadding;
-            }
-            WindowState = targetMaximized
-                ? FormWindowState.Maximized
-                : FormWindowState.Normal;
-        });
+            Padding = desiredPadding;
+        }
+        WindowState = targetMaximized
+            ? FormWindowState.Maximized
+            : FormWindowState.Normal;
     }
 
     /// <summary>
@@ -3749,7 +3745,11 @@ public sealed partial class MainWindow : Form
                 e.Handled = true;
                 break;
             case Keys.Escape when WindowState == FormWindowState.Maximized:
-                RunCompositedTransition(() => WindowState = FormWindowState.Normal);
+                if (Padding != new Padding(1))
+                {
+                    Padding = new Padding(1);
+                }
+                WindowState = FormWindowState.Normal;
                 e.Handled = true;
                 break;
             case Keys.F11:
@@ -3799,10 +3799,6 @@ public sealed partial class MainWindow : Form
         if (Padding != desiredPadding)
         {
             Padding = desiredPadding;
-        }
-        if (_inCompositedTransition)
-        {
-            return;
         }
         // Keep the page fitted to the window while the user has not chosen a zoom
         // level explicitly, which is what every reader does on resize.
@@ -3980,10 +3976,7 @@ public sealed partial class MainWindow : Form
     }
 
     private const int WsClipChildren = 0x02000000;
-    private const int WsExComposited = 0x02000000;
 
-    private bool _enableComposited;
-    private bool _inCompositedTransition;
     private bool _silentPresentation;
     private bool _presentationCloaked;
     private bool _endPresentationPosted;
@@ -4008,10 +4001,6 @@ public sealed partial class MainWindow : Form
         {
             var cp = base.CreateParams;
             cp.Style |= WsClipChildren;
-            if (_enableComposited)
-            {
-                cp.ExStyle |= WsExComposited;
-            }
             return cp;
         }
     }
@@ -4019,13 +4008,9 @@ public sealed partial class MainWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        _enableComposited = false;
-        _inCompositedTransition = false;
         _silentPresentation = false;
         _presentationCloaked = false;
         _endPresentationPosted = false;
-        // Frameless WinForms chrome otherwise morphs an unpainted HWND out of the taskbar.
-        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
     }
 
     /// <summary>
@@ -4063,10 +4048,11 @@ public sealed partial class MainWindow : Form
                 && WindowState != FormWindowState.Minimized
                 && _lastWindowState != FormWindowState.Minimized)
             {
-                var wrapped = m;
-                RunCompositedTransition(() => base.WndProc(ref wrapped));
-                m = wrapped;
-                return;
+                var desiredPadding = command == ScMaximize ? Padding.Empty : new Padding(1);
+                if (Padding != desiredPadding)
+                {
+                    Padding = desiredPadding;
+                }
             }
         }
         else if (m.Msg == WmShowWindow
@@ -4109,11 +4095,11 @@ public sealed partial class MainWindow : Form
             if (_presentationCloaked && IsHandleCreated && !IsDisposed)
             {
                 DwmWindow.TrySetCloaked(Handle, false);
+                DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: false);
             }
             _presentationCloaked = false;
             _silentPresentation = false;
             _endPresentationPosted = false;
-            SetComposited(false);
         }
         else if (m.Msg == WmSize && _lastWindowState == FormWindowState.Minimized
             && (long)m.WParam is SizeRestored or SizeMaximized)
@@ -4141,7 +4127,6 @@ public sealed partial class MainWindow : Form
     private const int WmSysCommand = 0x0112;
     private const long ScRestore = 0xF120;
     private const long ScMaximize = 0xF030;
-    private const int WmSetRedraw = 0x000B;
     private const int WmEraseBkgnd = 0x0014;
     private const int WmShowWindow = 0x0018;
     private const int WmWindowPosChanging = 0x0046;
@@ -4152,65 +4137,10 @@ public sealed partial class MainWindow : Form
     private const long SizeRestored = 0;
     private const long SizeMaximized = 2;
 
-    private const uint RdwInvalidate = 0x0001;
-    private const uint RdwAllChildren = 0x0080;
-    private const uint RdwUpdateNow = 0x0100;
-    private const uint RdwFrame = 0x0400;
-
-    [DllImport("user32.dll")]
-    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
-
-    private const int GwlExStyle = -20;
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
-    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
-    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
-    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
-    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    private static long GetWindowExStyle(IntPtr hWnd) =>
-        IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, GwlExStyle).ToInt64() : GetWindowLong32(hWnd, GwlExStyle);
-
-    private static void SetWindowExStyle(IntPtr hWnd, long style)
-    {
-        if (IntPtr.Size == 8)
-        {
-            _ = SetWindowLongPtr64(hWnd, GwlExStyle, new IntPtr(style));
-        }
-        else
-        {
-            _ = SetWindowLong32(hWnd, GwlExStyle, (int)style);
-        }
-    }
-
-    private void SetComposited(bool enabled)
-    {
-        if (_enableComposited == enabled)
-        {
-            return;
-        }
-        _enableComposited = enabled;
-        if (IsHandleCreated && !IsDisposed)
-        {
-            var current = GetWindowExStyle(Handle);
-            var updated = enabled ? (current | WsExComposited) : (current & ~WsExComposited);
-            if (updated != current)
-            {
-                SetWindowExStyle(Handle, updated);
-            }
-        }
-    }
-
     /// <summary>
-    /// Cloaks and composites the HWND during a minimized-to-visible restore so
+    /// Cloaks the HWND temporarily during a minimized-to-visible restore so
     /// layout and every child repaint finish off-screen before DWM reveals one
-    /// finished frame.
+    /// finished frame, without toggling WS_EX_COMPOSITED on the resizable window.
     /// </summary>
     private void BeginSilentPresentation()
     {
@@ -4219,7 +4149,7 @@ public sealed partial class MainWindow : Form
             return;
         }
         _silentPresentation = true;
-        SetComposited(true);
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
         _presentationCloaked = DwmWindow.TrySetCloaked(Handle, true);
     }
 
@@ -4247,77 +4177,22 @@ public sealed partial class MainWindow : Form
                 PerformLayout();
                 Invalidate(true);
                 Update();
-            }
-
-            SetComposited(false);
-
-            if (_presentationCloaked && IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized)
-            {
-                Update();
                 DwmWindow.Flush();
             }
         }
         finally
         {
-            if (_presentationCloaked && IsHandleCreated && !IsDisposed)
+            if (IsHandleCreated && !IsDisposed)
             {
-                DwmWindow.TrySetCloaked(Handle, false);
+                if (_presentationCloaked)
+                {
+                    DwmWindow.TrySetCloaked(Handle, false);
+                }
+                DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: false);
             }
             _presentationCloaked = false;
             _silentPresentation = false;
             _endPresentationPosted = false;
-        }
-    }
-
-    /// <summary>
-    /// Composites a visible maximize/restore with WS_EX_COMPOSITED active so
-    /// every docked control and the document surface present in one frame.
-    /// </summary>
-    private void RunCompositedTransition(Action action)
-    {
-        var composite = IsHandleCreated && !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
-        if (composite)
-        {
-            _inCompositedTransition = true;
-            SetComposited(true);
-        }
-
-        try
-        {
-            action();
-            if (WindowState != FormWindowState.Minimized)
-            {
-                var desiredPadding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
-                if (Padding != desiredPadding)
-                {
-                    Padding = desiredPadding;
-                }
-                if (_maximizeButton.Icon != IconKind.None)
-                {
-                    _maximizeButton.Icon = WindowState == FormWindowState.Maximized ? IconKind.Restore : IconKind.Maximize;
-                }
-            }
-            if (composite && IsHandleCreated && !IsDisposed && WindowState != FormWindowState.Minimized && Visible)
-            {
-                if (!_userZoomed && !_fitPageActive && _document is not null)
-                {
-                    FitWidthOnOpen();
-                    SyncScrollBar();
-                    UpdateStatus();
-                }
-                PerformLayout();
-                Invalidate(true);
-                Update();
-                DwmWindow.Flush();
-            }
-        }
-        finally
-        {
-            if (composite)
-            {
-                _inCompositedTransition = false;
-                SetComposited(false);
-            }
         }
     }
 
@@ -4738,6 +4613,7 @@ public sealed partial class MainWindow : Form
         if (_presentationCloaked && IsHandleCreated && !IsDisposed)
         {
             DwmWindow.TrySetCloaked(Handle, false);
+            DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: false);
             _presentationCloaked = false;
         }
         base.OnFormClosing(e);

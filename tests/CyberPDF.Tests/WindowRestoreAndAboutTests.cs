@@ -163,4 +163,27 @@ public sealed class WindowRestoreAndAboutTests
             Theme.Apply(prevTheme, prevTint);
         }
     }
+
+    [Fact]
+    public void MainWindowDoesNotUseCompositedOrSetRedrawHacks()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? repoRoot = null;
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
+            {
+                repoRoot = dir.FullName;
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(repoRoot);
+
+        var source = File.ReadAllText(Path.Combine(repoRoot!, "src", "CyberPDF.UI", "MainWindow.cs"));
+        Assert.DoesNotContain("WsExComposited", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("SetComposited", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("RunCompositedTransition", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("WmSetRedraw", source, StringComparison.Ordinal);
+    }
 }
