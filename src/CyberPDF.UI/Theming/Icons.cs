@@ -530,6 +530,17 @@ public static class Icons
                 g.FillEllipse(brush, 7.1f, 11.2f, 1.8f, 1.8f);
                 break;
 
+            case IconKind.Keyboard:
+                g.DrawRectangle(pen, 1.8f, 4f, 12.4f, 8f);
+                g.FillEllipse(brush, 3.5f, 5.9f, 1.4f, 1.4f);
+                g.FillEllipse(brush, 6.0f, 5.9f, 1.4f, 1.4f);
+                g.FillEllipse(brush, 8.6f, 5.9f, 1.4f, 1.4f);
+                g.FillEllipse(brush, 11.1f, 5.9f, 1.4f, 1.4f);
+                g.FillEllipse(brush, 2.7f, 8.9f, 1.4f, 1.4f);
+                g.DrawLine(pen, 5.2f, 9.6f, 10.8f, 9.6f);
+                g.FillEllipse(brush, 11.9f, 8.9f, 1.4f, 1.4f);
+                break;
+
             case IconKind.Recent:
                 g.DrawEllipse(pen, 2.4f, 2.4f, 11.2f, 11.2f);
                 g.DrawLine(pen, 8f, 4.8f, 8f, 8.2f);
@@ -648,6 +659,7 @@ public enum IconKind
     Star,
     StarFilled,
     Help,
+    Keyboard,
     Recent,
     ShowHide,
     Exit,

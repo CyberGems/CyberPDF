@@ -235,6 +235,111 @@ public static class Theme
     /// <summary>Flyout surface, nudged slightly away from the window panels.</summary>
     public static Color TraySurface => FromHex(Current.TraySurface);
 
+    /// <summary>Top color of the tray card vertical gradient.</summary>
+    public static Color TrayCardTop => CurrentTheme switch
+    {
+        AppTheme.Gray => Blend(TraySurface, SurfaceAlt, 0.18),
+        AppTheme.Light => Blend(TraySurface, Surface, 0.45),
+        _ => Blend(TraySurface, SurfaceAlt, 0.22),
+    };
+
+    /// <summary>Outer border color of the floating tray card.</summary>
+    public static Color TrayCardBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => BorderStrong,
+        AppTheme.Light => Blend(BorderStrong, Accent, 0.20),
+        _ => Blend(BorderStrong, Accent, 0.24),
+    };
+
+    /// <summary>Subtle specular hairline across the top edge of the tray card.</summary>
+    public static Color TrayTopSpecularity => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.FromArgb(18, 255, 255, 255),
+        AppTheme.Light => Color.FromArgb(165, 255, 255, 255),
+        _ => Color.FromArgb(24, 255, 255, 255),
+    };
+
+    /// <summary>Soft ambient radial glow at the top of the tray card.</summary>
+    public static Color TrayAmbientGlow => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.Transparent,
+        AppTheme.Light => Color.FromArgb(14, Accent),
+        _ => Color.FromArgb(26, Accent),
+    };
+
+    /// <summary>Hover fill for normal rows in the tray menu.</summary>
+    public static Color TrayRowHover => CurrentTheme switch
+    {
+        AppTheme.Gray => Hover,
+        AppTheme.Light => Blend(Hover, Accent, 0.12),
+        _ => Blend(Hover, Accent, 0.16),
+    };
+
+    /// <summary>Pressed fill for normal rows in the tray menu.</summary>
+    public static Color TrayRowPressed => CurrentTheme switch
+    {
+        AppTheme.Gray => Pressed,
+        AppTheme.Light => Blend(Pressed, Accent, 0.20),
+        _ => Blend(Pressed, Accent, 0.24),
+    };
+
+    /// <summary>Soft red hover wash for the Exit row in the tray menu.</summary>
+    public static Color TrayDangerRowHover => Color.FromArgb(IsDark ? 36 : 24, DangerHover);
+
+    /// <summary>Pressed red wash for the Exit row in the tray menu.</summary>
+    public static Color TrayDangerRowPressed => Color.FromArgb(IsDark ? 56 : 40, DangerHover);
+
+    /// <summary>Background fill of the version badge inside the tray header.</summary>
+    public static Color TrayVersionPillFill => CurrentTheme == AppTheme.Gray
+        ? SurfaceAlt
+        : Color.FromArgb(IsDark ? 24 : 20, Accent);
+
+    /// <summary>Border color of the version badge inside the tray header.</summary>
+    public static Color TrayVersionPillBorder => CurrentTheme == AppTheme.Gray
+        ? BorderStrong
+        : Color.FromArgb(IsDark ? 64 : 56, Accent);
+
+    /// <summary>Foreground ink of the version badge inside the tray header.</summary>
+    public static Color TrayVersionPillText => CurrentTheme == AppTheme.Gray ? TextMuted : Accent;
+
+    /// <summary>Resting fill of the Suite flyout footer pill button.</summary>
+    public static Color TrayFooterPillFill => CurrentTheme == AppTheme.Gray
+        ? SurfaceAlt
+        : Color.FromArgb(IsDark ? 20 : 14, Accent);
+
+    /// <summary>Hover fill of the Suite flyout footer pill button.</summary>
+    public static Color TrayFooterPillHover => CurrentTheme == AppTheme.Gray
+        ? Hover
+        : Color.FromArgb(IsDark ? 42 : 30, Accent);
+
+    /// <summary>Resting border of the Suite flyout footer pill button.</summary>
+    public static Color TrayFooterPillBorder => CurrentTheme == AppTheme.Gray
+        ? BorderStrong
+        : Color.FromArgb(IsDark ? 64 : 52, Accent);
+
+    /// <summary>Soft halo drawn behind the active tray status dot.</summary>
+    public static Color TrayStatusGlow => Color.FromArgb(IsDark ? 72 : 44, StatusSuccess);
+
+    /// <summary>Soft halo drawn behind sister-app icons in the Suite flyout.</summary>
+    public static Color TraySuiteIconGlow => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.FromArgb(20, TextMuted),
+        AppTheme.Light => Color.FromArgb(20, Accent),
+        _ => Color.FromArgb(34, Accent),
+    };
+
+    /// <summary>Blends <paramref name="a"/> toward <paramref name="b"/> by <paramref name="bWeight"/> (0..1).</summary>
+    public static Color Blend(Color a, Color b, double bWeight)
+    {
+        var w = Math.Clamp(bWeight, 0.0, 1.0);
+        var inv = 1.0 - w;
+        return Color.FromArgb(
+            (int)Math.Round(a.A * inv + b.A * w),
+            (int)Math.Round(a.R * inv + b.R * w),
+            (int)Math.Round(a.G * inv + b.G * w),
+            (int)Math.Round(a.B * inv + b.B * w));
+    }
+
     public static Color Canvas => FromHex(Current.Canvas);
 
     public static Color Text => FromHex(Current.Text);

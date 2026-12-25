@@ -223,6 +223,13 @@ internal static class ScreenshotProbe
                 }
                 menuBitmap.Save(path, ImageFormat.Png);
                 Console.WriteLine($"saved {Path.GetFullPath(path)} ({menuBitmap.Width}x{menuBitmap.Height})");
+                // Flyout captures: help and suite, next to the main card.
+                var dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+                foreach (var flyoutId in new[] { "help", "suite" })
+                {
+                    var flyoutPath = Path.Combine(dir, $"tray-{flyoutId}-{Path.GetFileNameWithoutExtension(path)}.png");
+                    menu.CaptureFlyoutForProbe(flyoutId, flyoutPath);
+                }
             }
             return;
         }

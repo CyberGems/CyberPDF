@@ -11,6 +11,7 @@ internal enum TrayRowKind
     Action,
     Separator,
     EmptyHint,
+    Section,
 }
 
 internal sealed record TraySuiteEntry(
@@ -74,6 +75,10 @@ internal sealed class TrayMenuRow
 
     public static TrayMenuRow EmptyHint(string text)
         => new(TrayRowKind.EmptyHint, text, enabled: false);
+
+    /// <summary>Uppercase, non-interactive group caption.</summary>
+    public static TrayMenuRow Section(string text)
+        => new(TrayRowKind.Section, text, enabled: false);
 }
 
 internal sealed class TrayFlyoutModel
@@ -86,7 +91,8 @@ internal sealed class TrayFlyoutModel
         bool showSuiteBrandHeader = false,
         Action? onBrandClick = null,
         string? footerButtonText = null,
-        Action? onFooterClick = null)
+        Action? onFooterClick = null,
+        bool autoSizeWidth = false)
     {
         Id = id;
         Width = width;
@@ -96,6 +102,7 @@ internal sealed class TrayFlyoutModel
         OnBrandClick = onBrandClick;
         FooterButtonText = footerButtonText;
         OnFooterClick = onFooterClick;
+        AutoSizeWidth = autoSizeWidth;
     }
 
     public string Id { get; }
@@ -106,6 +113,7 @@ internal sealed class TrayFlyoutModel
     public Action? OnBrandClick { get; }
     public string? FooterButtonText { get; }
     public Action? OnFooterClick { get; }
+    public bool AutoSizeWidth { get; }
 }
 
 internal sealed class TrayMenuModel
@@ -150,7 +158,8 @@ internal sealed class TrayMenuForm : Form
     private const int HoverCloseDelayMs = 200;
 
     private readonly TrayMenuModel _model;
-    private readonly float _scale;
+    private float _scale;
+    private Font _rowFont = null!;
     private readonly ThemedToolTip _toolTip = new();
     private readonly System.Windows.Forms.Timer _hoverOpenTimer = new() { Interval = HoverOpenDelayMs };
     private readonly System.Windows.Forms.Timer _hoverCloseTimer = new() { Interval = HoverCloseDelayMs };
@@ -189,9 +198,6 @@ internal sealed class TrayMenuForm : Form
         TopMost = true;
         KeyPreview = true;
         AutoScaleMode = AutoScaleMode.None;
-        Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
-
-        _scale = ResolveScaleFactor();
 
         _hoverOpenTimer.Tick += (_, _) =>
         {
@@ -210,7 +216,7 @@ internal sealed class TrayMenuForm : Form
             }
         };
 
-        BuildLayout();
+        ApplyScale(ResolveScaleFactor());
         ApplyTheme();
     }
 
@@ -229,6 +235,12 @@ internal sealed class TrayMenuForm : Form
 
     public void PresentAtCursor(Point cursorScreen)
     {
+        var targetScale = TrayMenuChrome.ResolveMonitorScale(cursorScreen, ResolveScaleFactor());
+        if (Math.Abs(targetScale - _scale) > 0.001f)
+        {
+            ApplyScale(targetScale);
+        }
+
         var area = Screen.FromPoint(cursorScreen).WorkingArea;
         var (left, top) = TrayMenuPosition.Clamp(
             cursorScreen.X,
@@ -266,6 +278,27 @@ internal sealed class TrayMenuForm : Form
                 return;
             }
         }
+    }
+
+    /// <summary>Captures the open flyout for the --tray-menu visual QA probe.</summary>
+    internal void CaptureFlyoutForProbe(string flyoutId, string path)
+    {
+        OpenFlyoutForTest(flyoutId);
+        var flyout = _activeFlyout;
+        if (flyout is null || !flyout.Visible)
+        {
+            return;
+        }
+        using var bitmap = new Bitmap(Math.Max(1, flyout.Width), Math.Max(1, flyout.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        flyout.DrawToBitmap(bitmap, new Rectangle(0, 0, flyout.Width, flyout.Height));
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        Console.WriteLine($"saved {Path.GetFullPath(path)} ({bitmap.Width}x{bitmap.Height})");
+        CloseFlyout();
     }
 
     internal void CancelCloseTimer() => _hoverCloseTimer.Stop();
@@ -319,7 +352,7 @@ internal sealed class TrayMenuForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        TrayMenuChrome.ApplyWindowRounding(this, S(13));
+        TrayMenuChrome.ApplyWindowRounding(this, S(14));
     }
 
     protected override void OnResize(EventArgs e)
@@ -327,7 +360,16 @@ internal sealed class TrayMenuForm : Form
         base.OnResize(e);
         if (IsHandleCreated)
         {
-            TrayMenuChrome.ApplyWindowRounding(this, S(13));
+            TrayMenuChrome.ApplyWindowRounding(this, S(14));
+        }
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (e.DeviceDpiNew > 0)
+        {
+            ApplyScale(e.DeviceDpiNew / 96f);
         }
     }
 
@@ -545,40 +587,39 @@ internal sealed class TrayMenuForm : Form
     {
         var g = e.Graphics;
         ThemePainter.PrepareHighQuality(g);
-        var radius = S(13);
+        var radius = S(14);
         TrayMenuChrome.DrawCardFrame(g, Width, Height, radius);
 
-        // 1. Header: [Icon Badge] CyberPDF vX.Y.Z           [x]
+        // 1. Header: [Icon Tile] CyberPDF [vX.Y.Z badge]            [x]
         if (_headerHovered)
         {
-            ThemePainter.FillRounded(g, _headerHitRect, S(7), Theme.Hover);
+            ThemePainter.FillRounded(g, _headerHitRect, S(8), Theme.TrayRowHover);
         }
 
-        var badgeSize = S(24);
-        var badgeRect = new Rectangle(
-            _headerHitRect.X + S(4),
-            _headerHitRect.Y + (_headerHitRect.Height - badgeSize) / 2,
-            badgeSize,
-            badgeSize);
-        ThemePainter.FillRounded(g, badgeRect, S(6), Theme.SurfaceAlt);
-        ThemePainter.DrawRounded(g, badgeRect, S(6), Theme.Border, 1f);
-        var imgPad = S(3);
-        BrandIconPainter.Draw(g, new Rectangle(badgeRect.X + imgPad, badgeRect.Y + imgPad, badgeSize - imgPad * 2, badgeSize - imgPad * 2));
+        var tileSize = S(28);
+        var tileRect = new Rectangle(
+            _headerHitRect.X + S(2),
+            _headerHitRect.Y + (_headerHitRect.Height - tileSize) / 2,
+            tileSize,
+            tileSize);
+        ThemePainter.FillRounded(g, tileRect, S(8), Theme.SurfaceAlt);
+        ThemePainter.DrawRounded(g, tileRect, S(8), Theme.Border, 1f);
+        var imgPad = S(4);
+        BrandIconPainter.Draw(g, new Rectangle(tileRect.X + imgPad, tileRect.Y + imgPad, tileSize - imgPad * 2, tileSize - imgPad * 2));
 
-        var textX = badgeRect.Right + S(8);
-        using var verFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        var textX = tileRect.Right + S(9);
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
         int nameW;
         if (_model.AppName.StartsWith("Cyber", StringComparison.Ordinal) && _model.AppName.Length > 5)
         {
-            var headerSurface = _headerHovered ? Theme.Hover : Theme.TraySurface;
+            var headerSurface = _headerHovered ? Theme.TrayRowHover : Theme.TrayCardTop;
             nameW = BrandIconPainter.DrawWordmark(
                 g,
                 textX,
                 _headerHitRect.Y,
                 _headerHitRect.Height,
-                13.5f * _scale,
+                14.5f * _scale,
                 GraphicsUnit.Pixel,
                 headerSurface,
                 "Cyber",
@@ -586,7 +627,7 @@ internal sealed class TrayMenuForm : Form
         }
         else
         {
-            using var nameFont = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+            using var nameFont = new Font("Segoe UI", 14f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
             nameW = TextRenderer.MeasureText(g, _model.AppName, nameFont, Size.Empty, flags).Width;
             TextRenderer.DrawText(
                 g,
@@ -599,21 +640,25 @@ internal sealed class TrayMenuForm : Form
 
         if (!string.IsNullOrEmpty(_model.Version))
         {
+            using var verFont = new Font("Segoe UI Semibold", 10.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
             var verText = $"v{_model.Version}";
-            var verX = textX + nameW + S(5);
-            var verW = Math.Max(0, _headerHitRect.Right - verX - S(4));
-            TextRenderer.DrawText(
-                g,
-                verText,
-                verFont,
-                new Rectangle(verX, _headerHitRect.Y + S(1), verW, _headerHitRect.Height),
-                Theme.TextMuted,
-                flags | TextFormatFlags.EndEllipsis);
+            var verW = TextRenderer.MeasureText(g, verText, verFont, Size.Empty, flags).Width + S(12);
+            var badge = new Rectangle(
+                textX + nameW + S(8),
+                _headerHitRect.Y + (_headerHitRect.Height - S(18)) / 2,
+                Math.Max(S(26), verW),
+                S(18));
+            if (badge.Right <= _closeHitRect.Left - S(4))
+            {
+                ThemePainter.FillRounded(g, badge, S(5), Theme.TrayVersionPillFill);
+                ThemePainter.DrawRounded(g, badge, S(5), Theme.TrayVersionPillBorder, 1f);
+                TextRenderer.DrawText(g, verText, verFont, badge, Theme.TrayVersionPillText, flags | TextFormatFlags.HorizontalCenter);
+            }
         }
 
         if (_closeHovered)
         {
-            ThemePainter.FillRounded(g, _closeHitRect, S(6), Theme.Hover);
+            ThemePainter.FillRounded(g, _closeHitRect, S(7), Theme.TrayRowHover);
         }
         var closeIconSize = S(10);
         Icons.Draw(
@@ -628,27 +673,38 @@ internal sealed class TrayMenuForm : Form
             1.45f);
 
         // 2. Status pill card
-        ThemePainter.FillRounded(g, _statusCardRect, S(8), Theme.SurfaceAlt);
-        ThemePainter.DrawRounded(g, _statusCardRect, S(8), Theme.Border, 1f);
+        ThemePainter.FillRounded(g, _statusCardRect, S(9), Theme.SurfaceAlt);
+        ThemePainter.DrawRounded(g, _statusCardRect, S(9), Theme.Border, 1f);
         var dotSize = S(7);
         var dotRect = new Rectangle(
-            _statusCardRect.X + S(10),
+            _statusCardRect.X + S(12),
             _statusCardRect.Y + (_statusCardRect.Height - dotSize) / 2,
             dotSize,
             dotSize);
+        if (_model.StatusActive)
+        {
+            var haloSize = S(13);
+            var haloRect = new Rectangle(
+                dotRect.X - (haloSize - dotSize) / 2,
+                dotRect.Y - (haloSize - dotSize) / 2,
+                haloSize,
+                haloSize);
+            using var haloBrush = new SolidBrush(Theme.TrayStatusGlow);
+            g.FillEllipse(haloBrush, haloRect);
+        }
         var dotColor = _model.StatusActive ? Theme.StatusSuccess : Theme.TextMuted;
         using (var dotBrush = new SolidBrush(dotColor))
         {
             g.FillEllipse(dotBrush, dotRect);
         }
 
-        using var statusFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
-        var statusTextX = dotRect.Right + S(8);
+        using var statusFont = new Font("Segoe UI Semibold", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        var statusTextX = dotRect.Right + S(9);
         TextRenderer.DrawText(
             g,
             _model.StatusText,
             statusFont,
-            new Rectangle(statusTextX, _statusCardRect.Y, Math.Max(0, _statusCardRect.Right - statusTextX - S(10)), _statusCardRect.Height),
+            new Rectangle(statusTextX, _statusCardRect.Y, Math.Max(0, _statusCardRect.Right - statusTextX - S(12)), _statusCardRect.Height),
             _model.StatusActive ? Theme.Text : Theme.TextMuted,
             flags | TextFormatFlags.EndEllipsis);
 
@@ -658,7 +714,7 @@ internal sealed class TrayMenuForm : Form
             var slot = _rowSlots[i];
             var highlighted = i == _hoveredRowIndex || i == _activeFlyoutRowIndex;
             var pressed = i == _pressedRowIndex;
-            TrayMenuChrome.DrawMenuRow(g, slot.Bounds, slot.Row, Font, highlighted, pressed, _scale);
+            TrayMenuChrome.DrawMenuRow(g, slot.Bounds, slot.Row, _rowFont, highlighted, pressed, _scale, _opensLeft);
         }
     }
 
@@ -670,8 +726,19 @@ internal sealed class TrayMenuForm : Form
             _hoverCloseTimer.Dispose();
             CloseFlyout();
             _toolTip.Dispose();
+            _rowFont?.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private void ApplyScale(float newScale)
+    {
+        _scale = newScale > 0f ? newScale : 1f;
+        var oldFont = _rowFont;
+        _rowFont = new Font("Segoe UI Semibold", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        oldFont?.Dispose();
+        BuildLayout();
+        Invalidate();
     }
 
     private void BuildLayout()
@@ -682,19 +749,20 @@ internal sealed class TrayMenuForm : Form
         var innerW = width - padX * 2;
         var y = S(8);
 
-        var headerH = S(36);
+        var headerH = S(TrayMenuMetrics.HeaderRowHeight);
         var closeSize = S(24);
         _closeHitRect = new Rectangle(width - S(10) - closeSize, y + (headerH - closeSize) / 2, closeSize, closeSize);
         _headerHitRect = new Rectangle(padX, y, _closeHitRect.Left - S(6) - padX, headerH);
-        y += headerH + S(5);
+        y += headerH + S(6);
 
-        var statusH = S(30);
+        var statusH = S(TrayMenuMetrics.StatusRowHeight);
         _statusCardRect = new Rectangle(padX + S(2), y, innerW - S(4), statusH);
-        y += statusH + S(6);
+        y += statusH + S(7);
 
-        var actionH = S(31);
+        var actionH = S(TrayMenuMetrics.CommandRowHeight);
         var emptyH = S(28);
-        var sepH = S(9);
+        var sectionH = S(TrayMenuMetrics.SectionRowHeight);
+        var sepH = S(TrayMenuMetrics.SeparatorHeight);
 
         foreach (var row in _model.Rows)
         {
@@ -702,13 +770,14 @@ internal sealed class TrayMenuForm : Form
             {
                 TrayRowKind.Separator => sepH,
                 TrayRowKind.EmptyHint => emptyH,
+                TrayRowKind.Section => sectionH,
                 _ => actionH,
             };
             _rowSlots.Add(new RowSlot(row, new Rectangle(padX, y, innerW, rowH)));
             y += rowH;
         }
 
-        ClientSize = new Size(width, y + S(8));
+        ClientSize = new Size(width, y + S(10));
     }
 
     private int HitTestRow(Point point)
@@ -784,8 +853,8 @@ internal sealed class TrayMenuForm : Form
         }
 
         CloseFlyout();
-        var flyout = new TrayFlyoutForm(this, flyoutModel, _scale);
         var area = Screen.FromControl(this).WorkingArea;
+        var flyout = new TrayFlyoutForm(this, flyoutModel, _scale, area);
         var (fx, fy, opensLeft) = TrayMenuPosition.PlaceFlyout(
             Left,
             Top,
@@ -859,7 +928,9 @@ internal sealed class TrayFlyoutForm : Form
 {
     private readonly TrayMenuForm _ownerMenu;
     private readonly TrayFlyoutModel _model;
-    private readonly float _scale;
+    private float _scale;
+    private Font _rowFont = null!;
+    private readonly Rectangle _workArea;
     private readonly ThemedToolTip _toolTip = new();
     private readonly List<FlyoutSlot> _slots = [];
     private readonly List<Image> _ownedImages = [];
@@ -881,11 +952,12 @@ internal sealed class TrayFlyoutForm : Form
     private bool _footerHovered;
     private bool _scrollHovered;
 
-    public TrayFlyoutForm(TrayMenuForm ownerMenu, TrayFlyoutModel model, float scale)
+    public TrayFlyoutForm(TrayMenuForm ownerMenu, TrayFlyoutModel model, float scale, Rectangle workArea)
     {
         _ownerMenu = ownerMenu;
         _model = model;
         _scale = scale;
+        _workArea = workArea;
 
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
@@ -901,7 +973,6 @@ internal sealed class TrayFlyoutForm : Form
         MaximizeBox = false;
         TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
-        Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
 
         _suiteIcons = new Image?[_model.SuiteApps.Count];
         for (var i = 0; i < _model.SuiteApps.Count; i++)
@@ -920,9 +991,14 @@ internal sealed class TrayFlyoutForm : Form
             _ownedImages.Add(_suiteBrandLogo);
         }
 
-        BuildLayout();
+        ApplyScale(_scale);
         ApplyTheme();
     }
+
+    internal IReadOnlyList<TrayMenuRow> RowsForTest => _model.Rows;
+    internal Rectangle ScrollThumbRectForTest => _scrollThumbRect;
+    internal Font RowFontForTest => _rowFont;
+    internal float ScaleForTest => _scale;
 
     internal bool IsPointerInside
     {
@@ -960,7 +1036,7 @@ internal sealed class TrayFlyoutForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        TrayMenuChrome.ApplyWindowRounding(this, S(13));
+        TrayMenuChrome.ApplyWindowRounding(this, S(14));
     }
 
     protected override void OnResize(EventArgs e)
@@ -968,7 +1044,16 @@ internal sealed class TrayFlyoutForm : Form
         base.OnResize(e);
         if (IsHandleCreated)
         {
-            TrayMenuChrome.ApplyWindowRounding(this, S(13));
+            TrayMenuChrome.ApplyWindowRounding(this, S(14));
+        }
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (e.DeviceDpiNew > 0)
+        {
+            ApplyScale(e.DeviceDpiNew / 96f);
         }
     }
 
@@ -1114,16 +1199,16 @@ internal sealed class TrayFlyoutForm : Form
     {
         var g = e.Graphics;
         ThemePainter.PrepareHighQuality(g);
-        TrayMenuChrome.DrawCardFrame(g, Width, Height, S(13));
+        TrayMenuChrome.DrawCardFrame(g, Width, Height, S(14));
 
         // Suite flyout keeps ONLY the right-aligned CyberGems brand button (no left title).
         if (_model.ShowSuiteBrandHeader && !_brandHitRect.IsEmpty)
         {
             if (_brandHovered)
             {
-                ThemePainter.FillRounded(g, _brandHitRect, S(6), Theme.Hover);
+                ThemePainter.FillRounded(g, _brandHitRect, S(6), Theme.TrayRowHover);
             }
-            var gemSize = S(13);
+            var gemSize = S(16);
             var gemRect = new Rectangle(
                 _brandHitRect.X + S(6),
                 _brandHitRect.Y + (_brandHitRect.Height - gemSize) / 2,
@@ -1138,7 +1223,7 @@ internal sealed class TrayFlyoutForm : Form
                 Icons.Draw(g, IconKind.Gem, gemRect, Theme.Accent, 1.5f);
             }
 
-            using var brandFont = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
+            using var brandFont = new Font("Segoe UI Semibold", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
             var labelX = gemRect.Right + S(6);
             TextRenderer.DrawText(
                 g,
@@ -1148,7 +1233,7 @@ internal sealed class TrayFlyoutForm : Form
                 _brandHovered ? Theme.Text : Theme.TextMuted,
                 TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
 
-            DrawDividerLine(g, _brandDividerRect);
+            TrayMenuChrome.DrawGradientDivider(g, _brandDividerRect.Left, _brandDividerRect.Right, _brandDividerRect.Top);
         }
 
         // Scrollable items / rows
@@ -1171,7 +1256,7 @@ internal sealed class TrayFlyoutForm : Form
             }
             else if (slot.Row is { } row)
             {
-                TrayMenuChrome.DrawMenuRow(g, shifted, row, Font, highlighted, pressed, _scale);
+                TrayMenuChrome.DrawMenuRow(g, shifted, row, _rowFont, highlighted, pressed, _scale, noEllipsis: _model.AutoSizeWidth);
             }
         }
         g.Restore(clipState);
@@ -1189,13 +1274,13 @@ internal sealed class TrayFlyoutForm : Form
         // Bottom All apps pill button
         if (!string.IsNullOrEmpty(_model.FooterButtonText) && !_footerHitRect.IsEmpty)
         {
-            DrawDividerLine(g, _footerDividerRect);
-            var fill = _footerHovered ? Color.FromArgb(28, Theme.Accent) : Theme.SurfaceAlt;
-            var border = _footerHovered ? Theme.Accent : Theme.Border;
+            TrayMenuChrome.DrawGradientDivider(g, _footerDividerRect.Left, _footerDividerRect.Right, _footerDividerRect.Top);
+            var fill = _footerHovered ? Theme.TrayFooterPillHover : Theme.TrayFooterPillFill;
+            var border = _footerHovered ? Theme.Accent : Theme.TrayFooterPillBorder;
             ThemePainter.FillRounded(g, _footerHitRect, S(8), fill);
             ThemePainter.DrawRounded(g, _footerHitRect, S(8), border, 1f);
 
-            using var btnFont = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
+            using var btnFont = new Font("Segoe UI Semibold", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
             const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             var textW = TextRenderer.MeasureText(g, _model.FooterButtonText, btnFont, Size.Empty, flags).Width;
             var iconSize = S(11);
@@ -1223,6 +1308,7 @@ internal sealed class TrayFlyoutForm : Form
         if (disposing)
         {
             _toolTip.Dispose();
+            _rowFont?.Dispose();
             foreach (var img in _ownedImages)
             {
                 img.Dispose();
@@ -1232,28 +1318,60 @@ internal sealed class TrayFlyoutForm : Form
         base.Dispose(disposing);
     }
 
+    private void ApplyScale(float newScale)
+    {
+        _scale = newScale > 0f ? newScale : 1f;
+        var oldFont = _rowFont;
+        _rowFont = new Font("Segoe UI", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        oldFont?.Dispose();
+        BuildLayout();
+        Invalidate();
+    }
+
     private void BuildLayout()
     {
         _slots.Clear();
         var padX = S(TrayMenuMetrics.CardPadding);
         var width = S(_model.Width);
+        if (_model.AutoSizeWidth && _model.SuiteApps.Count == 0 && _model.Rows.Count > 0)
+        {
+            // A Help row must never be clipped: grow the card to the longest
+            // localized label at the owner monitor's DPI, without calling
+            // Screen.FromControl(this) before the handle exists (which would
+            // trigger early HWND creation and let WinForms rescale ClientSize
+            // independently of the precomputed row bounds). Because _rowFont
+            // uses GraphicsUnit.Pixel, GDI measures exact pixel width regardless
+            // of the HDC DPI.
+            var longestPx = _model.Rows
+                .Where(row => row.Kind == TrayRowKind.Action)
+                .Select(row => TextRenderer.MeasureText(
+                    row.Text,
+                    _rowFont,
+                    Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width)
+                .DefaultIfEmpty(0)
+                .Max();
+            var neededPx = padX * 2 + S(TrayMenuMetrics.CommandTextX) + longestPx + S(TrayMenuMetrics.CommandReserve) + S(8);
+            var minWidthPx = S(_model.Width);
+            var maxWidthPx = Math.Max(minWidthPx, _workArea.Width - S(16));
+            width = Math.Clamp(Math.Max(minWidthPx, neededPx), minWidthPx, maxWidthPx);
+        }
         var innerW = width - padX * 2;
         var y = S(6);
 
         if (_model.ShowSuiteBrandHeader)
         {
             y = S(7);
-            using (var tmp = Graphics.FromHwnd(IntPtr.Zero))
-            using (var brandFont = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point))
+            using (var brandFont = new Font("Segoe UI Semibold", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel))
             {
                 var labelW = TextRenderer.MeasureText(
-                    tmp,
                     "CyberGems",
                     brandFont,
                     Size.Empty,
                     TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-                var pillW = S(6) + S(13) + S(6) + labelW + S(8);
-                var pillH = S(24);
+                var gemSize = S(16);
+                var pillW = S(6) + gemSize + S(6) + labelW + S(8);
+                var pillH = S(26);
                 _brandHitRect = new Rectangle(width - S(10) - pillW, y, pillW, pillH);
                 y += pillH + S(4);
             }
@@ -1267,12 +1385,12 @@ internal sealed class TrayFlyoutForm : Form
 
         if (_model.SuiteApps.Count > 0)
         {
-            var rowH = S(42);
+            var rowH = S(40);
             var contentH = _model.SuiteApps.Count * rowH;
             var maxViewportH = rowH * 7;
             var viewportH = Math.Min(contentH, maxViewportH);
             _maxScroll = Math.Max(0, contentH - viewportH);
-            var rowRightInset = _maxScroll > 0 ? S(8) : 0;
+            var rowRightInset = _maxScroll > 0 ? S(12) : 0;
 
             for (var i = 0; i < _model.SuiteApps.Count; i++)
             {
@@ -1281,19 +1399,20 @@ internal sealed class TrayFlyoutForm : Form
             }
             _listViewport = new Rectangle(0, listTop, width, viewportH);
             y = listTop + viewportH;
-            UpdateScrollThumbRect();
         }
         else
         {
-            var actionH = S(30);
+            var actionH = S(TrayMenuMetrics.FlyoutRowHeight);
             var emptyH = S(28);
-            var sepH = S(9);
+            var sectionH = S(TrayMenuMetrics.SectionRowHeight);
+            var sepH = S(TrayMenuMetrics.SeparatorHeight);
             foreach (var row in _model.Rows)
             {
                 var rowH = row.Kind switch
                 {
                     TrayRowKind.Separator => sepH,
                     TrayRowKind.EmptyHint => emptyH,
+                    TrayRowKind.Section => sectionH,
                     _ => actionH,
                 };
                 _slots.Add(new FlyoutSlot(row, null, -1, new Rectangle(itemX, y, itemW, rowH)));
@@ -1318,6 +1437,7 @@ internal sealed class TrayFlyoutForm : Form
         }
 
         ClientSize = new Size(width, y);
+        UpdateScrollThumbRect();
     }
 
     private void UpdateScrollThumbRect()
@@ -1333,7 +1453,7 @@ internal sealed class TrayFlyoutForm : Form
         var thumbH = Math.Max(S(26), (int)Math.Round(trackH * (_listViewport.Height / (double)totalH)));
         var ratio = _scrollOffset / (double)_maxScroll;
         var thumbY = trackTop + (int)Math.Round((trackH - thumbH) * ratio);
-        _scrollThumbRect = new Rectangle(Width - S(8), thumbY, S(4), thumbH);
+        _scrollThumbRect = new Rectangle(ClientSize.Width - S(9), thumbY, S(4), thumbH);
     }
 
     private int HitTestSlot(Point point)
@@ -1382,11 +1502,17 @@ internal sealed class TrayFlyoutForm : Form
     {
         if (highlighted || pressed)
         {
-            ThemePainter.FillRounded(g, bounds, S(7), pressed ? Theme.Pressed : Theme.Hover);
+            var pill = new Rectangle(bounds.X, bounds.Y + S(1), bounds.Width, Math.Max(1, bounds.Height - S(2)));
+            ThemePainter.FillRounded(g, pill, S(8), pressed ? Theme.TrayRowPressed : Theme.TrayRowHover);
         }
 
         var iconSize = S(20);
-        var iconRect = new Rectangle(bounds.X + S(8), bounds.Y + (bounds.Height - iconSize) / 2, iconSize, iconSize);
+        var iconRect = new Rectangle(bounds.X + S(10), bounds.Y + (bounds.Height - iconSize) / 2, iconSize, iconSize);
+        if (Theme.TraySuiteIconGlow.A > 0)
+        {
+            var glowRect = Rectangle.Inflate(iconRect, S(3), S(3));
+            ThemePainter.FillRounded(g, glowRect, S(6), Theme.TraySuiteIconGlow);
+        }
         if (icon is not null)
         {
             g.DrawImage(icon, iconRect);
@@ -1396,10 +1522,10 @@ internal sealed class TrayFlyoutForm : Form
             Icons.Draw(g, IconKind.Gem, iconRect, highlighted ? Theme.Accent : Theme.TextMuted, 1.4f);
         }
 
-        var textX = iconRect.Right + S(9);
+        var textX = iconRect.Right + S(10);
         var textW = Math.Max(0, bounds.Right - textX - S(8));
-        using var nameFont = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
-        using var descFont = new Font("Segoe UI", 7.75f, FontStyle.Regular, GraphicsUnit.Point);
+        using var nameFont = new Font("Segoe UI Semibold", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var descFont = new Font("Segoe UI", 10.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
         const TextFormatFlags flags =
             TextFormatFlags.NoPadding
             | TextFormatFlags.SingleLine
@@ -1417,15 +1543,9 @@ internal sealed class TrayFlyoutForm : Form
             g,
             entry.Description,
             descFont,
-            new Rectangle(textX, bounds.Y + S(21), textW, S(15)),
+            new Rectangle(textX, bounds.Y + S(21), textW, S(14)),
             Theme.TextMuted,
             flags);
-    }
-
-    private static void DrawDividerLine(Graphics g, Rectangle rect)
-    {
-        using var pen = new Pen(Theme.Border, 1f);
-        g.DrawLine(pen, rect.Left, rect.Top, rect.Right, rect.Top);
     }
 
     private static void OpenUrlSafely(string url)
@@ -1510,10 +1630,59 @@ internal static class TrayMenuChrome
 
     public static void DrawCardFrame(Graphics g, int width, int height, int radius)
     {
-        var bgBounds = new Rectangle(0, 0, Math.Max(1, width - 1), Math.Max(1, height - 1));
-        ThemePainter.FillRounded(g, bgBounds, radius, Theme.TraySurface);
-        var borderBounds = new Rectangle(0, 0, Math.Max(1, width - 1), Math.Max(1, height - 1));
-        ThemePainter.DrawRounded(g, borderBounds, radius, Theme.BorderStrong, 1.25f);
+        var bounds = new Rectangle(0, 0, Math.Max(1, width - 1), Math.Max(1, height - 1));
+        using var path = ThemePainter.RoundedRect(bounds, radius);
+
+        using (var bgBrush = new LinearGradientBrush(bounds, Theme.TrayCardTop, Theme.TraySurface, LinearGradientMode.Vertical))
+        {
+            g.FillPath(bgBrush, path);
+        }
+
+        var state = g.Save();
+        g.SetClip(path, CombineMode.Intersect);
+        if (Theme.TrayAmbientGlow.A > 0)
+        {
+            var glowRect = new Rectangle(-width / 5, -height / 4, Math.Max(2, width * 7 / 5), Math.Max(2, height / 2));
+            using var glowPath = new GraphicsPath();
+            glowPath.AddEllipse(glowRect);
+            using var glowBrush = new PathGradientBrush(glowPath)
+            {
+                CenterColor = Theme.TrayAmbientGlow,
+                SurroundColors = [Color.Transparent],
+            };
+            g.FillPath(glowBrush, glowPath);
+        }
+
+        if (width > radius * 2 + 2)
+        {
+            using var specPen = new Pen(Theme.TrayTopSpecularity, 1f);
+            g.DrawLine(specPen, radius, 1, width - radius, 1);
+        }
+        g.Restore(state);
+
+        using var borderPen = new Pen(Theme.TrayCardBorder, 1.25f);
+        g.DrawPath(borderPen, path);
+    }
+
+    public static void DrawGradientDivider(Graphics g, int left, int right, int y)
+    {
+        var span = right - left;
+        if (span <= 2)
+        {
+            return;
+        }
+        using var brush = new LinearGradientBrush(
+            new Point(left, y),
+            new Point(right, y),
+            Color.Transparent,
+            Color.Transparent);
+        brush.InterpolationColors = new ColorBlend
+        {
+            Colors = [Color.Transparent, Theme.Border, Theme.Border, Color.Transparent],
+            Positions = [0f, 0.15f, 0.85f, 1f],
+        };
+        using var pen = new Pen(brush, 1f);
+        g.DrawLine(pen, left, y, right, y);
     }
 
     public static void DrawMenuRow(
@@ -1523,34 +1692,53 @@ internal static class TrayMenuChrome
         Font baseFont,
         bool highlighted,
         bool pressed,
-        float scale)
+        float scale,
+        bool opensLeft = true,
+        bool noEllipsis = false)
     {
         int S(int px) => (int)Math.Round(px * scale);
 
         if (row.Kind == TrayRowKind.Separator)
         {
             var y = bounds.Y + bounds.Height / 2;
-            var inset = S(6);
-            using var pen = new Pen(Theme.Border, 1f);
-            g.DrawLine(pen, bounds.X + inset, y, Math.Max(bounds.X + inset, bounds.Right - inset), y);
+            var inset = S(12);
+            DrawGradientDivider(g, bounds.X + inset, bounds.Right - inset, y);
             return;
         }
 
-        const TextFormatFlags flags =
+        var flags =
             TextFormatFlags.NoPadding
             | TextFormatFlags.SingleLine
             | TextFormatFlags.VerticalCenter
-            | TextFormatFlags.EndEllipsis
             | TextFormatFlags.PreserveGraphicsClipping;
+        if (!noEllipsis)
+        {
+            flags |= TextFormatFlags.EndEllipsis;
+        }
+
+        if (row.Kind == TrayRowKind.Section)
+        {
+            using var sectionFont = new Font(baseFont.FontFamily, 10f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+            var textXSection = bounds.X + S(TrayMenuMetrics.IconInset);
+            TextRenderer.DrawText(
+                g,
+                TrayMenuText.SectionLabel(row.Text),
+                sectionFont,
+                new Rectangle(textXSection, bounds.Y + S(4), Math.Max(0, bounds.Right - textXSection - S(4)), Math.Max(1, bounds.Height - S(4))),
+                Theme.TextMuted,
+                flags);
+            return;
+        }
 
         if (row.Kind == TrayRowKind.EmptyHint)
         {
-            using var hintFont = new Font(baseFont.FontFamily, 8.75f, FontStyle.Italic, GraphicsUnit.Point);
+            using var hintFont = new Font(baseFont.FontFamily, 11.5f * scale, FontStyle.Italic, GraphicsUnit.Pixel);
+            var textXHint = bounds.X + S(TrayMenuMetrics.IconInset);
             TextRenderer.DrawText(
                 g,
                 row.Text,
                 hintFont,
-                new Rectangle(bounds.X + S(10), bounds.Y, Math.Max(0, bounds.Width - S(20)), bounds.Height),
+                new Rectangle(textXHint, bounds.Y, Math.Max(0, bounds.Right - textXHint - S(10)), bounds.Height),
                 Theme.TextMuted,
                 flags);
             return;
@@ -1558,14 +1746,23 @@ internal static class TrayMenuChrome
 
         if (row.Enabled && (highlighted || pressed))
         {
-            ThemePainter.FillRounded(g, bounds, S(7), pressed ? Theme.Pressed : Theme.Hover);
+            var pill = new Rectangle(bounds.X, bounds.Y + S(1), bounds.Width, Math.Max(1, bounds.Height - S(2)));
+            var fill = row.Danger
+                ? (pressed ? Theme.TrayDangerRowPressed : Theme.TrayDangerRowHover)
+                : (pressed ? Theme.TrayRowPressed : Theme.TrayRowHover);
+            ThemePainter.FillRounded(g, pill, S(8), fill);
         }
 
-        var iconSize = S(14);
-        var iconX = bounds.X + S(9);
+        var slotX = bounds.X + S(TrayMenuMetrics.IconInset);
+        var slotW = S(TrayMenuMetrics.IconSlotWidth);
         if (row.Icon != IconKind.None)
         {
-            var iconRect = new Rectangle(iconX, bounds.Y + (bounds.Height - iconSize) / 2, iconSize, iconSize);
+            var glyphSize = S(TrayMenuMetrics.IconGlyphSize);
+            var iconRect = new Rectangle(
+                slotX + (slotW - glyphSize) / 2,
+                bounds.Y + (bounds.Height - glyphSize) / 2,
+                glyphSize,
+                glyphSize);
             var iconColor = row.Danger ? Theme.DangerHover
                 : row.HeartAccent ? Theme.DonateHeart
                 : (highlighted && row.Enabled) ? Theme.Accent
@@ -1574,8 +1771,8 @@ internal static class TrayMenuChrome
             Icons.Draw(g, row.Icon, iconRect, iconColor, 1.45f);
         }
 
-        var textX = row.Icon != IconKind.None ? iconX + iconSize + S(9) : bounds.X + S(10);
-        var rightReserve = row.Flyout is not null ? S(22) : S(8);
+        var textX = row.Icon != IconKind.None ? bounds.X + S(TrayMenuMetrics.CommandTextX) : slotX;
+        var rightReserve = row.Flyout is not null ? S(TrayMenuMetrics.ArrowReserve) : S(TrayMenuMetrics.CommandReserve);
         var textRect = new Rectangle(textX, bounds.Y, Math.Max(0, bounds.Right - textX - rightReserve), bounds.Height);
         var textColor = row.Enabled ? Theme.Text : Theme.TextMuted;
         TextRenderer.DrawText(g, row.Text, baseFont, textRect, textColor, flags);
@@ -1583,14 +1780,51 @@ internal static class TrayMenuChrome
         if (row.Flyout is not null)
         {
             var chevSize = S(10);
+            var nudge = highlighted ? (opensLeft ? -S(1) : S(1)) : 0;
             var chevRect = new Rectangle(
-                bounds.Right - S(8) - chevSize,
+                bounds.Right - S(10) - chevSize + nudge,
                 bounds.Y + (bounds.Height - chevSize) / 2,
                 chevSize,
                 chevSize);
-            Icons.Draw(g, IconKind.ChevronRight, chevRect, highlighted ? Theme.Accent : Theme.TextMuted, 1.5f);
+            var chevIcon = opensLeft ? IconKind.ChevronLeft : IconKind.ChevronRight;
+            Icons.Draw(g, chevIcon, chevRect, highlighted ? Theme.Accent : Theme.TextMuted, 1.5f);
         }
     }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
+
+    public static float ResolveMonitorScale(Point screenPoint, float fallbackScale)
+    {
+        try
+        {
+            var monitor = MonitorFromPoint(new NativePoint { X = screenPoint.X, Y = screenPoint.Y }, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero
+                && GetDpiForMonitor(monitor, MdtEffectiveDpi, out var dpiX, out _) == 0
+                && dpiX > 0)
+            {
+                return dpiX / 96f;
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Fall back to the form's reported DPI on older Windows builds.
+        }
+        return fallbackScale > 0f ? fallbackScale : 1f;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint pt, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);

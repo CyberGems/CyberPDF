@@ -1,6 +1,8 @@
 using System.Runtime.ExceptionServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.Common.Shell;
+using CyberPDF.UI.Controls;
 using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 using Xunit;
@@ -204,6 +206,137 @@ public sealed class TrayControllerDisposeTests
                 {
                     File.Delete(tempPdf);
                 }
+            }
+        });
+    }
+
+    [Fact]
+    public void TrayMenu_HelpFlyout_MatchesSuiteOrderAndNeverClipsInAnyLanguage()
+    {
+        RunOnStaThread(() =>
+        {
+            var previous = Strings.Current;
+            try
+            {
+                foreach (var language in Languages.All)
+                {
+                    Strings.Current = language;
+                    using var controller = new TrayController(
+                        ownerHandle: IntPtr.Zero,
+                        icon: null,
+                        isWindowVisible: () => true,
+                        getRecentFiles: () => [],
+                        onToggleVisibility: () => { },
+                        onShowAndOpen: () => { },
+                        onOpenRecent: _ => { },
+                        onSettings: () => { },
+                        onAbout: _ => { },
+                        onCheckUpdates: () => { },
+                        onExit: () => { },
+                        onShortcuts: () => { });
+
+                    controller.ShowContextMenuForTest();
+                    var menu = controller.ActiveTrayFormForTest;
+                    Assert.NotNull(menu);
+                    menu!.OpenFlyoutForTest("help");
+                    var flyout = menu.ActiveFlyoutForTest;
+                    Assert.NotNull(flyout);
+
+                    var expectedKeys = new string?[]
+                    {
+                        "ShortcutsSheetTitle",
+                        "TrayOnlineDocs",
+                        "TrayFaq",
+                        "TrayChangelog",
+                        "TrayReportIssue",
+                        "TrayCopyDiagnosticInfo",
+                        null,
+                        "GitHubStar",
+                        "TrayOfficialWebsite",
+                        "TrayDonate",
+                        null,
+                        "TrayKeepVisibleInTray",
+                        null,
+                        "TrayCheckUpdates",
+                        "TrayAbout",
+                    };
+
+                    var rows = flyout!.RowsForTest;
+                    Assert.Equal(expectedKeys.Length, rows.Count);
+                    var scale = flyout.ScaleForTest;
+                    for (var i = 0; i < expectedKeys.Length; i++)
+                    {
+                        var expectedKey = expectedKeys[i];
+                        var row = rows[i];
+                        if (expectedKey is null)
+                        {
+                            Assert.Equal(TrayRowKind.Separator, row.Kind);
+                            continue;
+                        }
+                        Assert.Equal(TrayRowKind.Action, row.Kind);
+                        Assert.Equal(Strings.Get(expectedKey), row.Text);
+
+                        var measured = TextRenderer.MeasureText(
+                            row.Text,
+                            flyout.RowFontForTest,
+                            Size.Empty,
+                            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                        var requiredWidth = (int)Math.Round(TrayMenuMetrics.CardPadding * 2 * scale)
+                            + (int)Math.Round(TrayMenuMetrics.CommandTextX * scale)
+                            + measured
+                            + (int)Math.Round(TrayMenuMetrics.CommandReserve * scale);
+                        Assert.True(
+                            flyout.ClientSize.Width >= requiredWidth,
+                            $"Locale {language.Code} clipped '{row.Text}': width={flyout.ClientSize.Width} < required={requiredWidth}");
+                    }
+
+                    Assert.True(
+                        flyout.ClientSize.Width < (int)Math.Round(520 * scale),
+                        $"Locale {language.Code} Help flyout grew abnormally wide: {flyout.ClientSize.Width}px at scale {scale}");
+                }
+            }
+            finally
+            {
+                Strings.Current = previous;
+            }
+        });
+    }
+
+    [Fact]
+    public void TrayMenu_SuiteFlyout_ScrollbarStaysInRightGutter()
+    {
+        RunOnStaThread(() =>
+        {
+            using var controller = new TrayController(
+                ownerHandle: IntPtr.Zero,
+                icon: null,
+                isWindowVisible: () => true,
+                getRecentFiles: () => [],
+                onToggleVisibility: () => { },
+                onShowAndOpen: () => { },
+                onOpenRecent: _ => { },
+                onSettings: () => { },
+                onAbout: _ => { },
+                onCheckUpdates: () => { },
+                onExit: () => { });
+
+            controller.ShowContextMenuForTest();
+            var menu = controller.ActiveTrayFormForTest;
+            Assert.NotNull(menu);
+            menu!.OpenFlyoutForTest("suite");
+            var flyout = menu.ActiveFlyoutForTest;
+            Assert.NotNull(flyout);
+
+            var thumb = flyout!.ScrollThumbRectForTest;
+            if (!thumb.IsEmpty)
+            {
+                var scale = flyout.ScaleForTest;
+                Assert.True(
+                    thumb.Left >= flyout.ClientSize.Width - (int)Math.Round(16 * scale),
+                    $"Scrollbar thumb overlaps list content: thumb={thumb}, width={flyout.ClientSize.Width}");
+                Assert.True(
+                    thumb.Right <= flyout.ClientSize.Width,
+                    $"Scrollbar thumb overflows right edge: thumb={thumb}, width={flyout.ClientSize.Width}");
             }
         });
     }
