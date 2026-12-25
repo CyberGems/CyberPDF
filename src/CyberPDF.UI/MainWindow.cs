@@ -18,6 +18,7 @@ namespace CyberPDF.UI;
 /// </summary>
 public sealed partial class MainWindow : Form
 {
+    private const string SettingsShortcut = "Ctrl+,";
     private const int TitleBarHeight = 34;
     private const int ToolbarHeight = 44;
     private const int StatusBarHeight = 28;
@@ -1141,7 +1142,7 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_searchButton, () => Strings.Get("Search"), () => "Ctrl+F");
         _toolTip.Attach(_saveAsButton, () => Strings.Get("SaveAs"), () => "Ctrl+S");
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
-        _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => "Ctrl+,");
+        _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => SettingsShortcut);
         _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => "F4");
         _toolTip.Attach(_brandButton, () => Strings.Get("AboutTitle"), null);
         _toolTip.Attach(_themeButton, () => Strings.Get("ChangeTheme"), () => "Alt+T");
@@ -3058,7 +3059,7 @@ public sealed partial class MainWindow : Form
             BuildLanguageMenu(),
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings)
             {
-                InputGestureText = "Ctrl+,",
+                InputGestureText = SettingsShortcut,
             },
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
