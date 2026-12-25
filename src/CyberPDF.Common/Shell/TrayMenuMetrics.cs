@@ -52,7 +52,7 @@ public static class TrayMenuMetrics
     public const int CommandReserve = 12;
 
     /// <summary>Gap between the main tray card and an open side-by-side flyout.</summary>
-    public const int FlyoutGap = 6;
+    public const int FlyoutGap = 3;
 
     /// <summary>Minimum width of the Help flyout card (auto-grows per locale).</summary>
     public const int HelpFlyoutWidth = 248;

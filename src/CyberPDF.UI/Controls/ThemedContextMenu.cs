@@ -206,7 +206,30 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         Font font,
         bool tray)
     {
-        foreach (var item in items)
+        var itemList = items as IReadOnlyList<ContextMenuItem> ?? items.ToList();
+        var uniformNonTrayWidth = 0;
+        if (!tray && itemList.Any(i => !string.IsNullOrEmpty(i.InputGestureText)))
+        {
+            const TextFormatFlags measureFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            foreach (var candidate in itemList)
+            {
+                if (string.IsNullOrEmpty(candidate.Text))
+                {
+                    continue;
+                }
+                var labelWidth = TextRenderer.MeasureText(candidate.Text, font, Size.Empty, measureFlags).Width;
+                var gestureWidth = string.IsNullOrEmpty(candidate.InputGestureText)
+                    ? 0
+                    : TextRenderer.MeasureText(candidate.InputGestureText, font, Size.Empty, measureFlags).Width;
+                var needed = labelWidth + (gestureWidth > 0 ? gestureWidth + 64 : 52);
+                if (needed > uniformNonTrayWidth)
+                {
+                    uniformNonTrayWidth = needed;
+                }
+            }
+        }
+
+        foreach (var item in itemList)
         {
             if (item.Action is null && item.Children is null && string.IsNullOrEmpty(item.Text))
             {
@@ -227,20 +250,10 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
                 Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger, item.InputGestureText),
             };
-            if (!tray && !string.IsNullOrEmpty(item.InputGestureText))
+            if (!tray && uniformNonTrayWidth > 0)
             {
-                var labelWidth = TextRenderer.MeasureText(
-                    item.Text,
-                    font,
-                    Size.Empty,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-                var gestureWidth = TextRenderer.MeasureText(
-                    item.InputGestureText,
-                    font,
-                    Size.Empty,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
                 entry.AutoSize = false;
-                entry.Width = labelWidth + gestureWidth + 64;
+                entry.Width = uniformNonTrayWidth;
                 entry.Height = Math.Max(24, TextRenderer.MeasureText("Ag", font).Height + 8);
             }
             if (tray)

@@ -341,6 +341,121 @@ public sealed class TrayControllerDisposeTests
         });
     }
 
+    [Fact]
+    public void TrayMenu_ReusesCachedFlyouts_AndSupportsKeyboardNavigation()
+    {
+        RunOnStaThread(() =>
+        {
+            using var controller = new TrayController(
+                ownerHandle: IntPtr.Zero,
+                icon: null,
+                isWindowVisible: () => true,
+                getRecentFiles: () => [],
+                onToggleVisibility: () => { },
+                onShowAndOpen: () => { },
+                onOpenRecent: _ => { },
+                onSettings: () => { },
+                onAbout: _ => { },
+                onCheckUpdates: () => { },
+                onExit: () => { },
+                onShortcuts: () => { });
+
+            controller.ShowContextMenuForTest();
+            var menu = controller.ActiveTrayFormForTest;
+            Assert.NotNull(menu);
+            Assert.True(TrayMenuForm.HoverOpenDelayMsForTest <= 50);
+
+            menu.OpenFlyoutForTest("help");
+            var firstHelp = menu.ActiveFlyoutForTest;
+            Assert.NotNull(firstHelp);
+            Assert.True(firstHelp!.Visible);
+            Assert.True(firstHelp.HandleKeyDown(Keys.Down));
+            Assert.Equal(0, firstHelp.HoveredSlotForTest);
+            Assert.True(firstHelp.HandleKeyDown(Keys.Down));
+            Assert.Equal(1, firstHelp.HoveredSlotForTest);
+            Assert.True(firstHelp.HandleKeyDown(Keys.Up));
+            Assert.Equal(0, firstHelp.HoveredSlotForTest);
+
+            menu.OpenFlyoutForTest("suite");
+            var suite = menu.ActiveFlyoutForTest;
+            Assert.NotNull(suite);
+            Assert.False(firstHelp.Visible);
+            Assert.True(suite!.Visible);
+
+            menu.OpenFlyoutForTest("help");
+            Assert.Same(firstHelp, menu.ActiveFlyoutForTest);
+            Assert.True(firstHelp.Visible);
+            Assert.False(suite.Visible);
+        });
+    }
+
+    [Fact]
+    public void MoreHelpMenu_DiagnosticsLabelAndOrderMatchSuiteStandardInAllLanguages()
+    {
+        RunOnStaThread(() =>
+        {
+            var previous = Strings.Current;
+            try
+            {
+                var expectedKeys = new string?[]
+                {
+                    "ShortcutsSheetTitle",
+                    "TrayOnlineDocs",
+                    "TrayFaq",
+                    "TrayChangelog",
+                    "TrayReportIssue",
+                    "TrayCopyDiagnosticInfo",
+                    null,
+                    "GitHubStar",
+                    "TrayOfficialWebsite",
+                    null,
+                    "TrayKeepVisibleInTray",
+                    null,
+                    "TrayCheckUpdates",
+                    "TrayAbout",
+                };
+
+                foreach (var language in Languages.All)
+                {
+                    Strings.Current = language;
+                    Assert.Equal(Strings.Get("TrayCopyDiagnosticInfo"), Strings.Get("CopyDiagnostics"));
+
+                    var items = expectedKeys.Select(key => key is null
+                        ? ContextMenuItem.Separator()
+                        : key == "ShortcutsSheetTitle"
+                            ? new ContextMenuItem(Strings.Get(key), () => { }, IconKind.Keyboard) { InputGestureText = "Ctrl+/" }
+                            : new ContextMenuItem(Strings.Get(key), () => { }, IconKind.Info)).ToArray();
+
+                    using var menu = ThemedContextMenu.Create(items);
+                    Assert.Equal(expectedKeys.Length, menu.Items.Count);
+                    for (var i = 0; i < expectedKeys.Length; i++)
+                    {
+                        var key = expectedKeys[i];
+                        if (key is null)
+                        {
+                            Assert.IsType<ToolStripSeparator>(menu.Items[i]);
+                            continue;
+                        }
+                        var entry = Assert.IsType<ToolStripMenuItem>(menu.Items[i]);
+                        Assert.Equal(Strings.Get(key), entry.Text);
+                        var measured = TextRenderer.MeasureText(
+                            entry.Text,
+                            menu.Font,
+                            Size.Empty,
+                            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                        Assert.True(
+                            entry.Width >= measured + 40,
+                            $"Locale {language.Code} item '{entry.Text}' too narrow: width={entry.Width}, measured={measured}.");
+                    }
+                }
+            }
+            finally
+            {
+                Strings.Current = previous;
+            }
+        });
+    }
+
     private static void RunOnStaThread(Action action)
     {
         ExceptionDispatchInfo? captured = null;

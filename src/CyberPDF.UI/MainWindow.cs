@@ -2516,7 +2516,7 @@ public sealed partial class MainWindow : Form
         items.Add(new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
             CreateKeyboardShortcutsMenuItem(),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Info)
+            new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Info)
         ]));
 
         ThemedContextMenu.Create(items.ToArray()).Show(screenLocation);
@@ -2962,10 +2962,43 @@ public sealed partial class MainWindow : Form
     }
 
     private ContextMenuItem CreateKeyboardShortcutsMenuItem()
-        => new(Strings.Get("ShortcutsSheetTitle"), ShowKeyboardShortcutsDialog, IconKind.Help)
+        => new(Strings.Get("ShortcutsSheetTitle"), ShowKeyboardShortcutsDialog, IconKind.Keyboard)
         {
             InputGestureText = "Ctrl+/"
         };
+
+    private void ShowTrayPinTipFromMenu()
+    {
+        if (_trayController is null)
+        {
+            InitializeTrayController();
+        }
+        _trayController?.ShowTrayPinTip(automatic: false);
+    }
+
+    /// <summary>
+    /// Builds the suite-standard Help submenu for the in-app More menu
+    /// (SUITE-TRAY-HELP.md). Donate stays at the top level of More and is
+    /// omitted here.
+    /// </summary>
+    internal IReadOnlyList<ContextMenuItem> BuildMoreHelpItems()
+        =>
+        [
+            CreateKeyboardShortcutsMenuItem(),
+            new ContextMenuItem(Strings.Get("TrayOnlineDocs"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
+            new ContextMenuItem(Strings.Get("TrayFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
+            new ContextMenuItem(Strings.Get("TrayChangelog"), () => OpenExternal(TrayController.ChangelogUrl), IconKind.Tag),
+            new ContextMenuItem(Strings.Get("TrayReportIssue"), () => OpenExternal($"{TrayController.RepoUrl}/issues"), IconKind.Bug),
+            new ContextMenuItem(Strings.Get("TrayCopyDiagnosticInfo"), () => DiagnosticInfo.CopyToClipboard(), IconKind.Copy),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
+            new ContextMenuItem(Strings.Get("TrayOfficialWebsite"), () => OpenExternal(TrayController.WebsiteUrl), IconKind.Gem),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("TrayKeepVisibleInTray"), ShowTrayPinTipFromMenu, IconKind.Pin),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(Strings.Get("TrayCheckUpdates"), CheckForUpdatesFromTray, IconKind.Reload),
+            new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Info),
+        ];
 
     private void ShowKeyboardShortcutsDialog()
     {
@@ -2998,8 +3031,8 @@ public sealed partial class MainWindow : Form
 
     /// <summary>
     /// The suite-standard titlebar More menu: Donate first, app actions, the
-    /// Help submenu (GitHub star, docs, FAQ, changelog, website, About) and
-    /// Exit last, anchored under the titlebar button.
+    /// Help submenu (SUITE-TRAY-HELP.md order, omitting Donate which stays
+    /// first here) and Exit last, anchored under the titlebar button.
     /// </summary>
     private void ShowMoreMenu()
     {
@@ -3008,17 +3041,7 @@ public sealed partial class MainWindow : Form
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
-                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
-                ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("MoreDocs"), () => OpenExternal(Strings.Get("DocsUrl")), IconKind.BookOpen),
-                CreateKeyboardShortcutsMenuItem(),
-                new ContextMenuItem(Strings.Get("MoreFaq"), () => OpenExternal(Strings.Get("FaqUrl")), IconKind.Help),
-                new ContextMenuItem(Strings.Get("MoreChangelog"), () => OpenExternal(TrayController.ReleasesUrl), IconKind.Tag),
-                new ContextMenuItem(Strings.Get("MoreWebsite"), () => OpenExternal(TrayController.WebsiteUrl), IconKind.Gem),
-                ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Info)
-            ]),
+            new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
             ContextMenuItem.Separator(),
             ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit));
 
@@ -3056,7 +3079,7 @@ public sealed partial class MainWindow : Form
                 ContextMenuItem.Separator(),
                 CreateKeyboardShortcutsMenuItem(),
                 ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("AboutMenu"), () => ShowAboutDialog(), IconKind.Gem)
+                new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Gem)
             ]));
 
         var anchor = _settingsButton.PointToScreen(new Point(_settingsButton.Width - menu.PreferredSize.Width, _settingsButton.Height));
