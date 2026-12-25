@@ -70,10 +70,6 @@ public sealed partial class MainWindow
 
         if (!result.IsUpdateAvailable)
         {
-            if (manual)
-            {
-                ShowUpdateResultMessage(result);
-            }
             return;
         }
 
@@ -83,33 +79,19 @@ public sealed partial class MainWindow
             return;
         }
 
+        PresentAvailableUpdate(result, activate: manual);
+    }
+
+    private void CheckForUpdatesFromTray() => ShowAboutDialog(autoCheckUpdates: true);
+
+    private void PresentAvailableUpdate(UpdateCheckResult result, bool activate)
+    {
         _pendingUpdate = result;
         _updatePackage = null;
         _updatePhase = UpdateNoticePhase.Available;
         _updateProgress = default;
         _updateError = null;
-        ShowUpdateNotice(activate: manual);
-    }
-
-    private async void CheckForUpdatesFromTray()
-    {
-        await CheckForUpdatesAsync(manual: true);
-    }
-
-    private void ShowUpdateResultMessage(UpdateCheckResult result)
-    {
-        var message = result.Status switch
-        {
-            UpdateCheckStatus.UpToDate => Strings.Format("UpToDate", AppVersion.Format()),
-            UpdateCheckStatus.PackageUnavailable => Strings.Get("UpdatePackageUnavailable"),
-            _ => Strings.Get("UpdateError"),
-        };
-        MessageBox.Show(
-            this,
-            message,
-            Strings.Get("CheckUpdates"),
-            MessageBoxButtons.OK,
-            result.Status == UpdateCheckStatus.UpToDate ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        ShowUpdateNotice(activate);
     }
 
     private void ShowUpdateNotice(bool activate)

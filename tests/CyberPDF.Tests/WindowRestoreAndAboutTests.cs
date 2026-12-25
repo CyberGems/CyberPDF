@@ -186,4 +186,54 @@ public sealed class WindowRestoreAndAboutTests
         Assert.DoesNotContain("RunCompositedTransition", source, StringComparison.Ordinal);
         Assert.DoesNotContain("WmSetRedraw", source, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(AppTheme.Default)]
+    [InlineData(AppTheme.Gray)]
+    [InlineData(AppTheme.Light)]
+    public void AboutDialogAutoCheckStartsInCheckingStateWithExpandedHeight(AppTheme theme)
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        try
+        {
+            Theme.Apply(theme, AccentTints.Cyan);
+            using var idle = new AboutDialog(autoCheckUpdates: false, showSuiteRecommendations: true);
+            using var autoCheck = new AboutDialog(autoCheckUpdates: true, showSuiteRecommendations: true);
+
+            Assert.True(
+                autoCheck.ClientSize.Height > idle.ClientSize.Height,
+                $"Expected autoCheck height ({autoCheck.ClientSize.Height}) > idle ({idle.ClientSize.Height}).");
+
+            using var bmp = new Bitmap(autoCheck.ClientSize.Width, autoCheck.ClientSize.Height);
+            autoCheck.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            var centerPixel = bmp.GetPixel(bmp.Width / 2, bmp.Height / 2);
+            Assert.Equal(255, centerPixel.A);
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint);
+        }
+    }
+
+    [Fact]
+    public void MenuUpdateCheckRoutesThroughAboutDialogWithoutNativeMessageBox()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? repoRoot = null;
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
+            {
+                repoRoot = dir.FullName;
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(repoRoot);
+
+        var updatesSource = File.ReadAllText(Path.Combine(repoRoot!, "src", "CyberPDF.UI", "MainWindow.Updates.cs"));
+        Assert.Contains("ShowAboutDialog(autoCheckUpdates: true)", updatesSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("MessageBox.Show", updatesSource, StringComparison.Ordinal);
+    }
 }

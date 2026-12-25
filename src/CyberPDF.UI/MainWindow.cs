@@ -2956,6 +2956,10 @@ public sealed partial class MainWindow : Form
         {
             ShowKeyboardShortcutsDialog();
         }
+        else if (dialog.OpenUpdateNoticeRequested && dialog.AvailableUpdateResult is { } update)
+        {
+            PresentAvailableUpdate(update, activate: true);
+        }
     }
 
     private ContextMenuItem CreateKeyboardShortcutsMenuItem()
