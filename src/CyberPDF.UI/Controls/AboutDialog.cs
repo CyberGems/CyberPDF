@@ -4,7 +4,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
@@ -23,7 +22,6 @@ public sealed class AboutDialog : Form
 {
     private const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
     private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
-    private const string LatestReleaseApiUrl = "https://api.github.com/repos/CyberGems/CyberPDF/releases/latest";
     private const string SiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{SiteUrl}/#apps";
 
@@ -43,7 +41,6 @@ public sealed class AboutDialog : Form
 
     private sealed record SuiteAppEntry(string Slug, string FileName, string PitchKey, string Site);
 
-    private static readonly HttpClient SharedHttp = CreateHttpClient();
     private static readonly ConcurrentDictionary<string, Image?> EmbeddedImageCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly bool _autoCheckUpdates;
@@ -85,6 +82,7 @@ public sealed class AboutDialog : Form
     private bool _buildingLayout;
     private UpdateUiState _updateState = UpdateUiState.Idle;
     private string? _availableReleaseUrl;
+    private string? _statusNoteText;
     private string _availableVersionText = string.Empty;
     private bool _checking;
     private bool _diagCopied;
@@ -113,6 +111,10 @@ public sealed class AboutDialog : Form
     private string _backdropVersionText = string.Empty;
 
     public bool OpenShortcutsRequested { get; private set; }
+
+    internal bool OpenUpdateNoticeRequested { get; private set; }
+
+    internal UpdateCheckResult? AvailableUpdateResult { get; private set; }
 
     public AboutDialog(bool autoCheckUpdates = false, bool showSuiteRecommendations = true)
     {
@@ -156,6 +158,12 @@ public sealed class AboutDialog : Form
         };
         _checkUpdatesBtn.Click += (_, _) =>
         {
+            if (AvailableUpdateResult is not null)
+            {
+                OpenUpdateNoticeRequested = true;
+                Close();
+                return;
+            }
             if (!string.IsNullOrEmpty(_availableReleaseUrl))
             {
                 OpenUrl(_availableReleaseUrl);
@@ -282,6 +290,12 @@ public sealed class AboutDialog : Form
             _copyDiagBtn.Invalidate();
         };
 
+        if (_autoCheckUpdates)
+        {
+            _updateState = UpdateUiState.Checking;
+            _checkUpdatesBtn.Enabled = false;
+        }
+
         _scale = ResolveInitialScale();
         RebuildFonts();
         RebuildLayout(recenterVertically: false);
@@ -386,26 +400,40 @@ public sealed class AboutDialog : Form
     internal void ApplyProbeUpdateState(string state)
     {
         var normalized = state.Trim().ToLowerInvariant();
+        AvailableUpdateResult = null;
+        _statusNoteText = null;
         switch (normalized)
         {
             case "available":
                 _availableVersionText = "0.5.0";
                 _availableReleaseUrl = $"{RepoUrl}/releases/latest";
+                _checkUpdatesBtn.Text = Strings.Get(AppPaths.IsPortable ? "UpdateDownloadPortable" : "UpdateDownload");
+                _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                _checkUpdatesBtn.Enabled = true;
                 SetUpdateState(UpdateUiState.Available);
                 break;
             case "uptodate":
                 _availableVersionText = string.Empty;
                 _availableReleaseUrl = null;
+                _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+                _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                _checkUpdatesBtn.Enabled = true;
                 SetUpdateState(UpdateUiState.UpToDate);
                 break;
             case "checking":
                 _availableVersionText = string.Empty;
                 _availableReleaseUrl = null;
+                _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+                _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                _checkUpdatesBtn.Enabled = false;
                 SetUpdateState(UpdateUiState.Checking);
                 break;
             case "error":
                 _availableVersionText = string.Empty;
                 _availableReleaseUrl = null;
+                _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+                _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                _checkUpdatesBtn.Enabled = true;
                 SetUpdateState(UpdateUiState.Error);
                 break;
         }
@@ -584,7 +612,20 @@ public sealed class AboutDialog : Form
                         _versionBadges.Bounds = new Rectangle(pad + cardPad, cy, cardInnerW, badgesH);
                         LayoutVersionBadges(AppVersion.Format(), _availableVersionText);
                         _versionBadges.Visible = true;
-                        cy += badgesH + S(12);
+                        cy += badgesH;
+                        if (!string.IsNullOrEmpty(_statusNoteText))
+                        {
+                            cy += S(6);
+                            var noteMeasure = MeasureTextAccurate(
+                                _statusNoteText,
+                                _statusDetailFont!,
+                                TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.TextBoxControl,
+                                cardInnerW);
+                            var noteH = Math.Max(S(18), noteMeasure.Height + S(2));
+                            _statusDetailRect = new Rectangle(pad + cardPad, cy, cardInnerW, noteH);
+                            cy += noteH;
+                        }
+                        cy += S(12);
                         break;
                 }
             }
@@ -732,6 +773,12 @@ public sealed class AboutDialog : Form
 
     private void OpenAvailableRelease(object? sender, EventArgs e)
     {
+        if (AvailableUpdateResult is not null)
+        {
+            OpenUpdateNoticeRequested = true;
+            Close();
+            return;
+        }
         if (!string.IsNullOrEmpty(_availableReleaseUrl))
         {
             OpenUrl(_availableReleaseUrl);
@@ -746,53 +793,70 @@ public sealed class AboutDialog : Form
         }
 
         _checking = true;
+        AvailableUpdateResult = null;
         _availableReleaseUrl = null;
+        _statusNoteText = null;
         _availableVersionText = string.Empty;
+        _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+        _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
         _checkUpdatesBtn.Enabled = false;
         SetUpdateState(UpdateUiState.Checking);
 
         _checkCts?.Cancel();
         _checkCts?.Dispose();
-        _checkCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        _checkCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = _checkCts.Token;
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
-            using var response = await SharedHttp.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
-            response.EnsureSuccessStatusCode();
-
-            await using var stream = await response.Content.ReadAsStreamAsync(token);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-            var tagName = doc.RootElement.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
-            var htmlUrl = doc.RootElement.TryGetProperty("html_url", out var urlEl) ? urlEl.GetString() : null;
-
+            var result = await UpdateService.CheckForUpdatesAsync(token);
             if (IsDisposed)
             {
                 return;
             }
 
-            if (TryParseVersion(tagName, out var remoteVersion) &&
-                TryParseVersion(AppVersion.Format(), out var localVersion) &&
-                remoteVersion > localVersion)
+            switch (result.Status)
             {
-                _availableReleaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? $"{RepoUrl}/releases/latest" : htmlUrl;
-                _availableVersionText = tagName!.TrimStart('v', 'V');
-                SetUpdateState(UpdateUiState.Available);
-            }
-            else
-            {
-                SetUpdateState(UpdateUiState.UpToDate);
+                case UpdateCheckStatus.Available:
+                    AvailableUpdateResult = result;
+                    _availableReleaseUrl = result.ReleaseUrl;
+                    _availableVersionText = result.LatestVersionLabel.TrimStart('v', 'V');
+                    _statusNoteText = null;
+                    _checkUpdatesBtn.Text = Strings.Get(result.IsPortable ? "UpdateDownloadPortable" : "UpdateDownload");
+                    _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                    SetUpdateState(UpdateUiState.Available);
+                    break;
+
+                case UpdateCheckStatus.PackageUnavailable:
+                    AvailableUpdateResult = null;
+                    _availableReleaseUrl = result.ReleaseUrl;
+                    _availableVersionText = result.LatestVersionLabel.TrimStart('v', 'V');
+                    _statusNoteText = Strings.Get("UpdatePackageUnavailable");
+                    _checkUpdatesBtn.Text = Strings.Get("UpdateViewRelease");
+                    _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                    SetUpdateState(UpdateUiState.Available);
+                    break;
+
+                case UpdateCheckStatus.UpToDate:
+                    AvailableUpdateResult = null;
+                    _availableReleaseUrl = null;
+                    _statusNoteText = null;
+                    _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+                    _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                    SetUpdateState(UpdateUiState.UpToDate);
+                    break;
+
+                default:
+                    AvailableUpdateResult = null;
+                    _availableReleaseUrl = null;
+                    _statusNoteText = null;
+                    _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
+                    _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
+                    SetUpdateState(UpdateUiState.Error);
+                    break;
             }
         }
         catch (OperationCanceledException)
-        {
-            if (!IsDisposed)
-            {
-                SetUpdateState(UpdateUiState.Error);
-            }
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
         {
             if (!IsDisposed)
             {
@@ -843,22 +907,6 @@ public sealed class AboutDialog : Form
         return list;
     }
 
-    private static bool TryParseVersion(string? raw, out Version parsed)
-    {
-        parsed = new Version(0, 0, 0);
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-        var clean = raw.Trim().TrimStart('v', 'V');
-        var dash = clean.IndexOf('-');
-        if (dash >= 0)
-        {
-            clean = clean.Substring(0, dash);
-        }
-        return Version.TryParse(clean, out var result) && (parsed = result) is not null;
-    }
-
     private static Image? LoadEmbeddedImage(string fileName)
     {
         return EmbeddedImageCache.GetOrAdd(fileName, static nameKey =>
@@ -891,14 +939,6 @@ public sealed class AboutDialog : Form
         {
             Core.Diagnostics.AppLog.Warn($"OpenUrl failed for {uri.AbsoluteUri}: {ex.Message}");
         }
-    }
-
-    private static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"CyberPDF/{AppVersion.Format()}");
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        return client;
     }
 
     private void InvalidateBackdrop()
@@ -1016,15 +1056,28 @@ public sealed class AboutDialog : Form
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
         }
-        else if (_updateState == UpdateUiState.Available && !_statusHeadlineRect.IsEmpty)
+        else if (_updateState == UpdateUiState.Available)
         {
-            TextRenderer.DrawText(
-                g,
-                Strings.Get("UpdateAvailableHeadline"),
-                _statusHeadlineFont!,
-                _statusHeadlineRect,
-                Theme.Accent,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            if (!_statusHeadlineRect.IsEmpty)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    Strings.Get("UpdateAvailableHeadline"),
+                    _statusHeadlineFont!,
+                    _statusHeadlineRect,
+                    Theme.Accent,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+            if (!string.IsNullOrEmpty(_statusNoteText) && !_statusDetailRect.IsEmpty)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    _statusNoteText,
+                    _statusDetailFont!,
+                    _statusDetailRect,
+                    Theme.TextMuted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            }
         }
 
         // Section header: More from CyberGems.
