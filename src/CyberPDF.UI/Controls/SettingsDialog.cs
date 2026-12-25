@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms.Automation;
 using CyberPDF.Common.I18n;
@@ -9,27 +9,34 @@ using CyberPDF.UI.Theming;
 namespace CyberPDF.UI.Controls;
 
 /// <summary>
-/// Suite-style settings modal: header with title and close button, left
-/// navigation over four sections, described rows with instant-apply controls,
-/// an autosave pill and a brand footer that opens About. Theme and language
-/// changes apply immediately to the running window. Layout is authored at
-/// 96 DPI and WinForms scales it, exactly like MainWindow; the DPI scale
-/// factor is only read at paint time. Rows sit directly on the scrolling
-/// body (no nested panels) and carry their section index in <c>Tag</c>,
-/// because WinForms DPI scaling of hidden nested panels is unreliable.
+/// Suite-style settings modal: rounded frameless card with ambient accent glow,
+/// pinned header with live search, left navigation over four sections,
+/// card-grouped rows with instant-apply controls and custom thin scrollbar,
+/// an autosave status row and a brand footer that opens About. Layout uses
+/// explicit monitor-DPI pixel scaling and synchronized modal backdrop reveal.
 /// </summary>
 public sealed class SettingsDialog : Form
 {
-    private const int DesignWidth = 840;
-    private const int DesignHeight = 580;
-    private const int NavWidth = 178;
+    private const int DesignWidth = 920;
+    private const int DesignHeight = 702;
+    private const int CardRadius = 14;
+    private const int HeaderHeight = 64;
+    private const int NavWidth = 196;
+    private const int FooterHeight = 46;
     private const int BodyPaddingX = 24;
+    private const int BodyPaddingTop = 18;
+    private const int BodyPaddingBottom = 18;
     private const int SectionCount = 4;
-    private const int SectionIntroHeight = 56;
-    private const int SearchFieldWidth = 280;
-    private const int SearchFieldHeight = 32;
+    private const int CardGap = 12;
+    private const int CardPadX = 16;
+    private const int CardRadiusPx = 12;
+    private const int SearchFieldWidth = 290;
+    private const int SearchFieldHeight = 34;
 
     private static readonly int[] CacheBudgets = [64, 128, 256, 512];
+
+    private sealed record CardVisual(int Section, Rectangle LogicalBounds, IReadOnlyList<int> DividerOffsets);
+    private sealed record IconBadgeVisual(int Section, IconKind Icon, Rectangle LogicalBounds);
 
     private readonly AppSettings _settings;
     private readonly Action<AppTheme> _onThemeChanged;
@@ -41,58 +48,108 @@ public sealed class SettingsDialog : Form
     private readonly BufferedPanel _header = new();
     private readonly Label _titleLabel = new();
     private readonly Label _subtitleLabel = new();
-    private readonly ToolButton _closeButton = new();
+    private readonly CloseIconButton _closeButton = new();
     private readonly BufferedPanel _searchHost = new();
     private readonly UndoableTextBox _searchField = new();
-    private readonly ToolButton _searchClearButton = new();
+    private readonly CloseIconButton _searchClearButton = new();
 
     private readonly BufferedPanel _navPanel = new();
-    private readonly List<ToolButton> _navButtons = new();
+    private readonly List<NavItemButton> _navButtons = [];
     private readonly BufferedPanel _autosavePill = new();
-    private readonly ToolButton _closeNavButton = new();
+    private readonly KeyHintButton _closeNavButton = new();
 
+    private readonly BufferedPanel _bodyHost = new();
     private readonly BufferedPanel _bodyPanel = new();
+    private readonly ThinScrollBar _bodyScrollBar = new();
+
     private readonly BufferedPanel _resultsPanel = new();
     private readonly Label _searchStatusLabel = new();
     private readonly Label _searchEmptyLabel = new();
     private readonly SettingsSearchResultsView _searchResultsView = new();
 
-    private readonly ToolButton _restoreSessionBtn = new();
-    private readonly ToolButton _rememberPosBtn = new();
-    private readonly ToolButton _autoUpdateBtn = new();
-    private readonly ToolButton _showSuiteBtn = new();
-    private readonly List<ToolButton> _closeBehaviorButtons = new();
+    private readonly SettingsToggleSwitch _restoreSessionBtn = new();
+    private readonly SettingsToggleSwitch _rememberPosBtn = new();
+    private readonly SettingsToggleSwitch _autoUpdateBtn = new();
+    private readonly SettingsToggleSwitch _showSuiteBtn = new();
+    private readonly List<OptionPillButton> _closeBehaviorButtons = [];
     private readonly ThemedToolTip _toolTip = new();
-    private readonly HashSet<Control> _appearanceCardControls = new();
-    private readonly List<ThemeCard> _themeCards = new();
-    private readonly List<TintSwatch> _tintCards = new();
-    private int _appearanceCardLeft;
-    private int _appearanceCardWidth;
-    private int _appearanceDividerY;
-    private const int AppearanceThemeCardsOffset = 60;
-    private const int AppearanceCardBottomPad = 16;
-    private readonly List<ToolButton> _langButtons = new();
-    private readonly List<ToolButton> _cacheButtons = new();
-    private readonly ToolButton _defaultPdfBtn = new();
+    private readonly HashSet<Control> _cardSurfaceControls = [];
+    private readonly List<ThemeCard> _themeCards = [];
+    private readonly List<TintSwatch> _tintCards = [];
+    private readonly List<OptionPillButton> _langButtons = [];
+    private readonly List<OptionPillButton> _cacheButtons = [];
+    private readonly OptionPillButton _defaultPdfBtn = new();
     private readonly Label _defaultPdfHint = new();
-    private readonly ToolButton _welcomeGuideBtn = new();
+    private readonly OptionPillButton _welcomeGuideBtn = new();
     private readonly BufferedPanel _footerBar = new();
 
     /// <summary>Row labels keyed by string id, so a language change relabels every section.</summary>
-    private readonly List<(Label Label, string Key)> _localizedLabels = new();
+    private readonly List<(Label Label, string Key)> _localizedLabels = [];
 
-    /// <summary>Section index per row control; Tag stays free for control-specific state.</summary>
-    private readonly Dictionary<Control, int> _sectionOf = new();
+    /// <summary>Boldness of each localized label so theme refresh keeps hierarchy without reading Font.Bold.</summary>
+    private readonly Dictionary<Label, LabelTone> _labelTones = [];
+
+    /// <summary>Section index per body control.</summary>
+    private readonly Dictionary<Control, int> _sectionOf = [];
+
+    /// <summary>Unscrolled logical bounds (96 DPI design pixels) for each body control.</summary>
+    private readonly Dictionary<Control, Rectangle> _logicalBounds = [];
+
+    /// <summary>Painted rounded cards and inner row dividers per section (logical coordinates).</summary>
+    private readonly List<CardVisual> _cards = [];
+
+    /// <summary>Painted icon badges inside cards per section (logical coordinates).</summary>
+    private readonly List<IconBadgeVisual> _iconBadges = [];
+
+    /// <summary>Total unscrolled logical height of each section.</summary>
+    private readonly int[] _sectionContentHeights = new int[SectionCount];
+
+    private int _appearanceCardTop;
+    private int _appearanceDividerY;
+    private int _appearanceCardLeft;
+    private int _appearanceCardWidth;
+    private int _appearanceCardHeight;
+
+    private Font? _titleFont;
+    private Font? _subtitleFont;
+    private Font? _searchFont;
+    private Font? _navFont;
+    private Font? _autosaveFont;
+    private Font? _closeNavFont;
+    private Font? _sectionTitleFont;
+    private Font? _sectionDescFont;
+    private Font? _cardTitleFont;
+    private Font? _rowTitleFont;
+    private Font? _rowDescFont;
+    private Font? _pillFont;
+    private Font? _footerMetaFont;
+    private Font? _searchStatusFont;
+    private Font? _searchEmptyFont;
+
+    private float _scale = 1f;
+    private bool _scaleInitialized;
     private bool _showDefaultPdfHint;
     private int _activeSection;
+    private int _bodyScrollOffset;
+    private bool _updatingBodyScroll;
+    private bool _footerHovered;
     private bool _cloaked;
     private bool _hasActivatedOnce;
     private bool _initialFocusQueued;
     private bool _searchActive;
     private bool _suppressSearchEvents;
     private int _sectionBeforeSearch;
-    private Point _bodyScrollBeforeSearch;
+    private int _bodyScrollBeforeSearch;
     private IReadOnlyList<SettingsSearchEntry> _searchResults = Array.Empty<SettingsSearchEntry>();
+
+    private enum LabelTone
+    {
+        SectionTitle,
+        SectionDesc,
+        CardTitle,
+        RowTitle,
+        RowDesc,
+    }
 
     /// <summary>
     /// Set when the welcome-guide button closes Settings so the owner can open
@@ -120,18 +177,21 @@ public sealed class SettingsDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
         DoubleBuffered = true;
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer
-            | ControlStyles.UserPaint,
+            | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw,
             true);
         KeyPreview = true;
+        AccessibleRole = AccessibleRole.Dialog;
+        AccessibleName = Strings.Get("Settings");
 
-        ClientSize = new Size(DesignWidth, DesignHeight);
+        _scale = ResolveInitialScale();
 
         SuspendLayout();
         BuildHeader();
@@ -140,12 +200,14 @@ public sealed class SettingsDialog : Form
         BuildResults();
         BuildFooter();
 
-        Controls.Add(_bodyPanel);
         Controls.Add(_resultsPanel);
+        Controls.Add(_bodyHost);
         Controls.Add(_navPanel);
         Controls.Add(_header);
         Controls.Add(_footerBar);
 
+        RebuildFonts();
+        RebuildLayout();
         SelectSection(0);
         RefreshContent();
         ResumeLayout(false);
@@ -156,8 +218,8 @@ public sealed class SettingsDialog : Form
         get
         {
             var cp = base.CreateParams;
-            // Fixed-size dialog: clip children and composite off-screen so first-open
-            // layout and section controls never paint progressively.
+            // Fixed-size modal: clip children and composite once off-screen so
+            // cards and controls never draw progressively when opened.
             cp.Style |= 0x02000000;
             cp.ExStyle |= 0x02000000;
             return cp;
@@ -167,8 +229,52 @@ public sealed class SettingsDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        if (!_scaleInitialized)
+        {
+            _scaleInitialized = true;
+            var resolved = ResolveCurrentScale();
+            if (Math.Abs(resolved - _scale) > 0.01f)
+            {
+                _scale = resolved;
+                RebuildFonts();
+                RebuildLayout();
+            }
+        }
         DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
         _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var resolved = ResolveCurrentScale();
+        if (Math.Abs(resolved - _scale) > 0.01f)
+        {
+            _scale = resolved;
+            RebuildFonts();
+            RebuildLayout();
+            if (Owner is { IsDisposed: false })
+            {
+                var ownerCenter = new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2);
+                Location = new Point(ownerCenter.X - Width / 2, ownerCenter.Y - Height / 2);
+            }
+        }
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        var newScale = e.DeviceDpiNew > 0 ? e.DeviceDpiNew / 96f : ResolveCurrentScale();
+        if (Math.Abs(newScale - _scale) <= 0.01f)
+        {
+            return;
+        }
+        _scale = newScale;
+        RebuildFonts();
+        RebuildLayout();
+        Invalidate(true);
     }
 
     protected override void OnShown(EventArgs e)
@@ -177,14 +283,14 @@ public sealed class SettingsDialog : Form
         try
         {
             PerformLayout();
-            LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
+            RefreshContent();
             Invalidate(true);
             Update();
             DwmWindow.Flush();
         }
         finally
         {
-            UncloakIfNeeded();
+            RevealModal();
         }
 
         ActiveControl = _searchField;
@@ -202,6 +308,15 @@ public sealed class SettingsDialog : Form
         }
     }
 
+    private void RevealModal()
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ModalBackdrop.RevealWithDialog(this);
+        }
+        _cloaked = false;
+    }
+
     private void UncloakIfNeeded()
     {
         if (_cloaked && IsHandleCreated && !IsDisposed)
@@ -211,46 +326,307 @@ public sealed class SettingsDialog : Form
         _cloaked = false;
     }
 
+    private float ResolveInitialScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        try
+        {
+            return TrayMenuChrome.ResolveMonitorScale(Cursor.Position, fallback);
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private float ResolveCurrentScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : _scale;
+        var point = Owner is { IsDisposed: false }
+            ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+            : Cursor.Position;
+        return TrayMenuChrome.ResolveMonitorScale(point, fallback);
+    }
+
+    private int S(int px) => (int)Math.Round(px * _scale);
+
+    private Rectangle S(Rectangle rect)
+        => new(S(rect.X), S(rect.Y), Math.Max(1, S(rect.Width)), Math.Max(1, S(rect.Height)));
+
+    // --- Fonts & Layout -----------------------------------------------------
+
+    private void RebuildFonts()
+    {
+        DisposeFonts();
+        _titleFont = new Font("Segoe UI", 14.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _subtitleFont = new Font("Segoe UI", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _searchFont = new Font("Segoe UI", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _navFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _autosaveFont = new Font("Segoe UI", 10.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _closeNavFont = new Font("Segoe UI Semibold", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _sectionTitleFont = new Font("Segoe UI", 15f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _sectionDescFont = new Font("Segoe UI", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _cardTitleFont = new Font("Segoe UI", 13f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _rowTitleFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _rowDescFont = new Font("Segoe UI", 11.2f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _pillFont = new Font("Segoe UI Semibold", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _footerMetaFont = new Font("Segoe UI", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _searchStatusFont = new Font("Segoe UI", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _searchEmptyFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        _titleLabel.Font = _titleFont;
+        _subtitleLabel.Font = _subtitleFont;
+        _searchField.Font = _searchFont;
+        _closeButton.ScaleFactor = _scale;
+        _searchClearButton.ScaleFactor = _scale;
+        _autosavePill.Font = _autosaveFont;
+        _closeNavButton.Font = _closeNavFont;
+        _searchStatusLabel.Font = _searchStatusFont;
+        _searchEmptyLabel.Font = _searchEmptyFont;
+        _defaultPdfHint.Font = _rowDescFont;
+
+        foreach (var nav in _navButtons)
+        {
+            nav.Font = _navFont;
+            nav.ScaleFactor = _scale;
+        }
+        foreach (var (label, _) in _localizedLabels)
+        {
+            label.Font = FontForTone(_labelTones[label]);
+        }
+        foreach (var card in _themeCards)
+        {
+            card.Font = _rowDescFont;
+        }
+        foreach (var button in _closeBehaviorButtons.Concat(_langButtons).Concat(_cacheButtons))
+        {
+            button.Font = _pillFont;
+            button.ScaleFactor = _scale;
+        }
+        _defaultPdfBtn.Font = _pillFont;
+        _defaultPdfBtn.ScaleFactor = _scale;
+        _welcomeGuideBtn.Font = _pillFont;
+        _welcomeGuideBtn.ScaleFactor = _scale;
+        _searchResultsView.ApplyScale(_scale);
+    }
+
+    private Font FontForTone(LabelTone tone) => tone switch
+    {
+        LabelTone.SectionTitle => _sectionTitleFont!,
+        LabelTone.SectionDesc => _sectionDescFont!,
+        LabelTone.CardTitle => _cardTitleFont!,
+        LabelTone.RowTitle => _rowTitleFont!,
+        _ => _rowDescFont!,
+    };
+
+    private void DisposeFonts()
+    {
+        _titleFont?.Dispose();
+        _subtitleFont?.Dispose();
+        _searchFont?.Dispose();
+        _navFont?.Dispose();
+        _autosaveFont?.Dispose();
+        _closeNavFont?.Dispose();
+        _sectionTitleFont?.Dispose();
+        _sectionDescFont?.Dispose();
+        _cardTitleFont?.Dispose();
+        _rowTitleFont?.Dispose();
+        _rowDescFont?.Dispose();
+        _pillFont?.Dispose();
+        _footerMetaFont?.Dispose();
+        _searchStatusFont?.Dispose();
+        _searchEmptyFont?.Dispose();
+
+        _titleFont = null;
+        _subtitleFont = null;
+        _searchFont = null;
+        _navFont = null;
+        _autosaveFont = null;
+        _closeNavFont = null;
+        _sectionTitleFont = null;
+        _sectionDescFont = null;
+        _cardTitleFont = null;
+        _rowTitleFont = null;
+        _rowDescFont = null;
+        _pillFont = null;
+        _footerMetaFont = null;
+        _searchStatusFont = null;
+        _searchEmptyFont = null;
+    }
+
+    private void RebuildLayout()
+    {
+        var width = S(DesignWidth);
+        var height = S(DesignHeight);
+        try
+        {
+            var point = Owner is { IsDisposed: false }
+                ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+                : Cursor.Position;
+            var area = Screen.FromPoint(point).WorkingArea;
+            height = Math.Min(height, Math.Max(S(460), area.Height - S(48)));
+            width = Math.Min(width, Math.Max(S(680), area.Width - S(48)));
+        }
+        catch
+        {
+            // Keep design size when screen metrics are unavailable.
+        }
+
+        Padding = new Padding(1);
+        var sizeChanged = ClientSize.Width != width || ClientSize.Height != height;
+        ClientSize = new Size(width, height);
+
+        _header.Height = S(HeaderHeight);
+        LayoutHeader();
+
+        _navPanel.Width = S(NavWidth);
+        LayoutNav();
+
+        _footerBar.Height = S(FooterHeight);
+
+        _bodyScrollBar.Width = Math.Max(8, S(10));
+        _resultsPanel.Padding = new Padding(S(BodyPaddingX), S(BodyPaddingTop), S(BodyPaddingX), S(BodyPaddingBottom));
+        _searchStatusLabel.Height = S(26);
+
+        ApplySectionPositions();
+        UpdateBodyScroll();
+
+        if (IsHandleCreated && sizeChanged)
+        {
+            TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+        }
+    }
+
+    private void LayoutHeader()
+    {
+        var w = _header.ClientSize.Width;
+        var h = _header.ClientSize.Height;
+        if (w <= 0 || h <= 0)
+        {
+            return;
+        }
+
+        var badgeSize = S(30);
+        var badgeLeft = S(18);
+        var textX = badgeLeft + badgeSize + S(12);
+
+        var closeSize = S(28);
+        var closeLeft = Math.Max(0, w - S(16) - closeSize);
+        _closeButton.Bounds = new Rectangle(closeLeft, (h - closeSize) / 2, closeSize, closeSize);
+
+        var searchW = Math.Min(S(SearchFieldWidth), Math.Max(S(160), w / 3));
+        var searchH = S(SearchFieldHeight);
+        var searchLeft = Math.Max(textX + S(160), closeLeft - S(12) - searchW);
+        _searchHost.Bounds = new Rectangle(searchLeft, (h - searchH) / 2, searchW, searchH);
+
+        var innerPadY = Math.Max(4, (searchH - (int)Math.Ceiling(_searchFont?.GetHeight() ?? 15f)) / 2);
+        _searchHost.Padding = new Padding(S(32), innerPadY, S(28), Math.Max(2, innerPadY - 1));
+        var clearSize = S(22);
+        _searchClearButton.Bounds = new Rectangle(Math.Max(0, searchW - clearSize - S(5)), (searchH - clearSize) / 2, clearSize, clearSize);
+
+        var textW = Math.Max(60, searchLeft - textX - S(12));
+        _titleLabel.Bounds = new Rectangle(textX, S(10), textW, S(24));
+        _subtitleLabel.Bounds = new Rectangle(textX, S(34), textW, S(20));
+    }
+
+    private void LayoutNav()
+    {
+        var padX = S(10);
+        var btnW = Math.Max(40, _navPanel.Width - padX * 2 - 1);
+        var btnH = S(36);
+        var y = S(14);
+        foreach (var nav in _navButtons)
+        {
+            nav.Bounds = new Rectangle(padX, y, btnW, btnH);
+            y += btnH + S(4);
+        }
+
+        var footerTop = _navPanel.Height - S(86);
+        _autosavePill.Bounds = new Rectangle(padX, Math.Max(y + S(12), footerTop + S(8)), btnW, S(24));
+        _closeNavButton.Bounds = new Rectangle(padX, Math.Max(y + S(40), _navPanel.Height - S(46)), btnW, S(34));
+    }
+
     // --- Construction -------------------------------------------------------
 
     private void BuildHeader()
     {
         _header.Dock = DockStyle.Top;
-        _header.Height = 58;
-        _header.Padding = new Padding(0, 0, 0, 1);
+        _header.Height = S(HeaderHeight);
         _header.MouseDown += TitleBarMouseDown;
+        _header.Resize += (_, _) => LayoutHeader();
         _header.Paint += (_, e) =>
         {
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            var iconSize = Math.Max(12, (int)Math.Round(18 * scale));
-            var bounds = new Rectangle(18, (_header.Height - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(e.Graphics, IconKind.Settings, bounds, Theme.Accent, 1.45f);
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var w = _header.Width;
+            var h = _header.Height;
+            var bounds = new Rectangle(0, 0, w, h);
+
+            using (var bg = new LinearGradientBrush(bounds, Theme.AboutCardTop, Theme.AboutFooterBg, LinearGradientMode.Vertical))
+            {
+                g.FillRectangle(bg, bounds);
+            }
+
+            if (Theme.AboutAmbientGlowPrimary.A > 0)
+            {
+                var glowRect = new Rectangle(-w / 5, -h, w * 3 / 4, h * 3);
+                using var path = new GraphicsPath();
+                path.AddEllipse(glowRect);
+                using var brush = new PathGradientBrush(path)
+                {
+                    CenterColor = Theme.AboutAmbientGlowPrimary,
+                    SurroundColors = [Color.Transparent],
+                };
+                g.FillPath(brush, path);
+            }
+
+            if (w > S(CardRadius) * 2 + 4)
+            {
+                using var specBrush = new LinearGradientBrush(
+                    new Point(S(CardRadius), 0),
+                    new Point(w - S(CardRadius), 0),
+                    Color.Transparent,
+                    Color.Transparent);
+                specBrush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.Transparent, Theme.AboutTopSpecularity, Theme.AboutTopSpecularity, Color.Transparent],
+                    Positions = [0f, 0.2f, 0.8f, 1f],
+                };
+                using var specPen = new Pen(specBrush, 1f);
+                g.DrawLine(specPen, S(CardRadius), 0, w - S(CardRadius), 0);
+            }
+
+            var badgeSize = S(30);
+            var badgeRect = new Rectangle(S(18), (h - badgeSize) / 2, badgeSize, badgeSize);
+            ThemePainter.FillRounded(g, badgeRect, S(8), Theme.ModalAccentBadgeFill);
+            ThemePainter.DrawRounded(g, badgeRect, S(8), Theme.ModalAccentBadgeBorder, 1f);
+            var iconSize = S(16);
+            var iconRect = new Rectangle(
+                badgeRect.X + (badgeSize - iconSize) / 2,
+                badgeRect.Y + (badgeSize - iconSize) / 2,
+                iconSize,
+                iconSize);
+            var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+            Icons.Draw(g, IconKind.Settings, iconRect, iconInk, 1.45f);
+
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+            g.DrawLine(pen, 0, h - 1, w, h - 1);
         };
 
-        var titleWidth = DesignWidth - 42 - 12 - SearchFieldWidth - 16 - 46;
         _titleLabel.AutoSize = false;
-        _titleLabel.BackColor = Theme.Surface;
+        _titleLabel.AutoEllipsis = true;
+        _titleLabel.BackColor = Color.Transparent;
         _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _titleLabel.Bounds = new Rectangle(46, 9, titleWidth, 22);
         _titleLabel.MouseDown += TitleBarMouseDown;
 
         _subtitleLabel.AutoSize = false;
-        _subtitleLabel.BackColor = Theme.Surface;
+        _subtitleLabel.AutoEllipsis = true;
+        _subtitleLabel.BackColor = Color.Transparent;
         _subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _subtitleLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _subtitleLabel.Bounds = new Rectangle(46, 32, titleWidth, 18);
         _subtitleLabel.MouseDown += TitleBarMouseDown;
 
-        _closeButton.Icon = IconKind.Close;
-        _closeButton.Dock = DockStyle.Right;
-        _closeButton.Width = 42;
-        _closeButton.BackColor = Theme.Surface;
-        _closeButton.IsWindowChrome = true;
-        _closeButton.CornerRadius = 0;
-        _closeButton.IsDanger = true;
+        _closeButton.GlyphSize = 13;
+        _closeButton.AccessibleName = Strings.Get("CloseWindow");
         _closeButton.Click += (_, _) => Close();
 
         _header.Controls.Add(_titleLabel);
@@ -263,29 +639,18 @@ public sealed class SettingsDialog : Form
     {
         _searchHost.Name = "SettingsSearchHost";
         _searchHost.BackColor = Theme.Canvas;
-        _searchHost.Bounds = new Rectangle(
-            DesignWidth - 42 - 12 - SearchFieldWidth,
-            (58 - SearchFieldHeight) / 2,
-            SearchFieldWidth,
-            SearchFieldHeight);
-        _searchHost.Padding = new Padding(30, 6, 30, 5);
         _searchHost.Paint += (_, e) =>
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
             var focused = _searchField.Focused;
-            var rect = new Rectangle(0, 0, _searchHost.Width - 1, _searchHost.Height - 1);
-            ThemePainter.FillRounded(g, rect, 8, Theme.Canvas);
-            ThemePainter.DrawRounded(g, rect, 8, focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
+            var rect = new Rectangle(0, 0, Math.Max(1, _searchHost.Width - 1), Math.Max(1, _searchHost.Height - 1));
+            ThemePainter.FillRounded(g, rect, S(8), Theme.Canvas);
+            ThemePainter.DrawRounded(g, rect, S(8), focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
 
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            var iconSize = Math.Max(12, (int)Math.Round(15 * scale));
-            var iconRect = new Rectangle(
-                (int)Math.Round(10 * scale),
-                (_searchHost.Height - iconSize) / 2,
-                iconSize,
-                iconSize);
-            Icons.Draw(g, IconKind.Search, iconRect, focused ? Theme.Accent : Theme.TextMuted, 1.45f);
+            var iconSize = S(14);
+            var iconRect = new Rectangle(S(10), (_searchHost.Height - iconSize) / 2, iconSize, iconSize);
+            Icons.Draw(g, IconKind.Search, iconRect, focused ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent) : Theme.TextMuted, 1.45f);
         };
         _searchHost.Click += (_, _) => FocusSearch();
 
@@ -293,7 +658,6 @@ public sealed class SettingsDialog : Form
         _searchField.BorderStyle = BorderStyle.None;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
-        _searchField.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         _searchField.Dock = DockStyle.Fill;
         _searchField.AccessibleRole = AccessibleRole.Text;
         _searchField.TextChanged += (_, _) =>
@@ -307,13 +671,10 @@ public sealed class SettingsDialog : Form
         _searchField.LostFocus += (_, _) => _searchHost.Invalidate();
 
         _searchClearButton.Name = "SettingsSearchClearButton";
-        _searchClearButton.Icon = IconKind.Close;
-        _searchClearButton.ShowBorder = false;
-        _searchClearButton.CornerRadius = 4;
+        _searchClearButton.GlyphSize = 11;
         _searchClearButton.BackColor = Theme.Canvas;
         _searchClearButton.TabStop = false;
         _searchClearButton.Visible = false;
-        _searchClearButton.Bounds = new Rectangle(SearchFieldWidth - 26, 5, 22, 22);
         _searchClearButton.Click += (_, _) => ClearSearch(focusField: true);
 
         _searchHost.Controls.Add(_searchField);
@@ -324,27 +685,25 @@ public sealed class SettingsDialog : Form
     private void BuildNav()
     {
         _navPanel.Dock = DockStyle.Left;
-        _navPanel.Width = NavWidth;
-        _navPanel.Padding = new Padding(0, 0, 1, 0);
+        _navPanel.Width = S(NavWidth);
+        _navPanel.BackColor = Theme.AboutFooterBg;
         _navPanel.Paint += (_, e) =>
         {
+            var g = e.Graphics;
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, _navPanel.Width - 1, 0, _navPanel.Width - 1, _navPanel.Height);
+            g.DrawLine(pen, _navPanel.Width - 1, 0, _navPanel.Width - 1, _navPanel.Height);
+            var footerDividerY = _navPanel.Height - S(86);
+            if (footerDividerY > S(140))
+            {
+                g.DrawLine(pen, S(12), footerDividerY, _navPanel.Width - S(13), footerDividerY);
+            }
         };
-        // The docked height is only known once layout runs, so the footer is
-        // positioned from the bottom on every resize instead of at build time.
-        _navPanel.Resize += (_, _) => PositionNavFooter();
+        _navPanel.Resize += (_, _) => LayoutNav();
 
         var kinds = new[] { IconKind.Sliders, IconKind.Palette, IconKind.Gauge, IconKind.Shield };
         for (var i = 0; i < kinds.Length; i++)
         {
-            var button = new ToolButton
-            {
-                Icon = kinds[i],
-                ShowBorder = false,
-                BackColor = Theme.Surface,
-                Bounds = new Rectangle(10, 12 + i * 40, NavWidth - 20, 34),
-            };
+            var button = new NavItemButton(kinds[i]);
             var index = i;
             button.Click += (_, _) =>
             {
@@ -358,44 +717,57 @@ public sealed class SettingsDialog : Form
             _navPanel.Controls.Add(button);
         }
 
-        _autosavePill.Bounds = new Rectangle(10, 0, NavWidth - 20, 24);
-        _autosavePill.BackColor = Theme.Surface;
+        _autosavePill.BackColor = Theme.AboutFooterBg;
         _autosavePill.Paint += RenderAutosavePill;
 
-        _closeNavButton.ShowBorder = true;
-        _closeNavButton.BackColor = Theme.Surface;
-        _closeNavButton.Bounds = new Rectangle(10, 0, NavWidth - 20, 32);
+        _closeNavButton.KeyLabel = "Esc";
         _closeNavButton.Click += (_, _) => Close();
 
         _navPanel.Controls.Add(_autosavePill);
         _navPanel.Controls.Add(_closeNavButton);
     }
 
-    private void PositionNavFooter()
-    {
-        _autosavePill.Top = _navPanel.Height - 78;
-        _closeNavButton.Top = _navPanel.Height - 44;
-    }
-
     private void BuildBody()
     {
-        _bodyPanel.Dock = DockStyle.Fill;
-        _bodyPanel.Size = new Size(DesignWidth - NavWidth, DesignHeight);
-        _bodyPanel.AutoScroll = true;
-        _bodyPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
-        _bodyPanel.SizeChanged += (_, _) => LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
-        _bodyPanel.Paint += RenderBodyPanel;
+        _bodyHost.Dock = DockStyle.Fill;
+        _bodyHost.BackColor = Theme.Bg;
 
-        var width = DesignWidth - NavWidth - BodyPaddingX * 2;
+        _bodyPanel.Dock = DockStyle.Fill;
+        _bodyPanel.AutoScroll = false;
+        _bodyPanel.BackColor = Theme.Bg;
+        _bodyPanel.Paint += RenderBodyPanel;
+        _bodyPanel.MouseWheel += BodyMouseWheel;
+        _bodyPanel.SizeChanged += (_, _) =>
+        {
+            LayoutDynamicBodyControls();
+            ApplySectionPositions();
+            UpdateBodyScroll();
+        };
+
+        _bodyScrollBar.Dock = DockStyle.Right;
+        _bodyScrollBar.Orientation = ScrollBarOrientation.Vertical;
+        _bodyScrollBar.Width = S(10);
+        _bodyScrollBar.BackColor = Theme.Bg;
+        _bodyScrollBar.Visible = false;
+        _bodyScrollBar.ValueChanged += (_, _) =>
+        {
+            if (_updatingBodyScroll)
+            {
+                return;
+            }
+            _bodyScrollOffset = _bodyScrollBar.Value;
+            ApplySectionPositions();
+            _bodyPanel.Invalidate();
+        };
+
+        _bodyHost.Controls.Add(_bodyPanel);
+        _bodyHost.Controls.Add(_bodyScrollBar);
+
+        const int width = DesignWidth - NavWidth - BodyPaddingX * 2 - 4;
         BuildGeneralSection(width);
         BuildAppearanceSection(width);
         BuildPerformanceSection(width);
         BuildSystemSection(width);
-
-        AddSectionIntro(0, "SettingsNavGeneral", "SettingsNavGeneralDesc", width);
-        AddSectionIntro(1, "SettingsNavAppearance", "SettingsNavAppearanceDesc", width);
-        AddSectionIntro(2, "SettingsNavPerformance", "SettingsNavPerformanceDesc", width);
-        AddSectionIntro(3, "SettingsNavSystem", "SettingsNavSystemDesc", width);
     }
 
     private void BuildResults()
@@ -403,16 +775,15 @@ public sealed class SettingsDialog : Form
         _resultsPanel.Name = "SettingsSearchResultsPanel";
         _resultsPanel.Dock = DockStyle.Fill;
         _resultsPanel.BackColor = Theme.Bg;
-        _resultsPanel.Padding = new Padding(BodyPaddingX, 20, BodyPaddingX, 16);
+        _resultsPanel.Padding = new Padding(S(BodyPaddingX), S(BodyPaddingTop), S(BodyPaddingX), S(BodyPaddingBottom));
         _resultsPanel.Visible = false;
 
         _searchStatusLabel.Name = "SettingsSearchStatus";
         _searchStatusLabel.Dock = DockStyle.Top;
-        _searchStatusLabel.Height = 22;
+        _searchStatusLabel.Height = S(26);
         _searchStatusLabel.AutoSize = false;
         _searchStatusLabel.AutoEllipsis = true;
         _searchStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _searchStatusLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
         _searchStatusLabel.BackColor = Theme.Bg;
         _searchStatusLabel.ForeColor = Theme.TextMuted;
         _searchStatusLabel.LiveSetting = AutomationLiveSetting.Polite;
@@ -421,7 +792,6 @@ public sealed class SettingsDialog : Form
         _searchEmptyLabel.Dock = DockStyle.Fill;
         _searchEmptyLabel.AutoSize = false;
         _searchEmptyLabel.TextAlign = ContentAlignment.MiddleCenter;
-        _searchEmptyLabel.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         _searchEmptyLabel.BackColor = Theme.Bg;
         _searchEmptyLabel.ForeColor = Theme.TextMuted;
         _searchEmptyLabel.Visible = false;
@@ -438,321 +808,33 @@ public sealed class SettingsDialog : Form
         _resultsPanel.Controls.Add(_searchStatusLabel);
     }
 
-    private void AddToSection(Control control, int section)
-    {
-        _sectionOf[control] = section;
-        _bodyPanel.Controls.Add(control);
-    }
-
-    /// <summary>
-    /// Draws the shared appearance card behind the theme and tint controls. It
-    /// lives on the scrolling body because the pickers are direct children of
-    /// that body, so DPI scaling and scrolling stay uniform with every other row.
-    /// </summary>
-    private void RenderBodyPanel(object? sender, PaintEventArgs e)
-    {
-        if (_activeSection != 1 || _searchActive || _themeCards.Count == 0 || _tintCards.Count == 0)
-        {
-            return;
-        }
-
-        var firstCard = _themeCards[0];
-        var lastSwatch = _tintCards.OrderByDescending(swatch => swatch.Bottom).First();
-        var cardTop = firstCard.Top - AppearanceThemeCardsOffset;
-        var cardBottom = lastSwatch.Bottom + AppearanceCardBottomPad;
-        var bounds = new Rectangle(
-            _appearanceCardLeft,
-            cardTop,
-            _appearanceCardWidth,
-            Math.Max(1, cardBottom - cardTop));
-        PickerCardPainter.Paint(e.Graphics, bounds, cardTop + _appearanceDividerY);
-    }
-
-    /// <summary>
-    /// Title and one-line purpose at the top of a section. Rows are authored
-    /// with absolute offsets, so every control already assigned to the section
-    /// moves down by <see cref="SectionIntroHeight"/> first.
-    /// </summary>
-    private void AddSectionIntro(int section, string titleKey, string descKey, int width)
-    {
-        var owned = new List<Control>();
-        foreach (var pair in _sectionOf)
-        {
-            if (pair.Value == section)
-            {
-                owned.Add(pair.Key);
-            }
-        }
-        foreach (var control in owned)
-        {
-            control.Top += SectionIntroHeight;
-        }
-
-        var title = new Label
-        {
-            AutoSize = false,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point),
-            ForeColor = Theme.Accent,
-            Bounds = new Rectangle(0, 0, width, 24),
-        };
-        var desc = new Label
-        {
-            AutoSize = false,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Theme.TextMuted,
-            Bounds = new Rectangle(0, 24, width, 18),
-        };
-        _localizedLabels.Add((title, titleKey));
-        _localizedLabels.Add((desc, descKey));
-        AddToSection(title, section);
-        AddToSection(desc, section);
-    }
-
-    private void BuildGeneralSection(int width)
-    {
-        _restoreSessionBtn.Click += (_, _) =>
-        {
-            _settings.RestoreSession = !_settings.RestoreSession;
-            _onSettingsSaved();
-            RefreshContent();
-        };
-        AddToggleRow(_restoreSessionBtn, "TitleRestoreSession", "RestoreSessionDesc", width, 0, section: 0);
-
-        _rememberPosBtn.Click += (_, _) =>
-        {
-            _settings.RememberPagePosition = !_settings.RememberPagePosition;
-            _onSettingsSaved();
-            RefreshContent();
-        };
-        AddToggleRow(_rememberPosBtn, "TitleRememberPage", "RememberPagePositionDesc", width, 58, section: 0);
-
-        BeginGroupRow();
-        var behaviors = new[] { CloseBehaviors.Ask, CloseBehaviors.Tray, CloseBehaviors.Quit };
-        foreach (var behavior in behaviors)
-        {
-            var button = new ToolButton { ShowBorder = true, Tag = behavior };
-            var current = behavior;
-            button.Click += (_, _) =>
-            {
-                _settings.CloseBehavior = CloseBehaviors.Normalize(current);
-                _onSettingsSaved();
-                RefreshContent();
-            };
-            AddGroupRowControl(button, 142, 116 + 44, section: 0);
-            _closeBehaviorButtons.Add(button);
-        }
-        AddRowLabels("CloseBehaviorLabel", "CloseBehaviorDesc", width, 116, section: 0);
-
-        _autoUpdateBtn.Click += (_, _) =>
-        {
-            _settings.AutoCheckForUpdates = !_settings.AutoCheckForUpdates;
-            _onSettingsSaved();
-            RefreshContent();
-        };
-        AddToggleRow(_autoUpdateBtn, "TitleAutoUpdate", "AutoUpdateDesc", width, 204, section: 0);
-
-        _showSuiteBtn.Click += (_, _) =>
-        {
-            _settings.ShowSuiteRecommendations = !_settings.ShowSuiteRecommendations;
-            _onSettingsSaved();
-            RefreshContent();
-        };
-        AddToggleRow(_showSuiteBtn, "TitleShowSuiteRecommendations", "ShowSuiteRecommendationsDesc", width, 264, section: 0);
-
-        AddRowLabels("SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", width, 322, section: 0);
-        BeginGroupRow();
-        _welcomeGuideBtn.ShowBorder = true;
-        _welcomeGuideBtn.Click += (_, _) =>
-        {
-            ReplayOnboardingRequested = true;
-            Close();
-        };
-        AddGroupRowControl(_welcomeGuideBtn, 210, 322 + 44, section: 0);
-    }
-
-    private void BuildAppearanceSection(int width)
-    {
-        const int cardPad = 16;
-        const int themeCardWidth = 160;
-        const int themeGap = 12;
-        const int swatchSize = 32;
-        const int swatchGap = 10;
-        var themeCardHeight = ThemeCard.HeightFor(themeCardWidth);
-        var themeCardsWidth = 3 * themeCardWidth + 2 * themeGap;
-        var themeStartX = (width - themeCardsWidth) / 2;
-        const int cardsY = 60;
-        var dividerY = cardsY + themeCardHeight + 14;
-        const int tintTitleOffset = 14;
-        const int descHeight = 18;
-        const int descGap = 20;
-        const int swatchOffset = 12;
-        var tintTitleY = dividerY + tintTitleOffset;
-        var tintDescY = tintTitleY + descGap;
-        var swatchY = tintDescY + descHeight + swatchOffset;
-        var cardHeight = swatchY + swatchSize + cardPad;
-
-        _appearanceCardLeft = 0;
-        _appearanceCardWidth = width;
-        _appearanceDividerY = dividerY;
-
-        var themeLabels = AddPickerLabels("Theme", "ThemeDesc", cardPad, 14, width - cardPad * 2, 1);
-        _appearanceCardControls.Add(themeLabels.Title);
-        _appearanceCardControls.Add(themeLabels.Desc);
-
-        var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
-        for (var i = 0; i < themes.Length; i++)
-        {
-            var card = new ThemeCard(themes[i]);
-            var theme = themes[i];
-            card.Click += (_, _) => SelectTheme(theme);
-            card.Size = new Size(themeCardWidth, themeCardHeight);
-            card.Location = new Point(themeStartX + i * (themeCardWidth + themeGap), cardsY);
-            AddAppearanceControl(card, 1);
-            _themeCards.Add(card);
-        }
-
-        var tintLabels = AddPickerLabels("AccentTint", "AccentTintDesc", cardPad, tintTitleY, width - cardPad * 2, 1);
-        _appearanceCardControls.Add(tintLabels.Title);
-        _appearanceCardControls.Add(tintLabels.Desc);
-
-        var swatchTotal = AccentTints.All.Count * swatchSize
-            + (AccentTints.All.Count - 1) * swatchGap;
-        var swatchStartX = (width - swatchTotal) / 2;
-        for (var i = 0; i < AccentTints.All.Count; i++)
-        {
-            var tintId = AccentTints.All[i];
-            var swatch = new TintSwatch(tintId)
-            {
-                Size = new Size(swatchSize, swatchSize),
-                Location = new Point(swatchStartX + i * (swatchSize + swatchGap), swatchY),
-            };
-            swatch.Click += (_, _) => SelectTint(tintId);
-            _toolTip.Attach(swatch, () => Strings.Get(AccentTints.LabelKey(tintId)), null);
-            AddAppearanceControl(swatch, 1);
-            _tintCards.Add(swatch);
-        }
-
-        AddRowLabels("Language", "LanguageDesc", width, cardHeight + 18, section: 1);
-        // Six languages, laid out in two rows of three so the longest native
-        // names (Português (Brasil)) fit without clipping at 96 DPI.
-        var languageWidth = (width - 16) / 3;
-        for (var i = 0; i < Languages.All.Count; i++)
-        {
-            var language = Languages.All[i];
-            var button = new ToolButton { ShowBorder = true, CornerRadius = 8 };
-            button.Click += (_, _) => SelectLanguage(language);
-            var row = i / 3;
-            var column = i % 3;
-            button.Size = new Size(languageWidth, 32);
-            button.Location = new Point(column * (languageWidth + 8), cardHeight + 18 + 44 + row * 40);
-            AddToSection(button, 1);
-            _langButtons.Add(button);
-        }
-    }
-
-    private void AddAppearanceControl(Control control, int section)
-    {
-        _appearanceCardControls.Add(control);
-        AddToSection(control, section);
-    }
-
-    /// <summary>Title and helper above the theme or tint picker inside the shared card.</summary>
-    private (Label Title, Label Desc) AddPickerLabels(
-        string titleKey, string descKey, int x, int y, int width, int section)
-    {
-        var title = new Label
-        {
-            AutoSize = false,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Surface,
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
-            ForeColor = Theme.Text,
-            Bounds = new Rectangle(x, y, width, 20),
-        };
-        var desc = new Label
-        {
-            AutoSize = false,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Surface,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Theme.TextMuted,
-            Bounds = new Rectangle(x, y + 20, width, 18),
-        };
-        _localizedLabels.Add((title, titleKey));
-        _localizedLabels.Add((desc, descKey));
-        AddToSection(title, section);
-        AddToSection(desc, section);
-        return (title, desc);
-    }
-
-    private void BuildPerformanceSection(int width)
-    {
-        AddRowLabels("RenderCacheBudget", "RenderCacheBudgetDesc", width, 0, section: 2);
-        BeginGroupRow();
-        foreach (var mb in CacheBudgets)
-        {
-            var budget = mb;
-            var button = new ToolButton { ShowBorder = true, Tag = budget };
-            button.Click += (_, _) =>
-            {
-                _settings.RenderCacheBudgetMb = budget;
-                _onSettingsSaved();
-                RefreshContent();
-            };
-            AddGroupRowControl(button, 118, 44, section: 2);
-            _cacheButtons.Add(button);
-        }
-    }
-
-    private void BuildSystemSection(int width)
-    {
-        AddRowLabels("DefaultPdfApp", "DefaultPdfAppDesc", width, 0, section: 3);
-        BeginGroupRow();
-        _defaultPdfBtn.Click += (_, _) =>
-        {
-            var result = PdfAssociationService.SetAsDefaultPdfHandler();
-            _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
-            RefreshContent();
-        };
-        AddGroupRowControl(_defaultPdfBtn, 220, 44, section: 3);
-
-        _defaultPdfHint.AutoSize = false;
-        _defaultPdfHint.TextAlign = ContentAlignment.MiddleLeft;
-        _defaultPdfHint.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _defaultPdfHint.Bounds = new Rectangle(0, 80, width, 18);
-        _defaultPdfHint.Visible = false;
-        AddToSection(_defaultPdfHint, 3);
-    }
-
     private void BuildFooter()
     {
         _footerBar.Dock = DockStyle.Bottom;
-        _footerBar.Height = 40;
-        _footerBar.BackColor = Theme.Surface;
+        _footerBar.Height = S(FooterHeight);
+        _footerBar.BackColor = Theme.AboutFooterBg;
         _footerBar.AccessibleRole = _onAboutRequested is not null ? AccessibleRole.PushButton : AccessibleRole.StatusBar;
         _footerBar.Paint += (_, e) =>
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            using var pen = new Pen(Theme.Border);
-            g.DrawLine(pen, 0, 0, _footerBar.Width, 0);
+            var surface = _footerHovered && _onAboutRequested is not null ? Theme.Hover : Theme.AboutFooterBg;
+            using (var bg = new SolidBrush(surface))
+            {
+                g.FillRectangle(bg, _footerBar.ClientRectangle);
+            }
+            using (var pen = new Pen(Theme.Border))
+            {
+                g.DrawLine(pen, 0, 0, _footerBar.Width, 0);
+            }
 
-            var iconSize = Math.Max(14, (int)Math.Round(16 * scale));
-            var gap = Math.Max(4, (int)Math.Round(6 * scale));
+            var iconSize = Math.Max(14, S(16));
+            var gap = Math.Max(4, S(6));
             var metaText = $" · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
-            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
 
-            var wordmarkSize = BrandIconPainter.MeasureWordmark(g, 12f * scale, GraphicsUnit.Pixel);
-            using var metaFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+            var wordmarkSize = BrandIconPainter.MeasureWordmark(g, 12.5f * _scale, GraphicsUnit.Pixel);
+            var metaFont = _footerMetaFont ?? SystemFonts.DefaultFont;
             var metaSize = TextRenderer.MeasureText(g, metaText, metaFont, new Size(int.MaxValue, int.MaxValue), flags);
 
             var totalW = iconSize + gap + wordmarkSize.Width + metaSize.Width;
@@ -761,7 +843,7 @@ public sealed class SettingsDialog : Form
 
             BrandIconPainter.Draw(g, new Rectangle(x, iconY, iconSize, iconSize));
             x += iconSize + gap;
-            x += BrandIconPainter.DrawWordmark(g, x, 0, _footerBar.ClientSize.Height, 12f * scale, GraphicsUnit.Pixel, Theme.Surface);
+            x += BrandIconPainter.DrawWordmark(g, x, 0, _footerBar.ClientSize.Height, 12.5f * _scale, GraphicsUnit.Pixel, surface);
 
             var metaY = (_footerBar.ClientSize.Height - metaSize.Height) / 2;
             TextRenderer.DrawText(g, metaText, metaFont, new Point(x, metaY), Theme.TextMuted, flags);
@@ -769,111 +851,647 @@ public sealed class SettingsDialog : Form
         if (_onAboutRequested is not null)
         {
             _footerBar.Cursor = Cursors.Hand;
+            _footerBar.MouseEnter += (_, _) => { _footerHovered = true; _footerBar.Invalidate(); };
+            _footerBar.MouseLeave += (_, _) => { _footerHovered = false; _footerBar.Invalidate(); };
             _footerBar.Click += (_, _) => _onAboutRequested();
         }
     }
 
-    // --- Row builders -------------------------------------------------------
+    // --- Section builders (96 DPI logical coordinates) ----------------------
 
-    /// <summary>A bold row title above a muted description; the pair is registered for relabeling.</summary>
-    private void AddRowLabels(string titleKey, string descKey, int width, int y, int section, int descRightInset = 0)
+    private void AddToSection(Control control, int section, Rectangle logicalBounds, bool insideCard = false)
     {
-        var title = new Label
+        _sectionOf[control] = section;
+        _logicalBounds[control] = logicalBounds;
+        if (insideCard)
+        {
+            _cardSurfaceControls.Add(control);
+        }
+        control.MouseWheel += BodyMouseWheel;
+        _bodyPanel.Controls.Add(control);
+    }
+
+    private int AddSectionIntro(int section, string titleKey, string descKey, int width)
+    {
+        const int x = BodyPaddingX;
+        const int y = BodyPaddingTop;
+        var title = CreateLocalizedLabel(titleKey, LabelTone.SectionTitle, Theme.Bg, Theme.Text);
+        var desc = CreateLocalizedLabel(descKey, LabelTone.SectionDesc, Theme.Bg, Theme.TextMuted);
+        AddToSection(title, section, new Rectangle(x, y, width, 24), insideCard: false);
+        AddToSection(desc, section, new Rectangle(x, y + 25, width, 22), insideCard: false);
+        return y + 56;
+    }
+
+    private Label CreateLocalizedLabel(string key, LabelTone tone, Color backColor, Color foreColor)
+    {
+        var label = new Label
         {
             AutoSize = false,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point),
-            ForeColor = Theme.Text,
-            Bounds = new Rectangle(0, y, width - 120, 20),
+            BackColor = backColor,
+            ForeColor = foreColor,
+            UseMnemonic = false,
         };
-        var desc = new Label
+        _localizedLabels.Add((label, key));
+        _labelTones[label] = tone;
+        return label;
+    }
+
+    private void BuildGeneralSection(int width)
+    {
+        const int x = BodyPaddingX;
+        var y = AddSectionIntro(0, "SettingsNavGeneral", "SettingsNavGeneralDesc", width);
+
+        // Card 1: Reading & Session toggles.
+        var card1Top = y;
+        var dividers1 = new List<int>();
+        var rowY = card1Top;
+
+        _restoreSessionBtn.Click += (_, _) =>
         {
-            AutoSize = false,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            BackColor = Theme.Bg,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Theme.TextMuted,
-            // A row with a control on the right keeps its description clear of it,
-            // so a long translation ellipsizes instead of sliding under the control.
-            Bounds = new Rectangle(0, y + 20, width - descRightInset, 18),
+            _settings.RestoreSession = !_settings.RestoreSession;
+            _onSettingsSaved();
+            RefreshContent();
         };
-        _localizedLabels.Add((title, titleKey));
-        _localizedLabels.Add((desc, descKey));
-        AddToSection(title, section);
-        AddToSection(desc, section);
+        AddCardToggleRow(0, x, rowY, width, 62, IconKind.Reload, "TitleRestoreSession", "RestoreSessionDesc", _restoreSessionBtn);
+        rowY += 62;
+        dividers1.Add(rowY - card1Top);
+
+        _rememberPosBtn.Click += (_, _) =>
+        {
+            _settings.RememberPagePosition = !_settings.RememberPagePosition;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddCardToggleRow(0, x, rowY, width, 62, IconKind.Bookmark, "TitleRememberPage", "RememberPagePositionDesc", _rememberPosBtn);
+        rowY += 62;
+
+        _cards.Add(new CardVisual(0, new Rectangle(x, card1Top, width, rowY - card1Top), dividers1));
+        y = rowY + CardGap;
+
+        // Card 2: Window close behavior, updates, and suite recommendations.
+        var card2Top = y;
+        var dividers2 = new List<int>();
+        rowY = card2Top;
+
+        var behaviors = new[] { CloseBehaviors.Ask, CloseBehaviors.Tray, CloseBehaviors.Quit };
+        foreach (var behavior in behaviors)
+        {
+            var current = behavior;
+            var button = new OptionPillButton { Tag = behavior };
+            button.Click += (_, _) =>
+            {
+                _settings.CloseBehavior = CloseBehaviors.Normalize(current);
+                _onSettingsSaved();
+                RefreshContent();
+            };
+            _closeBehaviorButtons.Add(button);
+        }
+        AddCardGroupHeader(0, x, rowY, width, IconKind.Close, "CloseBehaviorLabel", "CloseBehaviorDesc");
+        var btnY = rowY + 58;
+        var groupInnerX = x + CardPadX + 40;
+        var groupInnerW = width - CardPadX * 2 - 40;
+        const int btnGap = 8;
+        var initialBtnW = (groupInnerW - btnGap * 2) / 3;
+        for (var i = 0; i < _closeBehaviorButtons.Count; i++)
+        {
+            AddToSection(
+                _closeBehaviorButtons[i],
+                0,
+                new Rectangle(groupInnerX + i * (initialBtnW + btnGap), btnY, initialBtnW, 34),
+                insideCard: true);
+        }
+        rowY = btnY + 34 + 14;
+        dividers2.Add(rowY - card2Top);
+
+        _autoUpdateBtn.Click += (_, _) =>
+        {
+            _settings.AutoCheckForUpdates = !_settings.AutoCheckForUpdates;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddCardToggleRow(0, x, rowY, width, 70, IconKind.Reload, "TitleAutoUpdate", "AutoUpdateDesc", _autoUpdateBtn, descHeight: 32);
+        rowY += 70;
+        dividers2.Add(rowY - card2Top);
+
+        _showSuiteBtn.Click += (_, _) =>
+        {
+            _settings.ShowSuiteRecommendations = !_settings.ShowSuiteRecommendations;
+            _onSettingsSaved();
+            RefreshContent();
+        };
+        AddCardToggleRow(0, x, rowY, width, 62, IconKind.Gem, "TitleShowSuiteRecommendations", "ShowSuiteRecommendationsDesc", _showSuiteBtn);
+        rowY += 62;
+
+        _cards.Add(new CardVisual(0, new Rectangle(x, card2Top, width, rowY - card2Top), dividers2));
+        y = rowY + CardGap;
+
+        // Card 3: Quick setup replay.
+        var card3Top = y;
+        _welcomeGuideBtn.Icon = IconKind.BookOpen;
+        _welcomeGuideBtn.Click += (_, _) =>
+        {
+            ReplayOnboardingRequested = true;
+            Close();
+        };
+        AddCardActionRow(0, x, card3Top, width, 74, IconKind.BookOpen, "SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", _welcomeGuideBtn, 196);
+        _cards.Add(new CardVisual(0, new Rectangle(x, card3Top, width, 74), []));
+
+        _sectionContentHeights[0] = card3Top + 74 + BodyPaddingBottom;
     }
 
-    /// <summary>A row with one compact toggle control on the right edge.</summary>
-    private void AddToggleRow(ToolButton button, string titleKey, string descKey, int width, int y, int section)
+    private void BuildAppearanceSection(int width)
     {
-        AddRowLabels(titleKey, descKey, width, y, section, descRightInset: 100);
-        button.ShowBorder = true;
-        button.Size = new Size(84, 30);
-        button.Location = new Point(width - button.Width, y + 12);
-        AddToSection(button, section);
+        const int x = BodyPaddingX;
+        var y = AddSectionIntro(1, "SettingsNavAppearance", "SettingsNavAppearanceDesc", width);
+
+        // Card 1: Shared theme & accent tint picker painted via PickerCardPainter.
+        const int cardPad = 16;
+        const int themeCardWidth = 172;
+        const int themeGap = 14;
+        const int swatchSize = 32;
+        const int swatchGap = 12;
+        var themeCardHeight = ThemeCard.HeightFor(themeCardWidth);
+        var themeCardsWidth = 3 * themeCardWidth + 2 * themeGap;
+        var themeStartX = x + (width - themeCardsWidth) / 2;
+        var cardTop = y;
+        var cardsY = cardTop + 62;
+        var dividerY = cardsY + themeCardHeight + 14;
+        var tintTitleY = dividerY + 12;
+        var tintDescY = tintTitleY + 21;
+        var swatchY = tintDescY + 22 + 10;
+        var cardHeight = swatchY + swatchSize + cardPad - cardTop;
+
+        _appearanceCardLeft = x;
+        _appearanceCardWidth = width;
+        _appearanceCardTop = cardTop;
+        _appearanceDividerY = dividerY - cardTop;
+        _appearanceCardHeight = cardHeight;
+
+        var themeTitle = CreateLocalizedLabel("Theme", LabelTone.CardTitle, Theme.Surface, Theme.Text);
+        var themeDesc = CreateLocalizedLabel("ThemeDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(themeTitle, 1, new Rectangle(x + cardPad, cardTop + 12, width - cardPad * 2, 22), insideCard: true);
+        AddToSection(themeDesc, 1, new Rectangle(x + cardPad, cardTop + 34, width - cardPad * 2, 22), insideCard: true);
+
+        var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
+        for (var i = 0; i < themes.Length; i++)
+        {
+            var card = new ThemeCard(themes[i]);
+            var theme = themes[i];
+            card.Click += (_, _) => SelectTheme(theme);
+            AddToSection(card, 1, new Rectangle(themeStartX + i * (themeCardWidth + themeGap), cardsY, themeCardWidth, themeCardHeight), insideCard: true);
+            _themeCards.Add(card);
+        }
+
+        var tintTitle = CreateLocalizedLabel("AccentTint", LabelTone.CardTitle, Theme.Surface, Theme.Text);
+        var tintDesc = CreateLocalizedLabel("AccentTintDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(tintTitle, 1, new Rectangle(x + cardPad, tintTitleY, width - cardPad * 2, 21), insideCard: true);
+        AddToSection(tintDesc, 1, new Rectangle(x + cardPad, tintDescY, width - cardPad * 2, 22), insideCard: true);
+
+        var swatchTotal = AccentTints.All.Count * swatchSize + (AccentTints.All.Count - 1) * swatchGap;
+        var swatchStartX = x + (width - swatchTotal) / 2;
+        for (var i = 0; i < AccentTints.All.Count; i++)
+        {
+            var tintId = AccentTints.All[i];
+            var swatch = new TintSwatch(tintId);
+            swatch.Click += (_, _) => SelectTint(tintId);
+            _toolTip.Attach(swatch, () => Strings.Get(AccentTints.LabelKey(tintId)), null);
+            AddToSection(swatch, 1, new Rectangle(swatchStartX + i * (swatchSize + swatchGap), swatchY, swatchSize, swatchSize), insideCard: true);
+            _tintCards.Add(swatch);
+        }
+
+        y = cardTop + cardHeight + CardGap;
+
+        // Card 2: Language selection in a clean 2x3 grid.
+        var langCardTop = y;
+        var langTitle = CreateLocalizedLabel("Language", LabelTone.CardTitle, Theme.Surface, Theme.Text);
+        var langDesc = CreateLocalizedLabel("LanguageDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(langTitle, 1, new Rectangle(x + cardPad, langCardTop + 12, width - cardPad * 2, 22), insideCard: true);
+        AddToSection(langDesc, 1, new Rectangle(x + cardPad, langCardTop + 34, width - cardPad * 2, 22), insideCard: true);
+
+        const int langGap = 8;
+        var langWidth = (width - cardPad * 2 - langGap * 2) / 3;
+        var langGridTop = langCardTop + 62;
+        for (var i = 0; i < Languages.All.Count; i++)
+        {
+            var language = Languages.All[i];
+            var button = new OptionPillButton();
+            button.Click += (_, _) => SelectLanguage(language);
+            var row = i / 3;
+            var col = i % 3;
+            AddToSection(
+                button,
+                1,
+                new Rectangle(x + cardPad + col * (langWidth + langGap), langGridTop + row * 40, langWidth, 34),
+                insideCard: true);
+            _langButtons.Add(button);
+        }
+
+        var langCardHeight = 62 + 2 * 40 - 6 + 14;
+        _cards.Add(new CardVisual(1, new Rectangle(x, langCardTop, width, langCardHeight), []));
+
+        _sectionContentHeights[1] = langCardTop + langCardHeight + BodyPaddingBottom;
     }
 
-    /// <summary>One control of a horizontal group under a row description.</summary>
-    private void AddGroupRowControl(ToolButton control, int controlWidth, int y, int section)
+    private void BuildPerformanceSection(int width)
     {
-        control.Size = new Size(controlWidth, 32);
-        control.Location = new Point(_groupCursor, y);
-        AddToSection(control, section);
-        _groupCursor += controlWidth + 8;
+        const int x = BodyPaddingX;
+        var y = AddSectionIntro(2, "SettingsNavPerformance", "SettingsNavPerformanceDesc", width);
+
+        var cardTop = y;
+        AddCardGroupHeader(2, x, cardTop, width, IconKind.Gauge, "RenderCacheBudget", "RenderCacheBudgetDesc");
+
+        var btnY = cardTop + 58;
+        var groupInnerX = x + CardPadX + 40;
+        var groupInnerW = width - CardPadX * 2 - 40;
+        const int gap = 10;
+        var btnW = (groupInnerW - gap * (CacheBudgets.Length - 1)) / CacheBudgets.Length;
+        for (var i = 0; i < CacheBudgets.Length; i++)
+        {
+            var budget = CacheBudgets[i];
+            var button = new OptionPillButton { Tag = budget };
+            button.Click += (_, _) =>
+            {
+                _settings.RenderCacheBudgetMb = budget;
+                _onSettingsSaved();
+                RefreshContent();
+            };
+            AddToSection(button, 2, new Rectangle(groupInnerX + i * (btnW + gap), btnY, btnW, 36), insideCard: true);
+            _cacheButtons.Add(button);
+        }
+
+        var cardHeight = 58 + 36 + 18;
+        _cards.Add(new CardVisual(2, new Rectangle(x, cardTop, width, cardHeight), []));
+        _sectionContentHeights[2] = cardTop + cardHeight + BodyPaddingBottom;
     }
 
-    /// <summary>
-    /// Keeps the three close-behavior buttons on one row whatever the language
-    /// is: each is as wide as its own caption, and all three share the widest, so
-    /// a longer translation such as the French "Demander à chaque fois" widens the
-    /// group instead of being clipped.
-    /// </summary>
-    private void LayoutCloseBehaviorButtons(float scale)
+    private void BuildSystemSection(int width)
+    {
+        const int x = BodyPaddingX;
+        var y = AddSectionIntro(3, "SettingsNavSystem", "SettingsNavSystemDesc", width);
+
+        var cardTop = y;
+        _defaultPdfBtn.Click += (_, _) =>
+        {
+            var result = PdfAssociationService.SetAsDefaultPdfHandler();
+            _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
+            RefreshContent();
+        };
+        AddCardActionRow(3, x, cardTop, width, 74, IconKind.Shield, "DefaultPdfApp", "DefaultPdfAppDesc", _defaultPdfBtn, 210);
+
+        _defaultPdfHint.AutoSize = false;
+        _defaultPdfHint.UseMnemonic = false;
+        _defaultPdfHint.TextAlign = ContentAlignment.MiddleLeft;
+        _defaultPdfHint.BackColor = Theme.Bg;
+        _defaultPdfHint.ForeColor = Theme.TextMuted;
+        _defaultPdfHint.Visible = false;
+        AddToSection(_defaultPdfHint, 3, new Rectangle(x + 2, cardTop + 82, width - 4, 22), insideCard: false);
+
+        _cards.Add(new CardVisual(3, new Rectangle(x, cardTop, width, 74), []));
+        _sectionContentHeights[3] = cardTop + 114 + BodyPaddingBottom;
+    }
+
+    private void AddCardToggleRow(
+        int section,
+        int cardX,
+        int rowY,
+        int cardWidth,
+        int rowHeight,
+        IconKind icon,
+        string titleKey,
+        string descKey,
+        SettingsToggleSwitch toggle,
+        int descHeight = 22)
+    {
+        const int badgeSize = 28;
+        var badgeY = rowY + (rowHeight - badgeSize) / 2;
+        _iconBadges.Add(new IconBadgeVisual(section, icon, new Rectangle(cardX + CardPadX, badgeY, badgeSize, badgeSize)));
+
+        const int toggleW = 42;
+        const int toggleH = 22;
+        var textX = cardX + CardPadX + badgeSize + 12;
+        var toggleX = cardX + cardWidth - CardPadX - toggleW;
+        var textW = Math.Max(80, toggleX - textX - 14);
+        var textTop = rowY + (rowHeight - (21 + descHeight)) / 2;
+
+        var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
+        var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.TextAlign = ContentAlignment.TopLeft;
+        AddToSection(title, section, new Rectangle(textX, textTop, textW, 21), insideCard: true);
+        AddToSection(desc, section, new Rectangle(textX, textTop + 21, textW, descHeight), insideCard: true);
+        AddToSection(toggle, section, new Rectangle(toggleX, rowY + (rowHeight - toggleH) / 2, toggleW, toggleH), insideCard: true);
+    }
+
+    private void AddCardGroupHeader(
+        int section,
+        int cardX,
+        int rowY,
+        int cardWidth,
+        IconKind icon,
+        string titleKey,
+        string descKey)
+    {
+        const int badgeSize = 28;
+        _iconBadges.Add(new IconBadgeVisual(section, icon, new Rectangle(cardX + CardPadX, rowY + 16, badgeSize, badgeSize)));
+        var textX = cardX + CardPadX + badgeSize + 12;
+        var textW = Math.Max(80, cardX + cardWidth - CardPadX - textX);
+        var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
+        var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.TextAlign = ContentAlignment.TopLeft;
+        AddToSection(title, section, new Rectangle(textX, rowY + 10, textW, 21), insideCard: true);
+        AddToSection(desc, section, new Rectangle(textX, rowY + 32, textW, 22), insideCard: true);
+    }
+
+    private void AddCardActionRow(
+        int section,
+        int cardX,
+        int rowY,
+        int cardWidth,
+        int rowHeight,
+        IconKind icon,
+        string titleKey,
+        string descKey,
+        OptionPillButton actionButton,
+        int buttonWidth)
+    {
+        const int badgeSize = 28;
+        var badgeY = rowY + (rowHeight - badgeSize) / 2;
+        _iconBadges.Add(new IconBadgeVisual(section, icon, new Rectangle(cardX + CardPadX, badgeY, badgeSize, badgeSize)));
+
+        const int buttonH = 34;
+        var textX = cardX + CardPadX + badgeSize + 12;
+        var btnX = cardX + cardWidth - CardPadX - buttonWidth;
+        var textW = Math.Max(80, btnX - textX - 14);
+
+        var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
+        var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.TextAlign = ContentAlignment.TopLeft;
+        AddToSection(title, section, new Rectangle(textX, rowY + (rowHeight - 54) / 2, textW, 21), insideCard: true);
+        AddToSection(desc, section, new Rectangle(textX, rowY + (rowHeight - 54) / 2 + 21, textW, 33), insideCard: true);
+        AddToSection(actionButton, section, new Rectangle(btnX, rowY + (rowHeight - buttonH) / 2, buttonWidth, buttonH), insideCard: true);
+    }
+
+    // --- Dynamic sizing & scrolling -----------------------------------------
+
+    private void LayoutDynamicBodyControls()
     {
         if (_closeBehaviorButtons.Count == 0)
         {
             return;
         }
 
-        var baseWidth = (int)Math.Round(142 * scale);
-        var width = baseWidth;
-        foreach (var button in _closeBehaviorButtons)
+        // Fit the three close-behavior buttons evenly inside the card, widening
+        // if a longer translation (such as French) needs more room.
+        var first = _logicalBounds[_closeBehaviorButtons[0]];
+        var maxButtonW = 148;
+        foreach (var btn in _closeBehaviorButtons)
         {
-            var preferred = button.MeasurePreferredSize(scale).Width;
-            if (preferred > width)
+            var preferred = (int)Math.Ceiling(btn.MeasurePreferredWidth(_scale) / _scale);
+            if (preferred > maxButtonW)
             {
-                width = preferred;
+                maxButtonW = preferred;
+            }
+        }
+        var card = _cards.FirstOrDefault(c => c.Section == 0 && c.DividerOffsets.Count > 0);
+        if (card is not null)
+        {
+            var avail = Math.Max(120, card.LogicalBounds.Right - CardPadX - first.Left);
+            const int gap = 8;
+            var total = maxButtonW * _closeBehaviorButtons.Count + gap * (_closeBehaviorButtons.Count - 1);
+            if (total > avail)
+            {
+                maxButtonW = Math.Max(60, (avail - gap * (_closeBehaviorButtons.Count - 1)) / _closeBehaviorButtons.Count);
+            }
+            var cx = first.Left;
+            foreach (var btn in _closeBehaviorButtons)
+            {
+                _logicalBounds[btn] = new Rectangle(cx, first.Top, maxButtonW, first.Height);
+                cx += maxButtonW + gap;
             }
         }
 
-        var gap = (int)Math.Round(8 * scale);
-        var first = _closeBehaviorButtons[0];
-        var available = _bodyPanel.ClientSize.Width - first.Left * 2;
-        var total = width * _closeBehaviorButtons.Count + gap * (_closeBehaviorButtons.Count - 1);
-        if (available > 0 && total > available)
-        {
-            var ratio = (double)available / total;
-            width = Math.Max(1, (int)Math.Floor(width * ratio));
-            gap = Math.Max(1, (int)Math.Floor(gap * ratio));
-        }
+        // Size action buttons cleanly to their localized captions while keeping
+        // the row descriptions clear of them.
+        ResizeActionRowButton(_welcomeGuideBtn, 140, 260);
+        ResizeActionRowButton(_defaultPdfBtn, 150, 280);
+    }
 
-        var x = first.Left;
-        foreach (var button in _closeBehaviorButtons)
+    private void ResizeActionRowButton(OptionPillButton button, int minLogicalW, int maxLogicalW)
+    {
+        if (!_logicalBounds.TryGetValue(button, out var current))
         {
-            button.SetBounds(x, button.Top, width, button.Height);
-            x += width + gap;
+            return;
+        }
+        var card = _cards.FirstOrDefault(c => c.Section == _sectionOf[button] && c.LogicalBounds.Contains(current.Location));
+        if (card is null)
+        {
+            return;
+        }
+        var preferred = (int)Math.Ceiling(button.MeasurePreferredWidth(_scale) / _scale);
+        var width = Math.Clamp(preferred, minLogicalW, maxLogicalW);
+        var newLeft = card.LogicalBounds.Right - CardPadX - width;
+        _logicalBounds[button] = new Rectangle(newLeft, current.Top, width, current.Height);
+
+        // Shrink the paired row labels on the same card so text never slides under the button.
+        foreach (var pair in _sectionOf)
+        {
+            if (pair.Value != _sectionOf[button] || pair.Key is not Label label)
+            {
+                continue;
+            }
+            if (!_logicalBounds.TryGetValue(label, out var labelBounds))
+            {
+                continue;
+            }
+            if (labelBounds.Top >= card.LogicalBounds.Top && labelBounds.Bottom <= card.LogicalBounds.Bottom)
+            {
+                var maxRight = newLeft - 14;
+                var newW = Math.Max(80, maxRight - labelBounds.Left);
+                _logicalBounds[label] = new Rectangle(labelBounds.Left, labelBounds.Top, newW, labelBounds.Height);
+            }
         }
     }
 
-    /// <summary>X cursor for group rows; reset before each group via <see cref="BeginGroupRow"/>.</summary>
-    private int _groupCursor;
-
-    private void BeginGroupRow()
+    private void ApplySectionPositions()
     {
-        _groupCursor = 0;
+        var scrollY = _bodyScrollOffset;
+        foreach (var (control, section) in _sectionOf)
+        {
+            if (section != _activeSection || !_logicalBounds.TryGetValue(control, out var logical))
+            {
+                continue;
+            }
+            var scaled = S(logical);
+            control.Bounds = new Rectangle(scaled.X, scaled.Y - scrollY, scaled.Width, scaled.Height);
+        }
+    }
+
+    private void UpdateBodyScroll()
+    {
+        var contentHeight = S(_sectionContentHeights[Math.Clamp(_activeSection, 0, SectionCount - 1)]);
+        var viewHeight = Math.Max(1, _bodyHost.ClientSize.Height);
+        var needsScroll = contentHeight > viewHeight;
+
+        _updatingBodyScroll = true;
+        try
+        {
+            _bodyScrollBar.Visible = needsScroll;
+            _bodyScrollBar.LargeChange = viewHeight;
+            _bodyScrollBar.Maximum = needsScroll ? contentHeight : 0;
+            var maxOffset = needsScroll ? Math.Max(0, contentHeight - viewHeight) : 0;
+            if (_bodyScrollOffset > maxOffset)
+            {
+                _bodyScrollOffset = maxOffset;
+                ApplySectionPositions();
+            }
+            _bodyScrollBar.Value = _bodyScrollOffset;
+        }
+        finally
+        {
+            _updatingBodyScroll = false;
+        }
+    }
+
+    private void ScrollTargetIntoView(Control target)
+    {
+        if (!_logicalBounds.TryGetValue(target, out var logical))
+        {
+            return;
+        }
+        var scaledTop = S(logical.Top);
+        var scaledBottom = S(logical.Bottom);
+        var viewHeight = Math.Max(1, _bodyHost.ClientSize.Height);
+        var pad = S(18);
+        if (scaledTop - pad < _bodyScrollOffset)
+        {
+            _bodyScrollOffset = Math.Max(0, scaledTop - pad);
+        }
+        else if (scaledBottom + pad > _bodyScrollOffset + viewHeight)
+        {
+            _bodyScrollOffset = scaledBottom + pad - viewHeight;
+        }
+        UpdateBodyScroll();
+        ApplySectionPositions();
+        _bodyPanel.Invalidate();
+    }
+
+    private void BodyMouseWheel(object? sender, MouseEventArgs e)
+    {
+        if (!_bodyScrollBar.Visible)
+        {
+            return;
+        }
+        _bodyScrollBar.ScrollBy(-Math.Sign(e.Delta) * S(52));
+    }
+
+    // --- Custom Painting ----------------------------------------------------
+
+    /// <summary>
+    /// Draws the shared appearance card behind the theme and tint controls plus
+    /// rounded cards, inner dividers, and row icon badges for the active section.
+    /// </summary>
+    private void RenderBodyPanel(object? sender, PaintEventArgs e)
+    {
+        if (_searchActive)
+        {
+            return;
+        }
+
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        var scrollY = _bodyScrollOffset;
+
+        if (_activeSection == 1 && _themeCards.Count > 0 && _tintCards.Count > 0)
+        {
+            var cardRect = S(new Rectangle(_appearanceCardLeft, _appearanceCardTop, _appearanceCardWidth, _appearanceCardHeight));
+            var shifted = new Rectangle(cardRect.X, cardRect.Y - scrollY, cardRect.Width, cardRect.Height);
+            PickerCardPainter.Paint(g, shifted, shifted.Top + S(_appearanceDividerY));
+        }
+
+        var radius = S(CardRadiusPx);
+        foreach (var card in _cards)
+        {
+            if (card.Section != _activeSection)
+            {
+                continue;
+            }
+            var rect = S(card.LogicalBounds);
+            rect = new Rectangle(rect.X, rect.Y - scrollY, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 1));
+            ThemePainter.FillRounded(g, rect, radius, Theme.Surface);
+            ThemePainter.DrawRounded(g, rect, radius, Theme.Border, 1f);
+
+            using var pen = new Pen(Theme.Border, 1f);
+            foreach (var divOffset in card.DividerOffsets)
+            {
+                var dy = rect.Top + S(divOffset);
+                g.DrawLine(pen, rect.Left + S(16), dy, rect.Right - S(16), dy);
+            }
+        }
+
+        var badgeRadius = S(7);
+        var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+        foreach (var badge in _iconBadges)
+        {
+            if (badge.Section != _activeSection)
+            {
+                continue;
+            }
+            var rect = S(badge.LogicalBounds);
+            rect = new Rectangle(rect.X, rect.Y - scrollY, rect.Width, rect.Height);
+            ThemePainter.FillRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeFill);
+            ThemePainter.DrawRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeBorder, 1f);
+            var iconSize = Math.Max(12, S(15));
+            var iconRect = new Rectangle(
+                rect.X + (rect.Width - iconSize) / 2,
+                rect.Y + (rect.Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            Icons.Draw(g, badge.Icon, iconRect, iconInk, 1.45f);
+        }
+    }
+
+    private void RenderAutosavePill(object? sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        var rect = _autosavePill.ClientRectangle;
+        using (var bg = new SolidBrush(Theme.AboutFooterBg))
+        {
+            g.FillRectangle(bg, rect);
+        }
+
+        var font = _autosaveFont ?? _autosavePill.Font;
+        var text = Strings.Get("AutosavePill").ToUpperInvariant();
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+        var textSize = TextRenderer.MeasureText(g, text, font, Size.Empty, flags);
+        var dot = Math.Max(5, S(7));
+        var gap = S(7);
+        var totalW = dot + gap + textSize.Width;
+        var startX = Math.Max(0, (rect.Width - totalW) / 2);
+        var dotY = (rect.Height - dot) / 2;
+
+        var glow = new Rectangle(startX - 2, dotY - 2, dot + 4, dot + 4);
+        using (var glowBrush = new SolidBrush(Color.FromArgb(64, Theme.Accent)))
+        {
+            g.FillEllipse(glowBrush, glow);
+        }
+        using (var dotBrush = new SolidBrush(Theme.Accent))
+        {
+            g.FillEllipse(dotBrush, startX, dotY, dot, dot);
+        }
+
+        var textRect = new Rectangle(startX + dot + gap, 0, Math.Max(1, rect.Width - (startX + dot + gap)), rect.Height);
+        TextRenderer.DrawText(g, text, font, textRect, Theme.TextMuted, flags | TextFormatFlags.VerticalCenter);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        var rect = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
+        ThemePainter.DrawRounded(g, rect, S(CardRadius), Theme.AboutCardBorder, 1f);
     }
 
     // --- Interaction --------------------------------------------------------
@@ -881,7 +1499,10 @@ public sealed class SettingsDialog : Form
     private void SelectSection(int index)
     {
         _activeSection = Math.Clamp(index, 0, SectionCount - 1);
+        _bodyScrollOffset = 0;
         ApplySectionVisibility();
+        ApplySectionPositions();
+        UpdateBodyScroll();
         RefreshContent();
     }
 
@@ -894,7 +1515,6 @@ public sealed class SettingsDialog : Form
                 && section == _activeSection;
             if (control == _defaultPdfHint)
             {
-                // RefreshContent owns the hint visibility and its state.
                 if (!visible)
                 {
                     control.Visible = false;
@@ -927,7 +1547,7 @@ public sealed class SettingsDialog : Form
 
     internal UndoableTextBox SearchField => _searchField;
 
-    internal ToolButton SearchClearButton => _searchClearButton;
+    internal Control SearchClearButton => _searchClearButton;
 
     internal SettingsSearchResultsView ResultsView => _searchResultsView;
 
@@ -977,11 +1597,14 @@ public sealed class SettingsDialog : Form
                 _searchResults = Array.Empty<SettingsSearchEntry>();
                 _searchResultsView.SetEntries(_searchResults);
                 _resultsPanel.Visible = false;
+                _bodyHost.Visible = true;
                 _bodyPanel.Visible = true;
                 _activeSection = Math.Clamp(_sectionBeforeSearch, 0, SectionCount - 1);
+                _bodyScrollOffset = _bodyScrollBeforeSearch;
                 ApplySectionVisibility();
+                ApplySectionPositions();
+                UpdateBodyScroll();
                 RefreshContent();
-                _bodyPanel.AutoScrollPosition = _bodyScrollBeforeSearch;
                 UpdateSearchResultStatus(announce: false);
             }
             else
@@ -989,6 +1612,7 @@ public sealed class SettingsDialog : Form
                 _searchResults = Array.Empty<SettingsSearchEntry>();
                 _searchResultsView.SetEntries(_searchResults);
                 _resultsPanel.Visible = false;
+                _bodyHost.Visible = true;
                 _bodyPanel.Visible = true;
             }
             UpdateSearchChrome();
@@ -999,13 +1623,13 @@ public sealed class SettingsDialog : Form
         {
             _searchActive = true;
             _sectionBeforeSearch = _activeSection;
-            var scroll = _bodyPanel.AutoScrollPosition;
-            _bodyScrollBeforeSearch = new Point(Math.Max(0, -scroll.X), Math.Max(0, -scroll.Y));
+            _bodyScrollBeforeSearch = _bodyScrollOffset;
         }
 
         _searchResults = SettingsSearch.Filter(_searchField.Text, Strings.Get, ExtraSearchTexts);
         _searchResultsView.SetEntries(_searchResults);
         _resultsPanel.Visible = true;
+        _bodyHost.Visible = false;
         _bodyPanel.Visible = false;
         UpdateSearchResultStatus(announce: true);
         UpdateSearchChrome();
@@ -1067,6 +1691,7 @@ public sealed class SettingsDialog : Form
         _searchResults = Array.Empty<SettingsSearchEntry>();
         _searchResultsView.SetEntries(_searchResults);
         _resultsPanel.Visible = false;
+        _bodyHost.Visible = true;
         _bodyPanel.Visible = true;
         UpdateSearchResultStatus(announce: false);
         UpdateSearchChrome();
@@ -1102,14 +1727,14 @@ public sealed class SettingsDialog : Form
     {
         var targetSection = Math.Clamp(entry.Section, 0, SectionCount - 1);
         _sectionBeforeSearch = targetSection;
-        _bodyScrollBeforeSearch = Point.Empty;
+        _bodyScrollBeforeSearch = 0;
         ClearQuerySilently();
         SelectSection(targetSection);
         var target = MainControlForEntry(entry.Id);
         if (target is not null)
         {
             target.Visible = true;
-            _bodyPanel.ScrollControlIntoView(target);
+            ScrollTargetIntoView(target);
             target.Focus();
         }
     }
@@ -1148,14 +1773,14 @@ public sealed class SettingsDialog : Form
         }
     }
 
-    private ToolButton? ActiveCloseBehaviorButton()
+    private OptionPillButton? ActiveCloseBehaviorButton()
     {
         var current = CloseBehaviors.Normalize(_settings.CloseBehavior);
         return _closeBehaviorButtons.FirstOrDefault(button => string.Equals(button.Tag as string, current, StringComparison.Ordinal))
             ?? _closeBehaviorButtons.FirstOrDefault();
     }
 
-    private ToolButton? ActiveLanguageButton()
+    private OptionPillButton? ActiveLanguageButton()
     {
         for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
         {
@@ -1192,7 +1817,7 @@ public sealed class SettingsDialog : Form
                 }
                 return true;
             }
-            if (ActiveControl is not ToolButton)
+            if (ActiveControl is not (ToolButton or KeyHintButton or OptionPillButton or SettingsToggleSwitch))
             {
                 Close();
                 return true;
@@ -1208,6 +1833,8 @@ public sealed class SettingsDialog : Form
 
     internal void SetActiveSectionForTest(int section) => SelectSection(section);
 
+    internal void SetSearchQueryForTest(string query) => _searchField.Text = query;
+
     internal Control? MainControlForEntryForTest(string entryId) => MainControlForEntry(entryId);
 
     // --- Content refresh ----------------------------------------------------
@@ -1216,18 +1843,12 @@ public sealed class SettingsDialog : Form
     {
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        _header.BackColor = Theme.Surface;
-        _navPanel.BackColor = Theme.Surface;
+        _header.BackColor = Theme.AboutFooterBg;
+        _navPanel.BackColor = Theme.AboutFooterBg;
+        _bodyHost.BackColor = Theme.Bg;
         _bodyPanel.BackColor = Theme.Bg;
-        foreach (Control child in _bodyPanel.Controls)
-        {
-            if (child is ThemeCard or TintSwatch)
-            {
-                continue;
-            }
-            child.BackColor = _appearanceCardControls.Contains(child) ? Theme.Surface : Theme.Bg;
-        }
-        _footerBar.BackColor = Theme.Surface;
+        _bodyScrollBar.BackColor = Theme.Bg;
+        _footerBar.BackColor = Theme.AboutFooterBg;
 
         _searchHost.BackColor = Theme.Canvas;
         _searchField.BackColor = Theme.Canvas;
@@ -1240,63 +1861,59 @@ public sealed class SettingsDialog : Form
         _searchEmptyLabel.ForeColor = Theme.TextMuted;
         _searchResultsView.BackColor = Theme.Bg;
 
-        _titleLabel.BackColor = Theme.Surface;
         _titleLabel.Text = Strings.Get("Settings");
         _titleLabel.ForeColor = Theme.Text;
-        _subtitleLabel.BackColor = Theme.Surface;
         _subtitleLabel.Text = Strings.Get("SettingsSubtitle");
         _subtitleLabel.ForeColor = Theme.TextMuted;
-        _closeButton.BackColor = Theme.Surface;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
 
         _searchField.CueText = Strings.Get("SettingsSearchPlaceholder");
         _searchField.AccessibleName = Strings.Get("SettingsSearchLabel");
         _searchClearButton.AccessibleName = Strings.Get("SettingsSearchClear");
         _searchResultsView.RefreshLocalization();
-        _searchHost.Invalidate();
-        _searchClearButton.Invalidate();
 
         var navKeys = new[] { "SettingsNavGeneral", "SettingsNavAppearance", "SettingsNavPerformance", "SettingsNavSystem" };
         for (var i = 0; i < _navButtons.Count; i++)
         {
-            _navButtons[i].BackColor = Theme.Surface;
+            _navButtons[i].BackColor = Theme.AboutFooterBg;
             _navButtons[i].Text = Strings.Get(navKeys[i]);
             _navButtons[i].IsActive = i == _activeSection;
             _navButtons[i].AccessibleName = _navButtons[i].Text;
             _navButtons[i].Invalidate();
         }
 
-        _autosavePill.BackColor = Theme.Surface;
-        _closeNavButton.BackColor = Theme.Surface;
+        _autosavePill.BackColor = Theme.AboutFooterBg;
+        _closeNavButton.BackColor = Theme.AboutFooterBg;
         _closeNavButton.Text = Strings.Get("SettingsClose");
         _closeNavButton.AccessibleName = Strings.Get("SettingsClose");
         _autosavePill.Invalidate();
+        _closeNavButton.Invalidate();
 
         foreach (var (label, key) in _localizedLabels)
         {
             label.Text = Strings.Get(key);
-            label.ForeColor = label.Font.Bold ? Theme.Text : Theme.TextMuted;
+            var tone = _labelTones[label];
+            label.BackColor = _cardSurfaceControls.Contains(label) ? Theme.Surface : Theme.Bg;
+            label.ForeColor = tone is LabelTone.SectionTitle or LabelTone.CardTitle or LabelTone.RowTitle
+                ? Theme.Text
+                : Theme.TextMuted;
         }
 
-        _restoreSessionBtn.Text = Strings.Get(_settings.RestoreSession ? "ToggleOn" : "ToggleOff");
-        _restoreSessionBtn.Icon = _settings.RestoreSession ? IconKind.Check : IconKind.None;
-        _restoreSessionBtn.IsActive = _settings.RestoreSession;
+        _restoreSessionBtn.Checked = _settings.RestoreSession;
         _restoreSessionBtn.AccessibleName = Strings.Get("TitleRestoreSession");
+        _restoreSessionBtn.BackColor = Theme.Surface;
 
-        _rememberPosBtn.Text = Strings.Get(_settings.RememberPagePosition ? "ToggleOn" : "ToggleOff");
-        _rememberPosBtn.Icon = _settings.RememberPagePosition ? IconKind.Check : IconKind.None;
-        _rememberPosBtn.IsActive = _settings.RememberPagePosition;
+        _rememberPosBtn.Checked = _settings.RememberPagePosition;
         _rememberPosBtn.AccessibleName = Strings.Get("TitleRememberPage");
+        _rememberPosBtn.BackColor = Theme.Surface;
 
-        _autoUpdateBtn.Text = Strings.Get(_settings.AutoCheckForUpdates ? "ToggleOn" : "ToggleOff");
-        _autoUpdateBtn.Icon = _settings.AutoCheckForUpdates ? IconKind.Check : IconKind.None;
-        _autoUpdateBtn.IsActive = _settings.AutoCheckForUpdates;
+        _autoUpdateBtn.Checked = _settings.AutoCheckForUpdates;
         _autoUpdateBtn.AccessibleName = Strings.Get("TitleAutoUpdate");
+        _autoUpdateBtn.BackColor = Theme.Surface;
 
-        _showSuiteBtn.Text = Strings.Get(_settings.ShowSuiteRecommendations ? "ToggleOn" : "ToggleOff");
-        _showSuiteBtn.Icon = _settings.ShowSuiteRecommendations ? IconKind.Check : IconKind.None;
-        _showSuiteBtn.IsActive = _settings.ShowSuiteRecommendations;
+        _showSuiteBtn.Checked = _settings.ShowSuiteRecommendations;
         _showSuiteBtn.AccessibleName = Strings.Get("TitleShowSuiteRecommendations");
+        _showSuiteBtn.BackColor = Theme.Surface;
 
         var closeBehavior = CloseBehaviors.Normalize(_settings.CloseBehavior);
         var closeKeys = new[] { "CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit" };
@@ -1304,10 +1921,10 @@ public sealed class SettingsDialog : Form
         {
             _closeBehaviorButtons[i].Text = Strings.Get(closeKeys[i]);
             _closeBehaviorButtons[i].IsActive = (string)_closeBehaviorButtons[i].Tag! == closeBehavior;
+            _closeBehaviorButtons[i].BackColor = Theme.Surface;
             _closeBehaviorButtons[i].AccessibleName = _closeBehaviorButtons[i].Text;
             _closeBehaviorButtons[i].Invalidate();
         }
-        LayoutCloseBehaviorButtons(DeviceDpi <= 0 ? 1f : DeviceDpi / 96f);
 
         var themeKeys = new[] { "ThemeDefault", "ThemeGray", "ThemeLight" };
         var themes = new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light };
@@ -1327,15 +1944,14 @@ public sealed class SettingsDialog : Form
             tintCard.Invalidate();
         }
         _toolTip.RefreshLocalization();
-        _bodyPanel.Invalidate();
 
-        // Native names come from the registry, so a new language appears here
-        // without touching this loop.
         for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
         {
             var language = Languages.All[i];
             _langButtons[i].Text = language.NativeName;
+            _langButtons[i].Icon = Strings.Current.Equals(language) ? IconKind.Check : IconKind.None;
             _langButtons[i].IsActive = Strings.Current.Equals(language);
+            _langButtons[i].BackColor = Theme.Surface;
             _langButtons[i].AccessibleName = language.NativeName;
             _langButtons[i].Invalidate();
         }
@@ -1347,6 +1963,7 @@ public sealed class SettingsDialog : Form
                 button.Text = Strings.Format("CacheMbFormat", mb);
                 button.IsActive = _settings.RenderCacheBudgetMb == mb;
             }
+            button.BackColor = Theme.Surface;
             button.AccessibleName = button.Text;
             button.Invalidate();
         }
@@ -1355,18 +1972,23 @@ public sealed class SettingsDialog : Form
         _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
+        _defaultPdfBtn.BackColor = Theme.Surface;
         _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
-        var dpiScale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        _defaultPdfBtn.Width = Math.Min(_defaultPdfBtn.MeasurePreferredSize(dpiScale).Width, (int)Math.Round(420 * dpiScale));
+        _defaultPdfBtn.Invalidate();
+
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
+        _defaultPdfHint.BackColor = Theme.Bg;
         _defaultPdfHint.ForeColor = Theme.TextMuted;
-        _defaultPdfHint.Visible = _showDefaultPdfHint && !isDefaultPdf;
+        _defaultPdfHint.Visible = _activeSection == 3 && !_searchActive && _showDefaultPdfHint && !isDefaultPdf;
 
         _welcomeGuideBtn.Text = Strings.Get("SettingsWelcomeGuideBtn");
         _welcomeGuideBtn.Icon = IconKind.BookOpen;
+        _welcomeGuideBtn.BackColor = Theme.Surface;
         _welcomeGuideBtn.AccessibleName = _welcomeGuideBtn.Text;
-        _welcomeGuideBtn.Width = Math.Min(_welcomeGuideBtn.MeasurePreferredSize(dpiScale).Width, (int)Math.Round(280 * dpiScale));
         _welcomeGuideBtn.Invalidate();
+
+        LayoutDynamicBodyControls();
+        ApplySectionPositions();
 
         _footerBar.AccessibleName = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
         _footerBar.Invalidate();
@@ -1378,31 +2000,12 @@ public sealed class SettingsDialog : Form
             UpdateSearchResultStatus(announce: true);
         }
         UpdateSearchChrome();
+        _header.Invalidate(true);
+        _navPanel.Invalidate(true);
+        _bodyPanel.Invalidate(true);
+        _bodyScrollBar.Invalidate();
         _resultsPanel.Invalidate(true);
-        _searchHost.Invalidate();
-
-        foreach (Control control in Controls)
-        {
-            control.Invalidate();
-        }
         Invalidate();
-    }
-
-    private void RenderAutosavePill(object? sender, PaintEventArgs e)
-    {
-        var rect = _autosavePill.ClientRectangle;
-        ThemePainter.FillRounded(e.Graphics, rect, rect.Height / 2, Theme.Hover);
-        ThemePainter.DrawRounded(e.Graphics, rect, rect.Height / 2, Theme.Border);
-
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        var dot = Math.Max(5, (int)Math.Round(7 * scale));
-        var dotRect = new Rectangle(10, (rect.Height - dot) / 2, dot, dot);
-        using (var brush = new SolidBrush(Theme.Accent))
-        {
-            e.Graphics.FillEllipse(brush, dotRect);
-        }
-        var textRect = new Rectangle(dotRect.Right + 6, 0, rect.Width - dotRect.Right - 10, rect.Height);
-        TextRenderer.DrawText(e.Graphics, Strings.Get("AutosavePill"), _autosavePill.Font, textRect, Theme.TextMuted, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
     }
 
     protected override void OnActivated(EventArgs e)
@@ -1418,7 +2021,11 @@ public sealed class SettingsDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        UncloakIfNeeded();
+        if (!e.Cancel && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, true);
+            DwmWindow.Flush();
+        }
         base.OnFormClosing(e);
     }
 
@@ -1427,6 +2034,7 @@ public sealed class SettingsDialog : Form
         if (disposing)
         {
             _toolTip.Dispose();
+            DisposeFonts();
             UncloakIfNeeded();
         }
         base.Dispose(disposing);
@@ -1448,7 +2056,6 @@ public sealed class SettingsDialog : Form
         {
             return true;
         }
-
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
@@ -1482,13 +2089,6 @@ public sealed class SettingsDialog : Form
         return false;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using var border = new Pen(Theme.BorderStrong);
-        e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-    }
-
     private void TitleBarMouseDown(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
@@ -1505,4 +2105,376 @@ public sealed class SettingsDialog : Form
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
+    // --- Styled modal sub-controls ------------------------------------------
+
+    private sealed class CloseIconButton : Control
+    {
+        private bool _hovered;
+        private bool _pressed;
+
+        public CloseIconButton()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
+                | ControlStyles.Selectable,
+                true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            Cursor = Cursors.Hand;
+        }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        public int GlyphSize { get; set; } = 12;
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && _pressed) { _pressed = false; Invalidate(); } base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var active = _hovered || _pressed;
+            if (active)
+            {
+                ThemePainter.FillRounded(g, bounds, S(6), _pressed ? Theme.Pressed : Theme.Hover);
+                ThemePainter.DrawRounded(g, bounds, S(6), Theme.Border, 1f);
+            }
+            var size = S(GlyphSize);
+            Icons.Draw(g, IconKind.Close, new Rectangle((Width - size) / 2, (Height - size) / 2, size, size), active ? Theme.Text : Theme.TextMuted, 1.45f);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(bounds, -1, -1), S(6), Theme.Accent, 1f);
+            }
+        }
+    }
+
+    private sealed class NavItemButton : Control
+    {
+        private readonly IconKind _icon;
+        private bool _hovered;
+        private bool _pressed;
+        private bool _active;
+
+        public NavItemButton(IconKind icon)
+        {
+            _icon = icon;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.Selectable,
+                true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.PageTab;
+        }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        public bool IsActive
+        {
+            get => _active;
+            set { if (_active != value) { _active = value; Invalidate(); } }
+        }
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && _pressed) { _pressed = false; Invalidate(); } base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            g.Clear(BackColor);
+
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var radius = S(8);
+            if (_active)
+            {
+                ThemePainter.FillRounded(g, rect, radius, Theme.ModalAccentBadgeFill);
+                ThemePainter.DrawRounded(g, rect, radius, Theme.ModalAccentBadgeBorder, 1f);
+                var barH = Math.Max(10, Height - S(16));
+                var barRect = new Rectangle(S(4), (Height - barH) / 2, Math.Max(2, S(3)), barH);
+                ThemePainter.FillRounded(g, barRect, barRect.Width / 2, Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent);
+            }
+            else if (_hovered || _pressed)
+            {
+                ThemePainter.FillRounded(g, rect, radius, _pressed ? Theme.Pressed : Theme.Hover);
+            }
+
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(rect, -1, -1), radius, Theme.Accent, 1.5f);
+            }
+
+            var accentInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+            var iconInk = _active ? accentInk : (_hovered ? Theme.Text : Theme.TextMuted);
+            var textInk = _active ? Theme.Text : (_hovered ? Theme.Text : Theme.TextMuted);
+            var iconSize = S(16);
+            var iconRect = new Rectangle(S(14), (Height - iconSize) / 2, iconSize, iconSize);
+            Icons.Draw(g, _icon, iconRect, iconInk, 1.45f);
+
+            var textX = iconRect.Right + S(10);
+            var textRect = new Rectangle(textX, 0, Math.Max(1, Width - textX - S(8)), Height);
+            using var drawFont = _active ? new Font(Font, FontStyle.Bold) : null;
+            TextRenderer.DrawText(
+                g,
+                Text,
+                drawFont ?? Font,
+                textRect,
+                textInk,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    internal sealed class SettingsToggleSwitch : Control
+    {
+        private bool _checked;
+        private bool _hovered;
+        private bool _pressed;
+
+        public SettingsToggleSwitch()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.Selectable,
+                true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.CheckButton;
+        }
+
+        public bool Checked
+        {
+            get => _checked;
+            set { if (_checked != value) { _checked = value; Invalidate(); } }
+        }
+
+        public void PerformClick()
+        {
+            if (Enabled)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+            => new ToggleAccessibleObject(this);
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && _pressed) { _pressed = false; Invalidate(); } base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Space or Keys.Enter)
+            {
+                e.Handled = true;
+                PerformClick();
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            g.Clear(BackColor);
+
+            var track = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
+            var radius = track.Height / 2;
+            var trackFill = _checked
+                ? (_pressed ? Theme.Blend(Theme.Accent, Color.Black, 0.14) : _hovered ? Theme.Blend(Theme.Accent, Color.White, 0.08) : Theme.Accent)
+                : (_pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt);
+            var trackBorder = _checked ? Theme.Accent : (_hovered ? Theme.TextMuted : Theme.BorderStrong);
+
+            ThemePainter.FillRounded(g, track, radius, trackFill);
+            ThemePainter.DrawRounded(g, track, radius, trackBorder, 1f);
+
+            var pad = Math.Max(2, (int)Math.Round(track.Height * 0.14));
+            var knobSize = Math.Max(8, track.Height - pad * 2);
+            var knobX = _checked ? track.Right - pad - knobSize : track.Left + pad;
+            var knobY = track.Top + (track.Height - knobSize) / 2;
+            var knobColor = _checked ? Theme.AccentText : (_hovered ? Theme.Text : Theme.TextMuted);
+            using (var brush = new SolidBrush(knobColor))
+            {
+                g.FillEllipse(brush, knobX, knobY, knobSize, knobSize);
+            }
+
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), radius + 1, Theme.Accent, 1.5f);
+            }
+        }
+
+        private sealed class ToggleAccessibleObject : ControlAccessibleObject
+        {
+            private readonly SettingsToggleSwitch _owner;
+
+            public ToggleAccessibleObject(SettingsToggleSwitch owner) : base(owner) => _owner = owner;
+
+            public override AccessibleRole Role => AccessibleRole.CheckButton;
+
+            public override AccessibleStates State =>
+                base.State | (_owner.Checked ? AccessibleStates.Checked : AccessibleStates.None);
+
+            public override void DoDefaultAction() => _owner.PerformClick();
+        }
+    }
+
+    private sealed class OptionPillButton : Control
+    {
+        private bool _hovered;
+        private bool _pressed;
+        private bool _active;
+
+        public OptionPillButton()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.Selectable,
+                true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        public IconKind Icon { get; set; } = IconKind.None;
+
+        public bool IsActive
+        {
+            get => _active;
+            set { if (_active != value) { _active = value; Invalidate(); } }
+        }
+
+        public int MeasurePreferredWidth(float scale)
+        {
+            var s = scale > 0f ? scale : 1f;
+            var iconW = Icon == IconKind.None ? 0 : (int)Math.Round(14 * s) + (int)Math.Round(6 * s);
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            var textW = TextRenderer.MeasureText(Text ?? string.Empty, Font, Size.Empty, flags).Width;
+            return textW + iconW + (int)Math.Round(26 * s);
+        }
+
+        public void PerformClick()
+        {
+            if (Enabled)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+            => new PickerAccessibleObject(this, AccessibleRole.PushButton, PerformClick);
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && _pressed) { _pressed = false; Invalidate(); } base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                PerformClick();
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            g.Clear(BackColor);
+
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var radius = S(8);
+            var fill = _active
+                ? Theme.ModalAccentBadgeFill
+                : _pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt;
+            var border = _active
+                ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent)
+                : _hovered ? Theme.BorderStrong : Theme.Border;
+            var ink = _active
+                ? Theme.Text
+                : _hovered ? Theme.Text : Theme.TextMuted;
+
+            ThemePainter.FillRounded(g, rect, radius, fill);
+            ThemePainter.DrawRounded(g, rect, radius, border, _active ? 1.4f : 1f);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(rect, -2, -2), Math.Max(2, radius - 2), Theme.Accent, 1.4f);
+            }
+
+            const TextFormatFlags flags =
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            if (Icon != IconKind.None)
+            {
+                var iconSize = S(14);
+                var gap = S(6);
+                var textSize = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), flags);
+                var totalW = Math.Min(Width - S(16), iconSize + gap + textSize.Width);
+                var startX = Math.Max(S(10), (Width - totalW) / 2);
+                var iconInk = _active ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent) : ink;
+                Icons.Draw(g, Icon, new Rectangle(startX, (Height - iconSize) / 2, iconSize, iconSize), iconInk, 1.5f);
+                var textRect = new Rectangle(startX + iconSize + gap, 0, Math.Max(1, Width - (startX + iconSize + gap) - S(8)), Height);
+                TextRenderer.DrawText(g, Text, Font, textRect, ink, flags);
+            }
+            else
+            {
+                var textRect = new Rectangle(S(8), 0, Math.Max(1, Width - S(16)), Height);
+                TextRenderer.DrawText(
+                    g,
+                    Text,
+                    Font,
+                    textRect,
+                    ink,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
 }

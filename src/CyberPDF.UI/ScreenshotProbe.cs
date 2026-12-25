@@ -54,7 +54,9 @@ internal static class ScreenshotProbe
         bool updateNotice = false,
         int noticeScroll = 0,
         string? aboutState = null,
-        bool shortcutsDialog = false)
+        bool shortcutsDialog = false,
+        int? settingsSection = null,
+        string? settingsQuery = null)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -306,6 +308,17 @@ internal static class ScreenshotProbe
             if (modal is Controls.AboutDialog about && !string.IsNullOrWhiteSpace(aboutState))
             {
                 about.ApplyProbeUpdateState(aboutState);
+            }
+            if (modal is Controls.SettingsDialog settings)
+            {
+                if (settingsSection is int sec)
+                {
+                    settings.SetActiveSectionForTest(sec);
+                }
+                if (!string.IsNullOrEmpty(settingsQuery))
+                {
+                    settings.SetSearchQueryForTest(settingsQuery);
+                }
             }
             await Task.Delay(150);
             Application.DoEvents();

@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _selectToolButton = new();
     private readonly ToolButton _moreButton = new();
     private readonly ToolButton _themeButton = new();
+    private readonly BufferedPanel _titleBarSeparator = new();
     private readonly ToolButton _copyButton = new();
     private readonly ToolButton _highlightButton = new();
     private readonly ToolButton _bookmarkButton = new();
@@ -292,21 +293,37 @@ public sealed partial class MainWindow : Form
         _titleBar.MouseDown += TitleBarMouseDown;
         _titleBar.MouseDoubleClick += (_, _) => ToggleMaximize();
 
-        ConfigureWindowButton(_moreButton, IconKind.Dots, Strings.Get("MoreOptions"), ShowMoreMenu);
         ConfigureWindowButton(_themeButton, IconKind.ThemeDefault, Strings.Get("ChangeTheme"), CycleTheme);
+        ConfigureWindowButton(_settingsButton, IconKind.Settings, Strings.Get("Settings"), ShowSettingsDialog);
+        ConfigureWindowButton(_moreButton, IconKind.Dots, Strings.Get("MoreOptions"), ShowMoreMenu);
         ConfigureWindowButton(_minimizeButton, IconKind.Minimize, Strings.Get("Minimize"),
             () => WindowState = FormWindowState.Minimized);
         ConfigureWindowButton(_maximizeButton, IconKind.Maximize, Strings.Get("Maximize"), ToggleMaximize);
         ConfigureWindowButton(_closeButton, IconKind.Close, Strings.Get("CloseWindow"), Close);
         _closeButton.IsDanger = true;
 
+        _titleBarSeparator.Dock = DockStyle.Right;
+        _titleBarSeparator.Width = 13;
+        _titleBarSeparator.Height = TitleBarHeight;
+        _titleBarSeparator.BackColor = Theme.Bg;
+        _titleBarSeparator.TabStop = false;
+        _titleBarSeparator.Paint += (_, e) =>
+        {
+            var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+            var lineHeight = Math.Max(12, (int)Math.Round(18 * scale));
+            var x = _titleBarSeparator.Width / 2;
+            var y = (_titleBarSeparator.Height - lineHeight) / 2;
+            using var pen = new Pen(Theme.BorderStrong, 1f);
+            e.Graphics.DrawLine(pen, x, y, x, y + lineHeight);
+        };
+
         _titleBar.Controls.Add(_brandButton);
-        // Right-docked, the control added last sits closest to the edge, so the
-        // close button goes in last to keep the suite's minimize/maximize/close.
-        // The More button is added first so it sits left of that cluster, like
-        // the rest of the suite's titlebars.
-        _titleBar.Controls.Add(_moreButton);
+        // Right-docked controls lay out from last-added (rightmost) to first-added
+        // (leftmost), yielding: [Theme] [Settings] [More] | [Min] [Max] [Close].
         _titleBar.Controls.Add(_themeButton);
+        _titleBar.Controls.Add(_settingsButton);
+        _titleBar.Controls.Add(_moreButton);
+        _titleBar.Controls.Add(_titleBarSeparator);
         _titleBar.Controls.Add(_minimizeButton);
         _titleBar.Controls.Add(_maximizeButton);
         _titleBar.Controls.Add(_closeButton);
@@ -383,13 +400,6 @@ public sealed partial class MainWindow : Form
         ConfigureButton(_printButton, IconKind.Print, null, PrintDocument);
         ConfigureButton(_sidePanelButton, IconKind.SidePanel, null, ToggleSidePanel);
 
-        _settingsButton.Icon = IconKind.Settings;
-        _settingsButton.Dock = DockStyle.Right;
-        _settingsButton.Width = 42;
-        _settingsButton.BackColor = Theme.Surface;
-        _settingsButton.AccessibleName = Strings.Get("Settings");
-        _settingsButton.Click += (_, _) => ShowSettingsMenu();
-
         flow.Controls.Add(_openButton);
         flow.Controls.Add(_sidePanelButton);
         flow.Controls.Add(Separator());
@@ -415,7 +425,6 @@ public sealed partial class MainWindow : Form
         flow.Controls.Add(_printButton);
 
         _toolbar.Controls.Add(flow);
-        _toolbar.Controls.Add(_settingsButton);
     }
 
     private static Panel Separator() => new Panel
@@ -1132,7 +1141,7 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_searchButton, () => Strings.Get("Search"), () => "Ctrl+F");
         _toolTip.Attach(_saveAsButton, () => Strings.Get("SaveAs"), () => "Ctrl+S");
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
-        _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), null);
+        _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => "Ctrl+,");
         _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => "F4");
         _toolTip.Attach(_brandButton, () => Strings.Get("AboutTitle"), null);
         _toolTip.Attach(_themeButton, () => Strings.Get("ChangeTheme"), () => "Alt+T");
@@ -2946,7 +2955,7 @@ public sealed partial class MainWindow : Form
             lang => ApplyLanguage(lang),
             () => _store.Save(_settings),
             () => ShowAboutDialog());
-        ModalBackdrop.ShowDialog(this, dialog);
+        ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);
         if (dialog.ReplayOnboardingRequested)
         {
             ShowOnboarding(isReplay: true);
@@ -3029,21 +3038,41 @@ public sealed partial class MainWindow : Form
     }
 
     /// <summary>
-    /// The suite-standard titlebar More menu: Donate first, app actions, the
-    /// Help submenu (SUITE-TRAY-HELP.md order, omitting Donate which stays
-    /// first here) and Exit last, anchored under the titlebar button.
+    /// Builds the consolidated titlebar More menu items: Donate first,
+    /// document actions, quick language/settings access, the suite-standard
+    /// Help submenu (SUITE-TRAY-HELP.md order), and Exit last.
     /// </summary>
-    private void ShowMoreMenu()
+    internal IReadOnlyList<ContextMenuItem> BuildMoreMenuItems()
     {
-        var menu = ThemedContextMenu.Create(
+        var hasDoc = _document is not null;
+        return
+        [
             new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
+            new ContextMenuItem(Strings.Get("ReloadDocument"), ReloadDocument, IconKind.Reload, hasDoc),
+            new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc),
+            new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc),
+            new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc),
+            new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc),
+            ContextMenuItem.Separator(),
+            BuildLanguageMenu(),
+            new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings)
+            {
+                InputGestureText = "Ctrl+,",
+            },
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
             ContextMenuItem.Separator(),
-            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit));
+            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit),
+        ];
+    }
 
+    /// <summary>
+    /// The suite-standard titlebar More menu anchored under the titlebar button.
+    /// </summary>
+    private void ShowMoreMenu()
+    {
+        var menu = ThemedContextMenu.Create(BuildMoreMenuItems().ToArray());
         var anchor = _moreButton.PointToScreen(new Point(_moreButton.Width - menu.PreferredSize.Width, _moreButton.Height));
         menu.ShowClamped(anchor);
     }
@@ -3058,31 +3087,6 @@ public sealed partial class MainWindow : Form
         {
             Core.Diagnostics.AppLog.Error("Opening an external link failed", ex);
         }
-    }
-
-    private void ShowSettingsMenu()
-    {
-        var hasDoc = _document is not null;
-        var menu = ThemedContextMenu.Create(
-            new ContextMenuItem(Strings.Get("ReloadDocument"), ReloadDocument, IconKind.Reload, hasDoc),
-            new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc),
-            new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc),
-            new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc),
-            new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc),
-            ContextMenuItem.Separator(),
-            BuildLanguageMenu(),
-            ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings),
-            new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
-                new ContextMenuItem(Strings.Get("GitHubStar"), () => _ = StarFromMenuAsync(), IconKind.Star),
-                ContextMenuItem.Separator(),
-                CreateKeyboardShortcutsMenuItem(),
-                ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Gem)
-            ]));
-
-        var anchor = _settingsButton.PointToScreen(new Point(_settingsButton.Width - menu.PreferredSize.Width, _settingsButton.Height));
-        menu.ShowClamped(anchor);
     }
 
     /// <summary>
@@ -3200,7 +3204,10 @@ public sealed partial class MainWindow : Form
         _titleLabel.BackColor = Theme.Bg;
         _titleLabel.ForeColor = Theme.Text;
         _moreButton.BackColor = Theme.Bg;
+        _settingsButton.BackColor = Theme.Bg;
         _themeButton.BackColor = Theme.Bg;
+        _titleBarSeparator.BackColor = Theme.Bg;
+        _titleBarSeparator.Invalidate();
         _minimizeButton.BackColor = Theme.Bg;
         _maximizeButton.BackColor = Theme.Bg;
         _closeButton.BackColor = Theme.Bg;
@@ -3255,12 +3262,11 @@ public sealed partial class MainWindow : Form
         _darkPageButton.Invalidate();
         _saveAsButton.Invalidate();
         _printButton.Invalidate();
-        _settingsButton.BackColor = Theme.Surface;
-        _settingsButton.Invalidate();
         _tabStrip.BackColor = Theme.Bg;
         _tabStrip.Invalidate();
         _brandButton.Invalidate();
         _moreButton.Invalidate();
+        _settingsButton.Invalidate();
         _themeButton.Invalidate();
         _minimizeButton.Invalidate();
         _maximizeButton.Invalidate();
@@ -3553,7 +3559,7 @@ public sealed partial class MainWindow : Form
         var scale = DeviceDpi / 96f;
         var margin = (int)Math.Round(10 * scale);
         var minLeft = _brandButton.Right + margin;
-        var maxRight = _moreButton.Left - margin;
+        var maxRight = _themeButton.Left - margin;
         var available = Math.Max(40, maxRight - minLeft);
         var symmetricHalf = Math.Max(20, Math.Min(_titleBar.Width / 2 - minLeft, maxRight - _titleBar.Width / 2));
 
@@ -4034,7 +4040,6 @@ public sealed partial class MainWindow : Form
         PositionTitleLabel();
         _tabStrip.Height = (int)Math.Round(32 * scale);
         _toolbar.Height = (int)Math.Round(ToolbarHeight * scale);
-        _settingsButton.Width = (int)Math.Round(42 * scale);
         _statusBar.Height = (int)Math.Round(StatusBarHeight * scale);
         _prevPageButton.Width = (int)Math.Round(28 * scale);
         _nextPageButton.Width = (int)Math.Round(28 * scale);
@@ -4064,7 +4069,12 @@ public sealed partial class MainWindow : Form
         _pageLabel.Width = ComputePageLabelWidth();
 
         var titleHeight = (int)Math.Round(TitleBarHeight * scale);
-        foreach (var windowButton in new[] { _moreButton, _themeButton, _minimizeButton, _maximizeButton, _closeButton })
+        foreach (var utilityButton in new[] { _themeButton, _settingsButton, _moreButton })
+        {
+            utilityButton.Size = new Size((int)Math.Round(38 * scale), titleHeight);
+        }
+        _titleBarSeparator.Size = new Size((int)Math.Round(13 * scale), titleHeight);
+        foreach (var windowButton in new[] { _minimizeButton, _maximizeButton, _closeButton })
         {
             windowButton.Size = new Size((int)Math.Round(46 * scale), titleHeight);
         }

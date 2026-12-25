@@ -139,6 +139,13 @@ internal static class Program
             var aboutState = aboutStateArg?.Substring("--about-state=".Length);
             var closeDialog = args.Any(a => a.Equals("--close-modal", StringComparison.OrdinalIgnoreCase));
             var settingsDialog = args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase));
+            var settingsSectionArg = args.FirstOrDefault(a => a.StartsWith("--settings-section=", StringComparison.OrdinalIgnoreCase));
+            int? settingsSection = settingsSectionArg is not null
+                && int.TryParse(settingsSectionArg.AsSpan("--settings-section=".Length), CultureInfo.InvariantCulture, out var parsedSection)
+                    ? parsedSection
+                    : null;
+            var settingsQueryArg = args.FirstOrDefault(a => a.StartsWith("--settings-query=", StringComparison.OrdinalIgnoreCase));
+            var settingsQuery = settingsQueryArg?.Substring("--settings-query=".Length);
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -170,7 +177,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery);
                 window.Close();
             };
         }
