@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CyberGems/CyberPDF">
-    <img src="https://cybergems.org/banners/es/cyberpdf.png" alt="Lector de PDF rápido y ligero sobre PDFium" />
+    <img src="https://cybergems.org/banners/es/cyberpdf.png" alt="Lector de PDF rápido y ligero para Windows" />
   </a>
 </p>
 
@@ -61,7 +61,7 @@
 
 ## 👋 Introducción
 
-CyberPDF es un lector de PDF nativo para Windows basado en el motor PDFium de Chromium. Abre varios documentos en pestañas, genera las páginas en franjas directamente en el mapa de bits de la ventana y conserva por documento los resaltados, marcadores, página, zoom y rotación.
+CyberPDF es un lector de PDF rápido y nativo para Windows. Abre varios documentos en pestañas, se mantiene fluido incluso con archivos grandes y conserva por documento los resaltados, marcadores, página, zoom y rotación.
 
 Tres temas con 10 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
 
@@ -83,7 +83,7 @@ Consulta la galería completa de capturas en [cybergems.org](https://cybergems.o
 
 ## 📕 ¿Por qué CyberPDF?
 
-Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF mantiene el acceso directo a PDFium e incluye pestañas, resaltados de texto, marcadores personales, búsqueda, impresión y enlaces clicables.
+Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF se mantiene rápido y ligero e incluye pestañas, resaltados de texto, marcadores personales, búsqueda, impresión y enlaces clicables.
 
 El motor pinta directamente en el mapa de bits que dibuja la ventana, las páginas se generan en franjas horizontales, un único hilo serializado atiende todas las peticiones, solo se dibuja lo visible y los renders obsoletos se descartan en cuanto cambia el zoom o el tamaño.
 

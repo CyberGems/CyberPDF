@@ -236,4 +236,80 @@ public sealed class WindowRestoreAndAboutTests
         Assert.Contains("ShowAboutDialog(autoCheckUpdates: true)", updatesSource, StringComparison.Ordinal);
         Assert.DoesNotContain("MessageBox.Show", updatesSource, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void TryResolveStoredBoundsClampsOffScreenAndPreservesSecondaryMonitor()
+    {
+        var areas = new[]
+        {
+            new Rectangle(0, 0, 1920, 1032),
+            new Rectangle(-1811, 0, 1811, 1080),
+        };
+
+        var ok = MainWindow.TryResolveStoredBounds(-1811, 304, 1811, 967, areas, out var resolved);
+        Assert.True(ok);
+        Assert.Equal(new Rectangle(-1811, 113, 1811, 967), resolved);
+
+        var disconnected = MainWindow.TryResolveStoredBounds(5000, 100, 1000, 700, areas, out _);
+        Assert.False(disconnected);
+
+        var tooSmall = MainWindow.TryResolveStoredBounds(100, 100, 400, 300, areas, out _);
+        Assert.False(tooSmall);
+    }
+
+    [Fact]
+    public void ComputeWindowPersistencePreservesMaximizedWhenMinimizedAndUsesLastNormalBounds()
+    {
+        var lastNormal = new Rectangle(-1600, 120, 1280, 820);
+        var (maximized, bounds) = MainWindow.ComputeWindowPersistence(
+            FormWindowState.Minimized,
+            new Rectangle(-32000, -32000, 160, 28),
+            lastNormal,
+            Rectangle.Empty,
+            FormWindowState.Maximized,
+            placementRestoreToMaximized: false);
+
+        Assert.True(maximized);
+        Assert.Equal(lastNormal, bounds);
+
+        var (normalMaximized, normalBounds) = MainWindow.ComputeWindowPersistence(
+            FormWindowState.Normal,
+            new Rectangle(100, 80, 1024, 720),
+            lastNormal,
+            Rectangle.Empty,
+            FormWindowState.Maximized,
+            placementRestoreToMaximized: false);
+
+        Assert.False(normalMaximized);
+        Assert.Equal(new Rectangle(100, 80, 1024, 720), normalBounds);
+    }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("pt-BR")]
+    public void AboutDescDoesNotMentionPdfiumInAnyShippedLocale(string locale)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? repoRoot = null;
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
+            {
+                repoRoot = dir.FullName;
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(repoRoot);
+
+        var path = Path.Combine(repoRoot!, "src", "CyberPDF.Common", "I18n", "Locales", $"{locale}.json");
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var aboutDesc = doc.RootElement.GetProperty("AboutDesc").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(aboutDesc));
+        Assert.DoesNotContain("PDFium", aboutDesc!, StringComparison.OrdinalIgnoreCase);
+    }
 }

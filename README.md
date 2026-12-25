@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CyberGems/CyberPDF">
-    <img src="https://cybergems.org/banners/cyberpdf.png" alt="Fast, lightweight PDF reader on PDFium" />
+    <img src="https://cybergems.org/banners/cyberpdf.png" alt="Fast, lightweight PDF reader for Windows" />
   </a>
 </p>
 
@@ -61,7 +61,7 @@
 
 ## 👋 Introduction
 
-CyberPDF is a native Windows PDF reader built around Chromium's PDFium engine. It opens multiple documents in tabs, renders pages in bands straight into the window bitmap, and keeps highlights, bookmarks, page position, zoom and rotation per document.
+CyberPDF is a fast, native PDF reader for Windows. It opens multiple documents in tabs, stays responsive even on large files, and keeps highlights, bookmarks, page position, zoom and rotation per document.
 
 Three themes with 10 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
 
@@ -83,7 +83,7 @@ See the full screenshot gallery on [cybergems.org](https://cybergems.org/apps/cy
 
 ## 📕 Why CyberPDF?
 
-Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF keeps the direct PDFium path and still includes tabs, text highlights, personal bookmarks, search, printing and clickable links.
+Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF stays fast and lightweight while still including tabs, text highlights, personal bookmarks, search, printing and clickable links.
 
 The engine paints straight into the bitmap the window draws, pages render in horizontal bands, one serialized render thread serves every request, only visible pages are drawn, and stale renders are dropped as soon as zoom or size changes.
 

@@ -15,10 +15,27 @@ internal static class ModalBackdrop
 
     private static readonly Dictionary<Form, BackdropForm> ActiveBackdrops = [];
 
-    internal static DialogResult ShowDialog(Form owner, Form dialog)
+    internal static DialogResult ShowDialog(Form owner, Form dialog, bool closeOnBackdropClick = false)
     {
         using var backdrop = (BackdropForm)CreateBackdrop(owner);
         backdrop.StartCloaked = true;
+        if (closeOnBackdropClick)
+        {
+            backdrop.CloseOnClick = true;
+            backdrop.OnBackdropClicked = () =>
+            {
+                if (!dialog.IsDisposed && dialog.Visible)
+                {
+                    dialog.BeginInvoke(() =>
+                    {
+                        if (!dialog.IsDisposed)
+                        {
+                            dialog.Close();
+                        }
+                    });
+                }
+            };
+        }
         ActiveBackdrops[dialog] = backdrop;
 
         EventHandler shownFallback = (_, _) =>
@@ -101,6 +118,9 @@ internal static class ModalBackdrop
     private sealed class BackdropForm : Form
     {
         private const int WmMouseActivate = 0x0021;
+        private const int WmSetCursor = 0x0020;
+        private const int WmLButtonDown = 0x0201;
+        private const int WmRButtonDown = 0x0204;
         private const int MaNoActivate = 3;
 
         private readonly Form _owner;
@@ -121,6 +141,10 @@ internal static class ModalBackdrop
         }
 
         internal bool StartCloaked { get; set; }
+
+        internal bool CloseOnClick { get; set; }
+
+        internal Action? OnBackdropClicked { get; set; }
 
         internal bool IsCloaked => _cloaked;
 
@@ -166,6 +190,21 @@ internal static class ModalBackdrop
 
         protected override void WndProc(ref Message m)
         {
+            if (CloseOnClick && m.Msg == WmSetCursor)
+            {
+                var mouseMsg = (int)((m.LParam.ToInt64() >> 16) & 0xFFFF);
+                if (mouseMsg is WmLButtonDown or WmRButtonDown)
+                {
+                    OnBackdropClicked?.Invoke();
+                    m.Result = (IntPtr)1;
+                    return;
+                }
+            }
+            if (CloseOnClick && m.Msg is WmLButtonDown or WmRButtonDown)
+            {
+                OnBackdropClicked?.Invoke();
+                return;
+            }
             if (m.Msg == WmMouseActivate)
             {
                 m.Result = (IntPtr)MaNoActivate;
