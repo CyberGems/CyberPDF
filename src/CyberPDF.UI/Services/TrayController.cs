@@ -17,6 +17,7 @@ public sealed class TrayController : IDisposable
 {
     internal const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
     internal const string ReleasesUrl = $"{RepoUrl}/releases";
+    internal const string ChangelogUrl = $"{RepoUrl}/blob/main/CHANGELOG.md";
     internal const string WebsiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{WebsiteUrl}/#apps";
     internal const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
@@ -206,33 +207,36 @@ public sealed class TrayController : IDisposable
                 recentsFlyout));
         }
 
-        var helpRows = new List<TrayMenuRow>
-        {
-            TrayMenuRow.Action(Strings.Get("GitHubStar"), IconKind.Star, () => _ = StarFromTrayAsync()),
-            TrayMenuRow.Separator(),
-            TrayMenuRow.Action(Strings.Get("TrayHelp"), IconKind.BookOpen, () => OpenExternal(Strings.Get("DocsUrl"))),
-        };
+        // Fixed order per SUITE-TRAY-HELP.md: shortcuts, docs, FAQ, changelog,
+        // report, diagnostics, separator, star, website, donate, separator,
+        // pin, separator, updates, about.
+        var helpRows = new List<TrayMenuRow>();
         if (_onShortcuts is not null)
         {
-            helpRows.Add(TrayMenuRow.Action(Strings.Get("ShortcutsSheetTitle"), IconKind.Help, _onShortcuts));
+            helpRows.Add(TrayMenuRow.Action(Strings.Get("ShortcutsSheetTitle"), IconKind.Keyboard, _onShortcuts));
         }
         helpRows.AddRange(
         [
+            TrayMenuRow.Action(Strings.Get("TrayOnlineDocs"), IconKind.BookOpen, () => OpenExternal(Strings.Get("DocsUrl"))),
             TrayMenuRow.Action(Strings.Get("TrayFaq"), IconKind.Help, () => OpenExternal(Strings.Get("FaqUrl"))),
-            TrayMenuRow.Action(Strings.Get("TrayChangelog"), IconKind.Tag, () => OpenExternal(ReleasesUrl)),
+            TrayMenuRow.Action(Strings.Get("TrayChangelog"), IconKind.Tag, () => OpenExternal(ChangelogUrl)),
+            TrayMenuRow.Action(Strings.Get("TrayReportIssue"), IconKind.Bug, () => OpenExternal($"{RepoUrl}/issues")),
+            TrayMenuRow.Action(Strings.Get("TrayCopyDiagnosticInfo"), IconKind.Copy, CopyDiagnosticsToClipboard),
             TrayMenuRow.Separator(),
-            TrayMenuRow.Action(Strings.Get("TrayWebsite"), IconKind.Gem, () => OpenExternal(WebsiteUrl)),
+            TrayMenuRow.Action(Strings.Get("GitHubStar"), IconKind.Star, () => _ = StarFromTrayAsync()),
+            TrayMenuRow.Action(Strings.Get("TrayOfficialWebsite"), IconKind.Gem, () => OpenExternal(WebsiteUrl)),
             TrayMenuRow.Action(Strings.Get("TrayDonate"), IconKind.Heart, () => OpenExternal(DonateUrl), heartAccent: true),
-            TrayMenuRow.Action(Strings.Get("TrayGitHub"), IconKind.GitHub, () => OpenExternal(RepoUrl)),
             TrayMenuRow.Separator(),
-            TrayMenuRow.Action(Strings.Get("TrayPinIcon"), IconKind.Pin, () => ShowTrayPinTip(automatic: false)),
+            TrayMenuRow.Action(Strings.Get("TrayKeepVisibleInTray"), IconKind.Pin, () => ShowTrayPinTip(automatic: false)),
+            TrayMenuRow.Separator(),
             TrayMenuRow.Action(Strings.Get("TrayCheckUpdates"), IconKind.Reload, _onCheckUpdates),
             TrayMenuRow.Action(Strings.Get("TrayAbout"), IconKind.Info, () => _onAbout(false)),
         ]);
         var helpFlyout = new TrayFlyoutModel(
             id: "help",
             width: TrayMenuMetrics.HelpFlyoutWidth,
-            rows: helpRows);
+            rows: helpRows,
+            autoSizeWidth: true);
 
         // Gate: persisted preference, re-read so a Settings change applies
         // without restarting. When off, neither the entry nor the flyout is
@@ -270,6 +274,7 @@ public sealed class TrayController : IDisposable
             TrayMenuRow.Action(Strings.Get("TrayOpenPdf"), IconKind.Open, _onShowAndOpen),
             TrayMenuRow.Action(Strings.Get("TraySettings"), IconKind.Settings, _onSettings),
             TrayMenuRow.Separator(),
+            TrayMenuRow.Section(Strings.Get("TrayRecentsSection")),
         };
         rows.AddRange(recentRows);
         var tailRows = new List<TrayMenuRow>
@@ -398,6 +403,27 @@ public sealed class TrayController : IDisposable
     }
 
 
+
+    /// <summary>Copies the same diagnostic block the About dialog offers.</summary>
+    private static void CopyDiagnosticsToClipboard()
+    {
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine, new[]
+            {
+                $"CyberPDF {AppVersion.Format()}",
+                $".NET: {Environment.Version}",
+                $"OS: {Environment.OSVersion.VersionString} ({RuntimeInformation.OSArchitecture})",
+                $"Locale: {Strings.Current.NativeName} ({Strings.Current.Code})",
+                $"Theme: {Theme.CurrentTheme}",
+                "Renderer: PDFium",
+            }));
+        }
+        catch (ExternalException)
+        {
+            // Clipboard held by another process; skip without interrupting.
+        }
+    }
 
     private static async Task StarFromTrayAsync()
     {

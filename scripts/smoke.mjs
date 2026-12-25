@@ -235,6 +235,19 @@ check(
   "no close-then-dispose of the tray pin tip field",
   !/_trayPinTipForm\.Close\(\);\s*_trayPinTipForm\.Dispose\(\)/.test(traySource)
 );
+check(
+  "tray Help flyout follows suite standard keys, changelog URL, keyboard icon and auto-width",
+  traySource.includes("TrayOnlineDocs")
+    && traySource.includes("TrayFaq")
+    && traySource.includes("TrayChangelog")
+    && traySource.includes("TrayReportIssue")
+    && traySource.includes("TrayCopyDiagnosticInfo")
+    && traySource.includes("TrayOfficialWebsite")
+    && traySource.includes("TrayKeepVisibleInTray")
+    && traySource.includes("ChangelogUrl")
+    && traySource.includes("IconKind.Keyboard")
+    && traySource.includes("autoSizeWidth: true")
+);
 
 // The publish folder doubles as the portable ZIP source and the installer
 // source. The portable marker must ship in the ZIP but never in an installed
