@@ -73,4 +73,94 @@ public sealed class WindowRestoreAndAboutTests
             Theme.Apply(prevTheme, prevTint);
         }
     }
+
+    [Theory]
+    [InlineData("available", AppTheme.Default)]
+    [InlineData("available", AppTheme.Gray)]
+    [InlineData("available", AppTheme.Light)]
+    [InlineData("uptodate", AppTheme.Default)]
+    [InlineData("uptodate", AppTheme.Gray)]
+    [InlineData("uptodate", AppTheme.Light)]
+    [InlineData("checking", AppTheme.Default)]
+    [InlineData("error", AppTheme.Default)]
+    public void AboutDialogProbeUpdateStatesExpandAndRenderCleanly(string state, AppTheme theme)
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        try
+        {
+            Theme.Apply(theme, AccentTints.Cyan);
+            using var dialog = new AboutDialog(autoCheckUpdates: false, showSuiteRecommendations: true);
+            var idleHeight = dialog.ClientSize.Height;
+
+            dialog.ApplyProbeUpdateState(state);
+            Assert.True(
+                dialog.ClientSize.Height > idleHeight,
+                $"Expected state '{state}' height ({dialog.ClientSize.Height}) > idle ({idleHeight}).");
+
+            using var bmp = new Bitmap(dialog.ClientSize.Width, dialog.ClientSize.Height);
+            dialog.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+
+            var centerPixel = bmp.GetPixel(bmp.Width / 2, bmp.Height / 2);
+            Assert.Equal(255, centerPixel.A);
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint);
+        }
+    }
+
+    [Theory]
+    [InlineData(AppTheme.Default)]
+    [InlineData(AppTheme.Gray)]
+    [InlineData(AppTheme.Light)]
+    public void CloseConfirmDialogRendersCleanlyInAllThemes(AppTheme theme)
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        try
+        {
+            Theme.Apply(theme, AccentTints.Cyan);
+            using var dialog = new CloseConfirmDialog();
+            Assert.True(dialog.ClientSize.Width > 300);
+            Assert.True(dialog.ClientSize.Height > 200);
+
+            using var bmp = new Bitmap(dialog.ClientSize.Width, dialog.ClientSize.Height);
+            dialog.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+
+            var centerPixel = bmp.GetPixel(bmp.Width / 2, bmp.Height / 2);
+            Assert.Equal(255, centerPixel.A);
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint);
+        }
+    }
+
+    [Theory]
+    [InlineData(AppTheme.Default)]
+    [InlineData(AppTheme.Gray)]
+    [InlineData(AppTheme.Light)]
+    public void KeyboardShortcutsDialogRendersCleanlyInAllThemes(AppTheme theme)
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        try
+        {
+            Theme.Apply(theme, AccentTints.Cyan);
+            using var dialog = new KeyboardShortcutsDialog();
+            Assert.True(dialog.ClientSize.Width > 400);
+            Assert.True(dialog.ClientSize.Height > 300);
+
+            using var bmp = new Bitmap(dialog.ClientSize.Width, dialog.ClientSize.Height);
+            dialog.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+
+            var centerPixel = bmp.GetPixel(bmp.Width / 2, bmp.Height / 2);
+            Assert.Equal(255, centerPixel.A);
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint);
+        }
+    }
 }

@@ -5,17 +5,54 @@ namespace CyberPDF.UI.Services;
 /// <summary>
 /// Dims the owner window behind a modal dialog, matching the suite modal veil:
 /// the background drops in contrast while the dialog stays crisp. The veil is a
-/// borderless layered window owned by the main window, shown just before the
-/// modal and closed with it. It never activates or takes input.
+/// borderless layered window owned by the main window, cloaked until the paired
+/// dialog finishes painting so both appear and disappear on the same DWM frame.
 /// </summary>
 internal static class ModalBackdrop
 {
     internal const double DarkDimOpacity = 0.52;
     internal const double LightDimOpacity = 0.36;
 
+    private static readonly Dictionary<Form, BackdropForm> ActiveBackdrops = [];
+
     internal static DialogResult ShowDialog(Form owner, Form dialog)
     {
-        using var backdrop = CreateBackdrop(owner);
+        using var backdrop = (BackdropForm)CreateBackdrop(owner);
+        backdrop.StartCloaked = true;
+        ActiveBackdrops[dialog] = backdrop;
+
+        EventHandler shownFallback = (_, _) =>
+        {
+            if (!backdrop.IsDisposed && backdrop.IsCloaked)
+            {
+                backdrop.Uncloak();
+                DwmWindow.Flush();
+            }
+        };
+
+        FormClosingEventHandler closingSync = (_, e) =>
+        {
+            if (e.Cancel)
+            {
+                return;
+            }
+            if (dialog.IsHandleCreated && !dialog.IsDisposed)
+            {
+                DwmWindow.TrySetCloaked(dialog.Handle, true);
+            }
+            if (!backdrop.IsDisposed)
+            {
+                backdrop.Cloak();
+            }
+            DwmWindow.Flush();
+            if (!backdrop.IsDisposed && backdrop.Visible)
+            {
+                backdrop.Hide();
+            }
+        };
+
+        dialog.Shown += shownFallback;
+        dialog.FormClosing += closingSync;
         backdrop.Show(owner);
         try
         {
@@ -23,8 +60,30 @@ internal static class ModalBackdrop
         }
         finally
         {
+            dialog.Shown -= shownFallback;
+            dialog.FormClosing -= closingSync;
+            ActiveBackdrops.Remove(dialog);
             backdrop.Close();
         }
+    }
+
+    /// <summary>
+    /// Reveals a cloaked modal dialog and its paired backdrop veil together on
+    /// the same DWM frame so neither leads the other.
+    /// </summary>
+    internal static void RevealWithDialog(Form dialog)
+    {
+        if (ActiveBackdrops.TryGetValue(dialog, out var backdrop)
+            && !backdrop.IsDisposed
+            && backdrop.IsHandleCreated)
+        {
+            backdrop.Uncloak();
+        }
+        if (dialog.IsHandleCreated && !dialog.IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(dialog.Handle, false);
+        }
+        DwmWindow.Flush();
     }
 
     internal static Form CreateBackdrop(Form owner)
@@ -45,6 +104,7 @@ internal static class ModalBackdrop
         private const int MaNoActivate = 3;
 
         private readonly Form _owner;
+        private bool _cloaked;
 
         public BackdropForm(Form owner)
         {
@@ -60,6 +120,10 @@ internal static class ModalBackdrop
             owner.Resize += FollowOwner;
         }
 
+        internal bool StartCloaked { get; set; }
+
+        internal bool IsCloaked => _cloaked;
+
         protected override bool ShowWithoutActivation => true;
 
         protected override CreateParams CreateParams
@@ -71,6 +135,33 @@ internal static class ModalBackdrop
                 cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW
                 return cp;
             }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+            if (StartCloaked)
+            {
+                _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+            }
+        }
+
+        internal void Cloak()
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+            }
+        }
+
+        internal void Uncloak()
+        {
+            if (_cloaked && IsHandleCreated && !IsDisposed)
+            {
+                DwmWindow.TrySetCloaked(Handle, false);
+            }
+            _cloaked = false;
         }
 
         protected override void WndProc(ref Message m)
@@ -95,6 +186,7 @@ internal static class ModalBackdrop
         {
             if (disposing)
             {
+                Uncloak();
                 _owner.Move -= FollowOwner;
                 _owner.Resize -= FollowOwner;
             }

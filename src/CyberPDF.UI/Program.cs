@@ -135,8 +135,11 @@ internal static class Program
         {
             var withSelection = args.Any(a => a.Equals("--select", StringComparison.OrdinalIgnoreCase));
             var aboutDialog = args.Any(a => a.Equals("--about", StringComparison.OrdinalIgnoreCase));
+            var aboutStateArg = args.FirstOrDefault(a => a.StartsWith("--about-state=", StringComparison.OrdinalIgnoreCase));
+            var aboutState = aboutStateArg?.Substring("--about-state=".Length);
             var closeDialog = args.Any(a => a.Equals("--close-modal", StringComparison.OrdinalIgnoreCase));
             var settingsDialog = args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase));
+            var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
             var searchTerm = searchArg?.Substring("--search=".Length);
@@ -167,7 +170,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog);
                 window.Close();
             };
         }

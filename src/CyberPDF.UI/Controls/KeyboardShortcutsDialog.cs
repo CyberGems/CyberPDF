@@ -1,5 +1,7 @@
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
@@ -14,32 +16,38 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class KeyboardShortcutsDialog : Form
 {
-    private const int DesignWidth = 640;
-    private const int DesignHeight = 600;
-    private const int HeaderHeight = 58;
-    private const int SearchBarHeight = 52;
-    private const int FooterHeight = 56;
+    private const int DesignWidth = 660;
+    private const int DesignHeight = 620;
+    private const int CardRadius = 14;
+    private const int HeaderHeight = 74;
+    private const int SearchBarHeight = 56;
+    private const int FooterHeight = 58;
     private const int BodyPaddingX = 24;
 
     private readonly IReadOnlyList<ShortcutGroup> _allGroups;
     private readonly ThemedToolTip _toolTip = new();
 
     private readonly BufferedPanel _header = new();
-    private readonly Label _titleLabel = new();
-    private readonly Label _subtitleLabel = new();
-    private readonly ToolButton _closeButton = new();
+    private readonly CloseIconButton _closeButton = new();
 
     private readonly BufferedPanel _searchBar = new();
     private readonly BufferedPanel _searchHost = new();
     private readonly UndoableTextBox _searchField = new();
-    private readonly ToolButton _searchClearButton = new();
+    private readonly CloseIconButton _searchClearButton = new();
 
     private readonly ShortcutsListPanel _listPanel = new();
 
     private readonly BufferedPanel _footer = new();
     private readonly KeyHintButton _footerCloseButton = new();
 
+    private Font? _titleFont;
+    private Font? _subtitleFont;
+    private Font? _searchFont;
+    private Font? _footerFont;
+
     private IReadOnlyList<ShortcutGroup> _visibleGroups;
+    private float _scale = 1f;
+    private bool _scaleInitialized;
     private bool _cloaked;
 
     public KeyboardShortcutsDialog()
@@ -52,20 +60,21 @@ public sealed class KeyboardShortcutsDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Theme.Bg;
+        ForeColor = Theme.Text;
         DoubleBuffered = true;
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer
-            | ControlStyles.UserPaint,
+            | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw,
             true);
         KeyPreview = true;
         AccessibleRole = AccessibleRole.Dialog;
         AccessibleName = Strings.Get("ShortcutsSheetTitle");
 
-        ClientSize = new Size(DesignWidth, DesignHeight);
+        _scale = ResolveInitialScale();
 
         SuspendLayout();
         BuildHeader();
@@ -78,6 +87,9 @@ public sealed class KeyboardShortcutsDialog : Form
         Controls.Add(_header);
         Controls.Add(_footer);
 
+        RebuildFonts();
+        RebuildLayout();
+        _listPanel.SetGroups(_visibleGroups);
         RefreshContent();
         ResumeLayout(false);
     }
@@ -98,8 +110,52 @@ public sealed class KeyboardShortcutsDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        if (!_scaleInitialized)
+        {
+            _scaleInitialized = true;
+            var resolved = ResolveCurrentScale();
+            if (Math.Abs(resolved - _scale) > 0.01f)
+            {
+                _scale = resolved;
+                RebuildFonts();
+                RebuildLayout();
+            }
+        }
         DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
         _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var resolved = ResolveCurrentScale();
+        if (Math.Abs(resolved - _scale) > 0.01f)
+        {
+            _scale = resolved;
+            RebuildFonts();
+            RebuildLayout();
+            if (Owner is { IsDisposed: false })
+            {
+                var ownerCenter = new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2);
+                Location = new Point(ownerCenter.X - Width / 2, ownerCenter.Y - Height / 2);
+            }
+        }
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        var newScale = e.DeviceDpiNew > 0 ? e.DeviceDpiNew / 96f : ResolveCurrentScale();
+        if (Math.Abs(newScale - _scale) <= 0.01f)
+        {
+            return;
+        }
+        _scale = newScale;
+        RebuildFonts();
+        RebuildLayout();
+        Invalidate(true);
     }
 
     protected override void OnShown(EventArgs e)
@@ -115,7 +171,7 @@ public sealed class KeyboardShortcutsDialog : Form
         }
         finally
         {
-            UncloakIfNeeded();
+            RevealModal();
         }
         ActiveControl = _searchField;
         FocusSearch();
@@ -128,6 +184,15 @@ public sealed class KeyboardShortcutsDialog : Form
         }));
     }
 
+    private void RevealModal()
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ModalBackdrop.RevealWithDialog(this);
+        }
+        _cloaked = false;
+    }
+
     private void UncloakIfNeeded()
     {
         if (_cloaked && IsHandleCreated && !IsDisposed)
@@ -137,77 +202,239 @@ public sealed class KeyboardShortcutsDialog : Form
         _cloaked = false;
     }
 
+    private float ResolveInitialScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        try
+        {
+            return TrayMenuChrome.ResolveMonitorScale(Cursor.Position, fallback);
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private float ResolveCurrentScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : _scale;
+        var point = Owner is { IsDisposed: false }
+            ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+            : Cursor.Position;
+        return TrayMenuChrome.ResolveMonitorScale(point, fallback);
+    }
+
+    private int S(int px) => (int)Math.Round(px * _scale);
+
+    private void RebuildFonts()
+    {
+        DisposeFonts();
+        _titleFont = new Font("Segoe UI", 15.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _subtitleFont = new Font("Segoe UI", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _searchFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _footerFont = new Font("Segoe UI Semibold", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        _searchField.Font = _searchFont;
+        _footerCloseButton.Font = _footerFont;
+        _closeButton.ScaleFactor = _scale;
+        _searchClearButton.ScaleFactor = _scale;
+        _listPanel.ApplyScale(_scale);
+    }
+
+    private void DisposeFonts()
+    {
+        _titleFont?.Dispose();
+        _subtitleFont?.Dispose();
+        _searchFont?.Dispose();
+        _footerFont?.Dispose();
+        _titleFont = null;
+        _subtitleFont = null;
+        _searchFont = null;
+        _footerFont = null;
+    }
+
+    private void RebuildLayout()
+    {
+        var width = S(DesignWidth);
+        var height = S(DesignHeight);
+        try
+        {
+            var point = Owner is { IsDisposed: false }
+                ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+                : Cursor.Position;
+            var area = Screen.FromPoint(point).WorkingArea;
+            height = Math.Min(height, Math.Max(S(420), area.Height - S(48)));
+        }
+        catch
+        {
+            // Keep design height if screen metrics are unavailable.
+        }
+
+        Padding = new Padding(1);
+        var sizeChanged = ClientSize.Width != width || ClientSize.Height != height;
+        ClientSize = new Size(width, height);
+
+        var closeSize = S(28);
+        var innerW = Math.Max(120, width - 2);
+        var tileSize = S(32);
+        var textX = S(BodyPaddingX) - 1 + tileSize + S(12);
+        var closeLeft = Math.Max(0, innerW - S(16) - closeSize);
+        var textW = Math.Max(80, closeLeft - textX - S(10));
+        var subHeight = _subtitleFont is null
+            ? S(24)
+            : TextRenderer.MeasureText(
+                Strings.Get("ShortcutsSheetSubtitle"),
+                _subtitleFont,
+                new Size(textW, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+        _header.Height = Math.Max(S(HeaderHeight), S(34) + subHeight + S(12));
+        _closeButton.Bounds = new Rectangle(closeLeft, S(16), closeSize, closeSize);
+
+        _searchBar.Height = S(SearchBarHeight);
+        PositionSearchHost();
+
+        _footer.Height = S(FooterHeight);
+        LayoutFooter();
+
+        if (IsHandleCreated && sizeChanged)
+        {
+            TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+        }
+    }
+
+    private void PositionSearchHost()
+    {
+        var pad = S(BodyPaddingX);
+        var hostWidth = Math.Max(120, _searchBar.ClientSize.Width - pad * 2);
+        var hostHeight = S(36);
+        _searchHost.Bounds = new Rectangle(pad, (_searchBar.ClientSize.Height - hostHeight) / 2, hostWidth, hostHeight);
+        var innerPadY = Math.Max(4, (hostHeight - (int)Math.Ceiling(_searchFont?.GetHeight() ?? 16f)) / 2);
+        _searchHost.Padding = new Padding(S(34), innerPadY, S(34), Math.Max(2, innerPadY - 1));
+        PositionSearchClearButton();
+    }
+
     private void BuildHeader()
     {
         _header.Dock = DockStyle.Top;
-        _header.Height = HeaderHeight;
         _header.MouseDown += TitleBarMouseDown;
+        _header.Resize += (_, _) =>
+        {
+            var closeSize = S(28);
+            _closeButton.Bounds = new Rectangle(Math.Max(0, _header.Width - S(16) - closeSize), S(16), closeSize, closeSize);
+        };
         _header.Paint += (_, e) =>
         {
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            var iconSize = Math.Max(12, (int)Math.Round(18 * scale));
-            var bounds = new Rectangle((int)Math.Round(18 * scale), (_header.Height - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(e.Graphics, IconKind.Help, bounds, Theme.Accent, 1.45f);
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var w = _header.Width;
+            var h = _header.Height;
+
+            var bounds = new Rectangle(0, 0, w, h);
+            using (var bg = new LinearGradientBrush(bounds, Theme.AboutCardTop, Theme.Bg, LinearGradientMode.Vertical))
+            {
+                g.FillRectangle(bg, bounds);
+            }
+
+            if (Theme.AboutAmbientGlowPrimary.A > 0)
+            {
+                var glowRect = new Rectangle(-w / 4, -h, w, h * 3);
+                using var path = new GraphicsPath();
+                path.AddEllipse(glowRect);
+                using var brush = new PathGradientBrush(path)
+                {
+                    CenterColor = Theme.AboutAmbientGlowPrimary,
+                    SurroundColors = [Color.Transparent],
+                };
+                g.FillPath(brush, path);
+            }
+
+            if (w > S(CardRadius) * 2 + 4)
+            {
+                using var specBrush = new LinearGradientBrush(
+                    new Point(S(CardRadius), 0),
+                    new Point(w - S(CardRadius), 0),
+                    Color.Transparent,
+                    Color.Transparent);
+                specBrush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.Transparent, Theme.AboutTopSpecularity, Theme.AboutTopSpecularity, Color.Transparent],
+                    Positions = [0f, 0.2f, 0.8f, 1f],
+                };
+                using var specPen = new Pen(specBrush, 1f);
+                g.DrawLine(specPen, S(CardRadius), 0, w - S(CardRadius), 0);
+            }
+
+            var tileSize = S(32);
+            var tileRect = new Rectangle(S(BodyPaddingX) - 1, (h - tileSize) / 2, tileSize, tileSize);
+            ThemePainter.FillRounded(g, tileRect, S(8), Theme.AboutSuiteTileBg);
+            ThemePainter.DrawRounded(g, tileRect, S(8), Theme.Border, 1f);
+            var iconSize = S(17);
+            var iconRect = new Rectangle(
+                tileRect.X + (tileSize - iconSize) / 2,
+                tileRect.Y + (tileSize - iconSize) / 2,
+                iconSize,
+                iconSize);
+            var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+            Icons.Draw(g, IconKind.Keyboard, iconRect, iconInk, 1.45f);
+
+            var textX = tileRect.Right + S(12);
+            var textW = Math.Max(40, _closeButton.Left - textX - S(10));
+            if (_titleFont is not null)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    Strings.Get("ShortcutsSheetTitle"),
+                    _titleFont,
+                    new Rectangle(textX, S(10), textW, S(22)),
+                    Theme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            if (_subtitleFont is not null)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    Strings.Get("ShortcutsSheetSubtitle"),
+                    _subtitleFont,
+                    new Rectangle(textX, S(34), textW, Math.Max(S(28), h - S(42))),
+                    Theme.TextMuted,
+                    TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+            }
+
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+            g.DrawLine(pen, 0, h - 1, w, h - 1);
         };
 
-        _titleLabel.AutoSize = false;
-        _titleLabel.BackColor = Theme.Surface;
-        _titleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _titleLabel.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Point);
-        _titleLabel.Bounds = new Rectangle(46, 9, DesignWidth - 46 - 42 - 16, 22);
-        _titleLabel.MouseDown += TitleBarMouseDown;
-
-        _subtitleLabel.AutoSize = false;
-        _subtitleLabel.BackColor = Theme.Surface;
-        _subtitleLabel.TextAlign = ContentAlignment.MiddleLeft;
-        _subtitleLabel.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _subtitleLabel.Bounds = new Rectangle(46, 32, DesignWidth - 46 - 42 - 16, 18);
-        _subtitleLabel.MouseDown += TitleBarMouseDown;
-
-        _closeButton.Icon = IconKind.Close;
-        _closeButton.Dock = DockStyle.Right;
-        _closeButton.Width = 42;
-        _closeButton.BackColor = Theme.Surface;
-        _closeButton.IsWindowChrome = true;
-        _closeButton.CornerRadius = 0;
-        _closeButton.IsDanger = true;
+        _closeButton.GlyphSize = 13;
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
         _closeButton.TabIndex = 2;
         _closeButton.Click += (_, _) => Close();
         _toolTip.Attach(_closeButton, () => Strings.Get("CloseWindow"), () => "Esc");
-
-        _header.Controls.Add(_titleLabel);
-        _header.Controls.Add(_subtitleLabel);
         _header.Controls.Add(_closeButton);
     }
 
     private void BuildSearchBar()
     {
         _searchBar.Dock = DockStyle.Top;
-        _searchBar.Height = SearchBarHeight;
+        _searchBar.Resize += (_, _) => PositionSearchHost();
+        _searchBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, S(BodyPaddingX), _searchBar.Height - 1, _searchBar.Width - S(BodyPaddingX), _searchBar.Height - 1);
+        };
 
         _searchHost.Name = "ShortcutsSearchHost";
-        _searchHost.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-        _searchHost.Bounds = new Rectangle(BodyPaddingX, 8, DesignWidth - BodyPaddingX * 2, 36);
-        _searchHost.Padding = new Padding(30, 6, 30, 5);
+        _searchHost.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         _searchHost.Paint += (_, e) =>
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
             var focused = _searchField.Focused;
-            var rect = new Rectangle(0, 0, _searchHost.Width - 1, _searchHost.Height - 1);
-            ThemePainter.FillRounded(g, rect, 8, Theme.Canvas);
-            ThemePainter.DrawRounded(g, rect, 8, focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
+            var rect = new Rectangle(0, 0, Math.Max(1, _searchHost.Width - 1), Math.Max(1, _searchHost.Height - 1));
+            ThemePainter.FillRounded(g, rect, S(8), Theme.Canvas);
+            ThemePainter.DrawRounded(g, rect, S(8), focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
 
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            var iconSize = Math.Max(12, (int)Math.Round(15 * scale));
-            var iconRect = new Rectangle(
-                (int)Math.Round(10 * scale),
-                (_searchHost.Height - iconSize) / 2,
-                iconSize,
-                iconSize);
+            var iconSize = S(15);
+            var iconRect = new Rectangle(S(11), (_searchHost.Height - iconSize) / 2, iconSize, iconSize);
             Icons.Draw(g, IconKind.Search, iconRect, focused ? Theme.Accent : Theme.TextMuted, 1.45f);
         };
         _searchHost.Click += (_, _) => FocusSearch();
@@ -217,7 +444,6 @@ public sealed class KeyboardShortcutsDialog : Form
         _searchField.BorderStyle = BorderStyle.None;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
-        _searchField.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
         _searchField.Dock = DockStyle.Fill;
         _searchField.AccessibleRole = AccessibleRole.Text;
         _searchField.TabIndex = 0;
@@ -226,10 +452,7 @@ public sealed class KeyboardShortcutsDialog : Form
         _searchField.LostFocus += (_, _) => _searchHost.Invalidate();
 
         _searchClearButton.Name = "ShortcutsSearchClearButton";
-        _searchClearButton.Icon = IconKind.Close;
-        _searchClearButton.ShowBorder = false;
-        _searchClearButton.CornerRadius = 4;
-        _searchClearButton.BackColor = Theme.Canvas;
+        _searchClearButton.GlyphSize = 11;
         _searchClearButton.TabStop = false;
         _searchClearButton.Visible = false;
         _searchClearButton.Click += (_, _) => ClearSearch(focusField: true);
@@ -241,10 +464,9 @@ public sealed class KeyboardShortcutsDialog : Form
 
     private void PositionSearchClearButton()
     {
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        var size = (int)Math.Round(22 * scale);
+        var size = S(22);
         _searchClearButton.Bounds = new Rectangle(
-            _searchHost.ClientSize.Width - (int)Math.Round(26 * scale),
+            Math.Max(0, _searchHost.ClientSize.Width - S(28)),
             (_searchHost.ClientSize.Height - size) / 2,
             size,
             size);
@@ -259,7 +481,6 @@ public sealed class KeyboardShortcutsDialog : Form
     private void BuildFooter()
     {
         _footer.Dock = DockStyle.Bottom;
-        _footer.Height = FooterHeight;
         _footer.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
@@ -278,12 +499,11 @@ public sealed class KeyboardShortcutsDialog : Form
 
     private void LayoutFooter()
     {
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        var height = (int)Math.Round(34 * scale);
+        var height = S(34);
         _footerCloseButton.Height = height;
-        _footerCloseButton.Width = _footerCloseButton.MeasureWidth(scale);
+        _footerCloseButton.Width = _footerCloseButton.MeasureWidth(_scale);
         _footerCloseButton.Location = new Point(
-            _footer.ClientSize.Width - (int)Math.Round(BodyPaddingX * scale) - _footerCloseButton.Width,
+            Math.Max(0, _footer.ClientSize.Width - S(BodyPaddingX) - _footerCloseButton.Width),
             (_footer.ClientSize.Height - height) / 2);
     }
 
@@ -355,21 +575,15 @@ public sealed class KeyboardShortcutsDialog : Form
         AccessibleName = title;
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        _header.BackColor = Theme.Surface;
+        _header.BackColor = Theme.Bg;
         _searchBar.BackColor = Theme.Bg;
-        _searchHost.BackColor = Theme.Canvas;
+        _searchHost.BackColor = Theme.Bg;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
-        _searchClearButton.BackColor = Theme.Canvas;
         _listPanel.BackColor = Theme.Bg;
-        _footer.BackColor = Theme.Surface;
+        _footer.BackColor = Theme.AboutFooterBg;
 
-        _titleLabel.Text = title;
-        _titleLabel.ForeColor = Theme.Text;
-        _subtitleLabel.Text = Strings.Get("ShortcutsSheetSubtitle");
-        _subtitleLabel.ForeColor = Theme.TextMuted;
-        _closeButton.BackColor = Theme.Surface;
-
+        _closeButton.AccessibleName = Strings.Get("CloseWindow");
         _searchField.CueText = Strings.Get("ShortcutsSheetSearch");
         _searchField.AccessibleName = Strings.Get("ShortcutsSheetSearch");
         _searchClearButton.AccessibleName = Strings.Get("SettingsSearchClear");
@@ -377,10 +591,10 @@ public sealed class KeyboardShortcutsDialog : Form
 
         _footerCloseButton.Text = Strings.Get("SettingsClose");
         _footerCloseButton.AccessibleName = Strings.Get("SettingsClose");
-        _footerCloseButton.BackColor = Theme.Surface;
+        _footerCloseButton.BackColor = Theme.AboutFooterBg;
         _footerCloseButton.ForeColor = Theme.Text;
 
-        PositionSearchClearButton();
+        PositionSearchHost();
         LayoutFooter();
         _header.Invalidate();
         _searchHost.Invalidate();
@@ -394,6 +608,7 @@ public sealed class KeyboardShortcutsDialog : Form
         if (disposing)
         {
             UncloakIfNeeded();
+            DisposeFonts();
             _toolTip.Dispose();
         }
         base.Dispose(disposing);
@@ -423,8 +638,15 @@ public sealed class KeyboardShortcutsDialog : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var border = new Pen(Theme.BorderStrong);
-        e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        ThemePainter.PrepareHighQuality(e.Graphics);
+        var bounds = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
+        ThemePainter.DrawRounded(e.Graphics, bounds, S(CardRadius), Theme.AboutCardBorder, 1.25f);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        UncloakIfNeeded();
+        base.OnFormClosing(e);
     }
 
     private void TitleBarMouseDown(object? sender, MouseEventArgs e)
@@ -443,22 +665,106 @@ public sealed class KeyboardShortcutsDialog : Form
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
+    private sealed class CloseIconButton : Control
+    {
+        private bool _hovered;
+        private bool _pressed;
+
+        public CloseIconButton()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
+                | ControlStyles.Selectable,
+                true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            Cursor = Cursors.Hand;
+        }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        public int GlyphSize { get; set; } = 12;
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var active = _hovered || _pressed;
+            if (active)
+            {
+                ThemePainter.FillRounded(g, bounds, S(6), _pressed ? Theme.Pressed : Theme.Hover);
+            }
+            var size = S(GlyphSize);
+            Icons.Draw(g, IconKind.Close, new Rectangle((Width - size) / 2, (Height - size) / 2, size, size), active ? Theme.Text : Theme.TextMuted, 1.45f);
+            if (Focused && ShowFocusCues)
+            {
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(bounds, -1, -1), S(6), Theme.Accent, 1f);
+            }
+        }
+    }
+
     /// <summary>Custom-painted grouped shortcut list with a themed empty state.</summary>
     private sealed class ShortcutsListPanel : Panel
     {
         private const int ChipPaddingX = 8;
         private const int ChipGap = 6;
         private const int RowGap = 4;
-        private const int GroupGap = 10;
+        private const int GroupGap = 14;
         private const int LabelGap = 14;
         private const int WsClipChildren = 0x02000000;
 
-        private readonly Font _labelFont = new("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point);
-        private readonly Font _groupFont = new("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point);
-        private readonly Font _chipFont = new("Consolas", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        private readonly ThinScrollBar _scrollBar = new();
+        private Font? _labelFont;
+        private Font? _groupFont;
+        private Font? _chipFont;
+        private float _scale = 1f;
 
         private IReadOnlyList<ShortcutGroup> _groups = Array.Empty<ShortcutGroup>();
         private string _emptyText = string.Empty;
+        private int _totalHeight;
         private bool _updatingScrollSize;
 
         public ShortcutsListPanel()
@@ -470,11 +776,49 @@ public sealed class KeyboardShortcutsDialog : Form
                 | ControlStyles.UserPaint,
                 true);
             UpdateStyles();
-            AutoScroll = true;
             BackColor = Theme.Bg;
             AccessibleRole = AccessibleRole.List;
             AccessibleName = Strings.Get("ShortcutsSheetTitle");
             TabStop = false;
+
+            _scrollBar.Orientation = ScrollBarOrientation.Vertical;
+            _scrollBar.BackColor = Theme.Bg;
+            _scrollBar.ValueChanged += (_, _) => Invalidate();
+            Controls.Add(_scrollBar);
+
+            ApplyScale(1f);
+        }
+
+        public void ApplyScale(float scale)
+        {
+            _scale = scale > 0f ? scale : 1f;
+            DisposeFonts();
+            _labelFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            _groupFont = new Font("Segoe UI", 10f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+            _chipFont = new Font("Consolas", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            LayoutScrollBar();
+            UpdateScrollSize();
+            Invalidate();
+        }
+
+        private void LayoutScrollBar()
+        {
+            var barW = Math.Max(10, (int)Math.Round(12 * _scale));
+            _scrollBar.Bounds = new Rectangle(
+                Math.Max(0, ClientSize.Width - barW - (int)Math.Round(2 * _scale)),
+                (int)Math.Round(4 * _scale),
+                barW,
+                Math.Max(1, ClientSize.Height - (int)Math.Round(8 * _scale)));
+        }
+
+        private void DisposeFonts()
+        {
+            _labelFont?.Dispose();
+            _groupFont?.Dispose();
+            _chipFont?.Dispose();
+            _labelFont = null;
+            _groupFont = null;
+            _chipFont = null;
         }
 
         protected override CreateParams CreateParams
@@ -503,7 +847,7 @@ public sealed class KeyboardShortcutsDialog : Form
             _updatingScrollSize = true;
             try
             {
-                AutoScrollPosition = Point.Empty;
+                _scrollBar.Value = 0;
             }
             finally
             {
@@ -516,6 +860,8 @@ public sealed class KeyboardShortcutsDialog : Form
         public void RefreshTheme()
         {
             BackColor = Theme.Bg;
+            _scrollBar.BackColor = Theme.Bg;
+            _scrollBar.Invalidate();
             UpdateScrollSize();
             Invalidate();
         }
@@ -523,15 +869,26 @@ public sealed class KeyboardShortcutsDialog : Form
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            LayoutScrollBar();
             if (!_updatingScrollSize)
             {
                 UpdateScrollSize();
             }
         }
 
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (_scrollBar.Visible)
+            {
+                var step = (int)Math.Round(48 * _scale);
+                _scrollBar.ScrollBy(e.Delta > 0 ? -step : step);
+            }
+        }
+
         private void UpdateScrollSize()
         {
-            if (IsDisposed)
+            if (IsDisposed || _labelFont is null || _groupFont is null || _chipFont is null)
             {
                 return;
             }
@@ -540,13 +897,24 @@ public sealed class KeyboardShortcutsDialog : Form
             {
                 if (_groups.Count == 0)
                 {
-                    AutoScrollMinSize = Size.Empty;
-                    AutoScrollPosition = Point.Empty;
+                    _totalHeight = 0;
+                    _scrollBar.Maximum = 0;
+                    _scrollBar.LargeChange = Math.Max(1, ClientSize.Height);
+                    _scrollBar.Value = 0;
+                    _scrollBar.Visible = false;
                     return;
                 }
-                var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-                var rows = BuildRows(scale, ContentWidth(scale));
-                AutoScrollMinSize = new Size(0, rows.TotalHeight);
+                var rows = BuildRows(_scale, ContentWidth(_scale));
+                _totalHeight = rows.TotalHeight;
+                var viewH = Math.Max(1, ClientSize.Height);
+                var needsScroll = _totalHeight > viewH;
+                _scrollBar.Visible = needsScroll;
+                _scrollBar.LargeChange = viewH;
+                _scrollBar.Maximum = needsScroll ? _totalHeight : 0;
+                if (!needsScroll)
+                {
+                    _scrollBar.Value = 0;
+                }
             }
             finally
             {
@@ -557,7 +925,8 @@ public sealed class KeyboardShortcutsDialog : Form
         private int ContentWidth(float scale)
         {
             var pad = (int)Math.Round(BodyPaddingX * scale);
-            return Math.Max(1, ClientSize.Width - pad * 2);
+            var scrollReserve = _scrollBar.Visible ? (int)Math.Round(10 * scale) : 0;
+            return Math.Max(1, ClientSize.Width - pad * 2 - scrollReserve);
         }
 
         private sealed record RowLayout(
@@ -577,10 +946,10 @@ public sealed class KeyboardShortcutsDialog : Form
         {
             int S(int px) => (int)Math.Round(px * scale);
             var rows = new List<RowLayout>();
-            var chipHeight = S(22);
-            var groupHeight = S(28);
-            var slashWidth = TextRenderer.MeasureText("/", _chipFont, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-            var y = S(14);
+            var chipHeight = S(24);
+            var groupHeight = S(24);
+            var slashWidth = TextRenderer.MeasureText("/", _chipFont!, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            var y = S(12);
 
             foreach (var group in _groups)
             {
@@ -596,7 +965,7 @@ public sealed class KeyboardShortcutsDialog : Form
                     {
                         var textWidth = TextRenderer.MeasureText(
                             entry.Chords[i],
-                            _chipFont,
+                            _chipFont!,
                             Size.Empty,
                             TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
                         var chipWidth = Math.Max(S(26), textWidth + S(ChipPaddingX) * 2);
@@ -612,7 +981,7 @@ public sealed class KeyboardShortcutsDialog : Form
                     var labelWidth = Math.Max(S(120), contentWidth - reserved);
                     var labelHeight = TextRenderer.MeasureText(
                         entry.Label,
-                        _labelFont,
+                        _labelFont!,
                         new Size(labelWidth, int.MaxValue),
                         TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
                     var height = Math.Max(chipHeight, labelHeight) + S(8);
@@ -626,10 +995,14 @@ public sealed class KeyboardShortcutsDialog : Form
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (_labelFont is null || _groupFont is null || _chipFont is null)
+            {
+                return;
+            }
             var g = e.Graphics;
             g.Clear(Theme.Bg);
             ThemePainter.PrepareHighQuality(g);
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
+            var scale = _scale;
             int S(int px) => (int)Math.Round(px * scale);
 
             if (_groups.Count == 0)
@@ -654,11 +1027,11 @@ public sealed class KeyboardShortcutsDialog : Form
 
             var contentWidth = ContentWidth(scale);
             var padX = S(BodyPaddingX);
-            var chipHeight = S(22);
+            var chipHeight = S(24);
             var layout = BuildRows(scale, contentWidth);
-            g.TranslateTransform(0, AutoScrollPosition.Y);
+            g.TranslateTransform(0, -_scrollBar.Value);
 
-            var y = S(14);
+            var y = S(12);
             var chipTextFlags = TextFormatFlags.HorizontalCenter
                 | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.NoPadding
@@ -668,13 +1041,29 @@ public sealed class KeyboardShortcutsDialog : Form
                 y += row.TopGap;
                 if (row.IsHeader)
                 {
+                    var caption = row.Label.ToUpperInvariant();
+                    var captionSize = TextRenderer.MeasureText(g, caption, _groupFont, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
                     TextRenderer.DrawText(
                         g,
-                        row.Label,
+                        caption,
                         _groupFont,
-                        new Rectangle(padX, y, contentWidth, row.Height),
+                        new Rectangle(padX, y, captionSize.Width + S(4), row.Height),
                         Theme.Accent,
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+
+                    var lineStart = padX + captionSize.Width + S(12);
+                    var lineEnd = padX + contentWidth;
+                    if (lineEnd - lineStart > S(16))
+                    {
+                        var midY = y + row.Height / 2;
+                        using var lineBrush = new LinearGradientBrush(
+                            new Point(lineStart, midY),
+                            new Point(lineEnd, midY),
+                            Theme.ModalSectionDivider,
+                            Color.Transparent);
+                        using var linePen = new Pen(lineBrush, 1f);
+                        g.DrawLine(linePen, lineStart, midY, lineEnd, midY);
+                    }
                 }
                 else
                 {
@@ -692,8 +1081,8 @@ public sealed class KeyboardShortcutsDialog : Form
                     {
                         var chipWidth = row.ChipWidths[i];
                         var chipRect = new Rectangle(x, chipY, chipWidth, chipHeight);
-                        ThemePainter.FillRounded(g, chipRect, S(5), Theme.SurfaceAlt);
-                        ThemePainter.DrawRounded(g, chipRect, S(5), Theme.Border, 1f);
+                        ThemePainter.FillRounded(g, chipRect, S(5), Theme.ModalKeyChipBg);
+                        ThemePainter.DrawRounded(g, chipRect, S(5), Theme.ModalKeyChipBorder, 1f);
                         TextRenderer.DrawText(
                             g,
                             row.Entry!.Chords[i],
@@ -724,12 +1113,9 @@ public sealed class KeyboardShortcutsDialog : Form
         {
             if (disposing)
             {
-                _labelFont.Dispose();
-                _groupFont.Dispose();
-                _chipFont.Dispose();
+                DisposeFonts();
             }
             base.Dispose(disposing);
         }
     }
-
 }
