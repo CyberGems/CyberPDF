@@ -1,297 +1,159 @@
-using CyberPDF.UI.Services;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
-using System.Globalization;
-using System.Net.Http;
+using System.Drawing.Imaging;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
 
 /// <summary>
-/// Frameless "About CyberPDF" modal adapted from CyberNotes's About layout:
-/// hero icon and version, GitHub update check divider, four randomized sibling
-/// suite apps with local icons, and footer links plus diagnostics copy.
+/// Frameless "About CyberPDF" modal aligned with CyberNotes's AboutModal design:
+/// rounded card with dual ambient glows and specular hairline, crisp vector hero
+/// and two-tone wordmark, collapsible System &amp; Updates card with keyboard
+/// shortcuts action, optional randomized suite strip, and footer links with
+/// diagnostics copy feedback.
 /// </summary>
 public sealed class AboutDialog : Form
 {
-    private async Task GiveStarAsync()
-    {
-        _starBtn.Enabled = false;
-        _starStatusKey = "GitHubStarBusy";
-        _starBtn.AccessibleName = Strings.Get(_starStatusKey);
-        var result = await GitHubStarService.StarAsync();
-        if (IsDisposed) return;
-        _starStatusKey = $"GitHubStar{result}";
-        _starBtn.AccessibleName = Strings.Get(_starStatusKey);
-        _starBtn.Icon = result == GitHubStarResult.Starred ? IconKind.StarFilled : IconKind.Star;
-        _starBtn.Enabled = result != GitHubStarResult.Starred;
-    }
-
     private const string RepoUrl = "https://github.com/CyberGems/CyberPDF";
     private const string DonateUrl = $"{RepoUrl}#%EF%B8%8F-donate";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/CyberGems/CyberPDF/releases/latest";
     private const string SiteUrl = "https://cybergems.org";
     private const string SuiteUrl = $"{SiteUrl}/#apps";
 
+    private const int LogicalWidth = 440;
+    private const int CardRadius = 14;
+    private const int SidePad = 24;
+    private const int FooterHeight = 48;
+
+    private enum UpdateUiState
+    {
+        Idle,
+        Checking,
+        UpToDate,
+        Available,
+        Error,
+    }
+
     private sealed record SuiteAppEntry(string Slug, string FileName, string PitchKey, string Site);
 
     private static readonly HttpClient SharedHttp = CreateHttpClient();
+    private static readonly ConcurrentDictionary<string, Image?> EmbeddedImageCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly List<Image> _ownedImages = [];
+    private readonly bool _autoCheckUpdates;
+    private readonly bool _showSuiteRecommendations;
+    private readonly List<SuiteAppEntry> _suitePicks;
+    private readonly List<AboutButton> _suiteButtons = [];
     private readonly ThemedToolTip _toolTip = new();
     private readonly System.Windows.Forms.Timer _copiedTimer = new() { Interval = 1800 };
     private CancellationTokenSource? _checkCts;
 
-    private readonly Panel _headerBar = new();
-    private readonly ToolButton _closeButton = new();
-    private readonly ToolButton _checkUpdatesBtn = new();
-    private readonly Label _headlineLabel = new();
-    private readonly Label _statusLabel = new();
+    private readonly AboutButton _closeButton;
+    private readonly AboutButton _checkUpdatesBtn;
+    private readonly AboutButton _shortcutsBtn;
+    private readonly AboutButton _moreSuiteBtn;
+    private readonly AboutButton _brandFooterBtn;
+    private readonly AboutButton _copyDiagBtn;
+    private readonly AboutButton _starBtn;
+    private readonly AboutButton _donateBtn;
+    private readonly List<AboutButton> _footerIconButtons = [];
+
     private readonly Panel _versionBadges = new();
     private readonly VersionBadge _installedBadge = new(false);
     private readonly Label _versionArrow = new();
     private readonly VersionBadge _availableBadge = new(true);
-    private readonly ToolButton _copyDiagBtn = new();
-    private readonly ToolButton _donateBtn = new();
-    private readonly ToolButton _starBtn = new();
-    private string _starStatusKey = "GitHubStar";
-    private readonly BufferedPanel _footerBar = new();
 
+    private Font? _versionLabelFont;
+    private Font? _descFont;
+    private Font? _sectionFont;
+    private Font? _actionFont;
+    private Font? _statusHeadlineFont;
+    private Font? _statusDetailFont;
+    private Font? _badgeFont;
+    private Font? _arrowFont;
+    private Font? _ghostLinkFont;
+    private Font? _footerBrandFont;
+
+    private float _scale = 1f;
+    private bool _scaleInitialized;
+    private bool _buildingLayout;
+    private UpdateUiState _updateState = UpdateUiState.Idle;
     private string? _availableReleaseUrl;
+    private string _availableVersionText = string.Empty;
     private bool _checking;
     private bool _diagCopied;
     private bool _cloaked;
+    private string _starStatusKey = "GitHubStar";
+
+    // Cached layout geometry used by both backdrop painting and interactive placement.
+    private Rectangle _heroRect;
+    private Rectangle _wordmarkRect;
+    private int _wordmarkYCenter;
+    private Rectangle _versionRect;
+    private Rectangle _descRect;
+    private Rectangle _maintenanceHeaderRect;
+    private Rectangle _maintenanceCardRect;
+    private Rectangle _statusHeadlineRect;
+    private Rectangle _statusDetailRect;
+    private Rectangle _suiteHeaderRect;
+    private Rectangle _footerRect;
+
     private Bitmap? _backdropCache;
     private AppTheme _backdropTheme;
     private string _backdropTint = AccentTints.Cyan;
     private Size _backdropSize;
+    private float _backdropScale;
+    private UpdateUiState _backdropUpdateState;
+    private string _backdropVersionText = string.Empty;
 
-    public AboutDialog(bool autoCheckUpdates = false)
+    public bool OpenShortcutsRequested { get; private set; }
+
+    public AboutDialog(bool autoCheckUpdates = false, bool showSuiteRecommendations = true)
     {
+        _autoCheckUpdates = autoCheckUpdates;
+        _showSuiteRecommendations = showSuiteRecommendations;
+        _suitePicks = _showSuiteRecommendations ? PickRandomSuiteApps(4) : [];
+
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        AutoScaleMode = AutoScaleMode.None;
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        Padding = new Padding(1);
         DoubleBuffered = true;
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer
-            | ControlStyles.UserPaint,
+            | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw,
             true);
         KeyPreview = true;
         Text = Strings.Get("AboutTitle");
+        MouseDown += DragMouseDown;
 
-        _copiedTimer.Tick += (_, _) =>
+        _closeButton = new AboutButton(AboutButtonVariant.CloseIcon)
         {
-            _copiedTimer.Stop();
-            _diagCopied = false;
-            _copyDiagBtn.Icon = IconKind.Copy;
-            _copyDiagBtn.Invalidate();
+            Icon = IconKind.Close,
+            AccessibleName = Strings.Get("CloseWindow"),
         };
-
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        ClientSize = new Size((int)Math.Round(440 * scale), (int)Math.Round(556 * scale));
-
-        SuspendLayout();
-        BuildContent(scale);
-        ResumeLayout(false);
-
-        if (autoCheckUpdates)
-        {
-            Shown += (_, _) => _ = CheckForUpdatesAsync();
-        }
-    }
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var cp = base.CreateParams;
-            // Fixed-size modal: clip children and composite once off-screen so
-            // sections never draw progressively when opened.
-            cp.Style |= 0x02000000;
-            cp.ExStyle |= 0x02000000;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
-        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
-    }
-
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        try
-        {
-            PerformLayout();
-            Invalidate(true);
-            Update();
-            DwmWindow.Flush();
-        }
-        finally
-        {
-            UncloakIfNeeded();
-        }
-    }
-
-    private void UncloakIfNeeded()
-    {
-        if (_cloaked && IsHandleCreated && !IsDisposed)
-        {
-            DwmWindow.TrySetCloaked(Handle, false);
-        }
-        _cloaked = false;
-    }
-
-    private void BuildContent(float scale)
-    {
-        int S(int px) => (int)Math.Round(px * scale);
-
-        _headerBar.Bounds = new Rectangle(1, 1, ClientSize.Width - 2, S(36));
-        _headerBar.BackColor = Color.Transparent;
-        _headerBar.MouseDown += DragMouseDown;
-
-        _closeButton.Icon = IconKind.Close;
-        _closeButton.Bounds = new Rectangle(_headerBar.Width - S(36), S(4), S(32), S(28));
-        _closeButton.IsWindowChrome = true;
-        _closeButton.IsDanger = true;
-        _closeButton.CornerRadius = 6;
-        _closeButton.AccessibleName = Strings.Get("CloseWindow");
         _closeButton.Click += (_, _) => Close();
         _toolTip.Attach(_closeButton, () => Strings.Get("CloseWindow"), () => "Esc");
-        _headerBar.Controls.Add(_closeButton);
-        Controls.Add(_headerBar);
+        Controls.Add(_closeButton);
 
-        var pad = S(28);
-        var innerW = ClientSize.Width - pad * 2;
-        var y = S(26);
-
-        var heroIcon = new Panel
+        _checkUpdatesBtn = new AboutButton(AboutButtonVariant.ActionRow)
         {
-            Bounds = new Rectangle((ClientSize.Width - S(68)) / 2, y, S(68), S(68)),
-            BackColor = Color.Transparent,
+            Icon = IconKind.Reload,
+            Text = Strings.Get("CheckUpdates"),
+            AccessibleName = Strings.Get("CheckUpdates"),
         };
-        heroIcon.Paint += (_, e) =>
-        {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            BrandIconPainter.Draw(e.Graphics, new Rectangle(0, 0, heroIcon.Width, heroIcon.Height));
-        };
-        heroIcon.MouseDown += DragMouseDown;
-        Controls.Add(heroIcon);
-        y += S(78);
-
-        // Two-tone adaptive heading ("Cyber" + tinted "PDF").
-        var titlePanel = new Panel
-        {
-            Bounds = new Rectangle(pad, y, innerW, S(34)),
-            BackColor = Color.Transparent,
-        };
-        titlePanel.Paint += (_, e) =>
-        {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            BrandIconPainter.DrawWordmarkCentered(e.Graphics, titlePanel.ClientRectangle, 17.5f, GraphicsUnit.Point, Theme.Bg);
-        };
-        Controls.Add(titlePanel);
-        y += S(34);
-
-        var verLabel = new Label
-        {
-            Bounds = new Rectangle(pad, y, innerW, S(20)),
-            BackColor = Color.Transparent,
-            ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Text = Strings.Format("VersionLabel", AppVersion.Format()).ToUpperInvariant(),
-        };
-        Controls.Add(verLabel);
-        y += S(26);
-
-        var descLabel = new Label
-        {
-            Bounds = new Rectangle(pad, y, innerW, S(40)),
-            BackColor = Color.Transparent,
-            ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 9.25f, FontStyle.Regular, GraphicsUnit.Point),
-            TextAlign = ContentAlignment.TopCenter,
-            Text = Strings.Get("AboutDesc"),
-        };
-        Controls.Add(descLabel);
-        y += S(48);
-
-        Controls.Add(BuildSectionHeader(pad, y, innerW, S(18), Strings.Get("AboutMaintenance")));
-        y += S(24);
-
-        _headlineLabel.Bounds = new Rectangle(pad, y, innerW, S(18));
-        _headlineLabel.BackColor = Color.Transparent;
-        _headlineLabel.ForeColor = Theme.Accent;
-        _headlineLabel.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold, GraphicsUnit.Point);
-        _headlineLabel.TextAlign = ContentAlignment.MiddleCenter;
-        _headlineLabel.Visible = false;
-        Controls.Add(_headlineLabel);
-        y += S(18);
-
-        _statusLabel.Bounds = new Rectangle(pad, y, innerW, S(20));
-        _statusLabel.BackColor = Color.Transparent;
-        _statusLabel.ForeColor = Theme.TextMuted;
-        _statusLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular, GraphicsUnit.Point);
-        _statusLabel.TextAlign = ContentAlignment.MiddleCenter;
-        _statusLabel.Visible = false;
-        _statusLabel.Cursor = Cursors.Default;
-        _statusLabel.Click += (_, _) =>
-        {
-            if (!string.IsNullOrEmpty(_availableReleaseUrl))
-            {
-                OpenUrl(_availableReleaseUrl);
-            }
-        };
-        Controls.Add(_statusLabel);
-
-        // Available update: installed badge → arrow → available badge. It
-        // shares the status row so the dialog keeps its original height.
-        _versionBadges.Bounds = new Rectangle(pad, y, innerW, S(20));
-        _versionBadges.BackColor = Color.Transparent;
-        _versionBadges.Visible = false;
-        var badgeFont = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point);
-        _installedBadge.Font = badgeFont;
-        _installedBadge.Height = S(20);
-        _installedBadge.Click += OpenAvailableRelease;
-        _versionArrow.Text = "→";
-        _versionArrow.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
-        _versionArrow.ForeColor = Theme.TextMuted;
-        _versionArrow.BackColor = Color.Transparent;
-        _versionArrow.AutoSize = true;
-        _versionArrow.Click += OpenAvailableRelease;
-        _availableBadge.Font = badgeFont;
-        _availableBadge.Height = S(20);
-        _availableBadge.Click += OpenAvailableRelease;
-        _versionBadges.Controls.Add(_installedBadge);
-        _versionBadges.Controls.Add(_versionArrow);
-        _versionBadges.Controls.Add(_availableBadge);
-        Controls.Add(_versionBadges);
-        y += S(22);
-
-        _checkUpdatesBtn.Icon = IconKind.Reload;
-        _checkUpdatesBtn.Text = Strings.Get("CheckUpdates");
-        _checkUpdatesBtn.ShowBorder = true;
-        _checkUpdatesBtn.CornerRadius = 6;
-        var checkWidth = Math.Max(S(184), _checkUpdatesBtn.MeasurePreferredSize(scale).Width + S(12));
-        _checkUpdatesBtn.Bounds = new Rectangle((ClientSize.Width - checkWidth) / 2, y, checkWidth, S(32));
         _checkUpdatesBtn.Click += (_, _) =>
         {
             if (!string.IsNullOrEmpty(_availableReleaseUrl))
@@ -302,111 +164,91 @@ public sealed class AboutDialog : Form
             _ = CheckForUpdatesAsync();
         };
         Controls.Add(_checkUpdatesBtn);
-        y += S(32);
 
-        Controls.Add(BuildSectionHeader(pad, y, innerW, S(18), Strings.Get("AboutSuiteTitle")));
-        y += S(26);
+        _shortcutsBtn = new AboutButton(AboutButtonVariant.ActionRow)
+        {
+            Icon = IconKind.Keyboard,
+            Text = Strings.Get("ShortcutsSheetTitle"),
+            AccessibleName = Strings.Get("ShortcutsSheetTitle"),
+        };
+        _shortcutsBtn.Click += (_, _) =>
+        {
+            OpenShortcutsRequested = true;
+            Close();
+        };
+        _toolTip.Attach(_shortcutsBtn, () => Strings.Get("ShortcutsSheetTitle"), () => "Ctrl+/");
+        Controls.Add(_shortcutsBtn);
 
-        var picks = PickRandomSuiteApps(4);
-        var btnSize = S(42);
-        var gap = S(10);
-        var rowW = picks.Count * btnSize + Math.Max(0, picks.Count - 1) * gap;
-        var rx = (ClientSize.Width - rowW) / 2;
-        foreach (var app in picks)
+        _versionBadges.BackColor = Color.Transparent;
+        _versionBadges.Visible = false;
+        _installedBadge.Cursor = Cursors.Hand;
+        _installedBadge.Click += OpenAvailableRelease;
+        _versionArrow.Text = "→";
+        _versionArrow.BackColor = Color.Transparent;
+        _versionArrow.ForeColor = Theme.TextMuted;
+        _versionArrow.TextAlign = ContentAlignment.MiddleCenter;
+        _versionArrow.Cursor = Cursors.Hand;
+        _versionArrow.Click += OpenAvailableRelease;
+        _availableBadge.Cursor = Cursors.Hand;
+        _availableBadge.Click += OpenAvailableRelease;
+        _versionBadges.Controls.Add(_installedBadge);
+        _versionBadges.Controls.Add(_versionArrow);
+        _versionBadges.Controls.Add(_availableBadge);
+        Controls.Add(_versionBadges);
+
+        foreach (var app in _suitePicks)
         {
             var iconImg = LoadEmbeddedImage(app.FileName);
-            if (iconImg is not null)
+            var tile = new AboutButton(AboutButtonVariant.SuiteTile)
             {
-                _ownedImages.Add(iconImg);
-            }
-
-            var btn = new ToolButton
-            {
-                Bounds = new Rectangle(rx, y, btnSize, btnSize),
-                ShowBorder = true,
-                CornerRadius = 10,
+                TileImage = iconImg,
                 AccessibleName = Strings.Get(app.PitchKey),
-            };
-            btn.Paint += (_, e) =>
-            {
-                if (iconImg is null)
-                {
-                    return;
-                }
-                ThemePainter.PrepareHighQuality(e.Graphics);
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                var imgSize = S(26);
-                var ix = (btn.Width - imgSize) / 2;
-                var iy = (btn.Height - imgSize) / 2;
-                e.Graphics.DrawImage(iconImg, ix, iy, imgSize, imgSize);
             };
             var url = app.Site;
             var pitchKey = app.PitchKey;
-            btn.Click += (_, _) => OpenUrl(url);
-            _toolTip.Attach(btn, () => Strings.Get(pitchKey), null);
-            Controls.Add(btn);
-            rx += btnSize + gap;
+            tile.Click += (_, _) => OpenUrl(url);
+            _toolTip.Attach(tile, () => Strings.Get(pitchKey), null);
+            _suiteButtons.Add(tile);
+            Controls.Add(tile);
         }
-        y += btnSize + S(8);
 
-        var moreBtn = new ToolButton
+        _moreSuiteBtn = new AboutButton(AboutButtonVariant.GhostLink)
         {
             Text = $"{Strings.Get("AboutSuiteMore")} →",
-            CornerRadius = 6,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point),
+            AccessibleName = Strings.Get("AboutSuiteMore"),
+            Visible = _showSuiteRecommendations,
         };
-        var moreSize = moreBtn.MeasurePreferredSize(scale);
-        moreBtn.Bounds = new Rectangle((ClientSize.Width - moreSize.Width) / 2, y, moreSize.Width, S(26));
-        moreBtn.Click += (_, _) => OpenUrl(SuiteUrl);
-        Controls.Add(moreBtn);
+        _moreSuiteBtn.Click += (_, _) => OpenUrl(SuiteUrl);
+        Controls.Add(_moreSuiteBtn);
 
-        _footerBar.Dock = DockStyle.Bottom;
-        _footerBar.Height = S(48);
-        _footerBar.BackColor = Theme.Surface;
-        _footerBar.Padding = new Padding(0, 1, 0, 0);
-        _footerBar.Paint += (_, e) =>
-        {
-            using var border = new Pen(Theme.Border);
-            e.Graphics.DrawLine(border, 0, 0, _footerBar.Width, 0);
-        };
-        Controls.Add(_footerBar);
-
-        var brandBtn = new ToolButton
+        _brandFooterBtn = new AboutButton(AboutButtonVariant.FooterBrand)
         {
             Text = "© CyberGems · 2026",
-            CornerRadius = 6,
-            BackColor = Theme.Surface,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point),
+            AccessibleName = Strings.Get("WebsiteTooltip"),
         };
-        var brandSize = brandBtn.MeasurePreferredSize(scale);
-        brandBtn.Bounds = new Rectangle(S(14), (_footerBar.Height - S(28)) / 2, brandSize.Width, S(28));
-        brandBtn.Click += (_, _) => OpenUrl(SiteUrl);
-        _toolTip.Attach(brandBtn, () => Strings.Get("WebsiteTooltip"), null);
-        _footerBar.Controls.Add(brandBtn);
+        _brandFooterBtn.Click += (_, _) => OpenUrl(SiteUrl);
+        _toolTip.Attach(_brandFooterBtn, () => Strings.Get("WebsiteTooltip"), null);
+        Controls.Add(_brandFooterBtn);
 
-        var linkButtons = new (ToolButton Button, IconKind Icon, string TooltipKey, Action OnClick)[]
+        _copyDiagBtn = new AboutButton(AboutButtonVariant.FooterIcon);
+        _starBtn = new AboutButton(AboutButtonVariant.FooterIcon);
+        _donateBtn = new AboutButton(AboutButtonVariant.FooterIcon);
+
+        var linkButtons = new (AboutButton Button, IconKind Icon, string TooltipKey, Action OnClick)[]
         {
-            (new ToolButton(), IconKind.Gem, "WebsiteTooltip", () => OpenUrl(SiteUrl)),
-            (new ToolButton(), IconKind.BookOpen, "DocsTooltip", () => OpenUrl(Strings.Get("DocsUrl"))),
-            (new ToolButton(), IconKind.GitHub, "GitHubTooltip", () => OpenUrl(RepoUrl)),
-            (new ToolButton(), IconKind.Bug, "IssuesTooltip", () => OpenUrl($"{RepoUrl}/issues")),
+            (new AboutButton(AboutButtonVariant.FooterIcon), IconKind.Gem, "WebsiteTooltip", () => OpenUrl(SiteUrl)),
+            (new AboutButton(AboutButtonVariant.FooterIcon), IconKind.BookOpen, "DocsTooltip", () => OpenUrl(Strings.Get("DocsUrl"))),
+            (new AboutButton(AboutButtonVariant.FooterIcon), IconKind.GitHub, "GitHubTooltip", () => OpenUrl(RepoUrl)),
+            (new AboutButton(AboutButtonVariant.FooterIcon), IconKind.Bug, "IssuesTooltip", () => OpenUrl($"{RepoUrl}/issues")),
             (_copyDiagBtn, IconKind.Copy, "CopyDiagnostics", CopyDiagnosticsToClipboard),
-            (new ToolButton(), IconKind.Tag, "ReleasesTooltip", () => OpenUrl($"{RepoUrl}/releases")),
+            (new AboutButton(AboutButtonVariant.FooterIcon), IconKind.Tag, "ReleasesTooltip", () => OpenUrl($"{RepoUrl}/releases")),
             (_starBtn, IconKind.Star, "GitHubStar", () => _ = GiveStarAsync()),
             (_donateBtn, IconKind.Heart, "DonateTooltip", () => OpenUrl(DonateUrl)),
         };
 
-        var iconBtnSize = S(28);
-        var iconGap = S(4);
-        var rightX = ClientSize.Width - S(14) - iconBtnSize;
-        for (var i = linkButtons.Length - 1; i >= 0; i--)
+        foreach (var entry in linkButtons)
         {
-            var entry = linkButtons[i];
             entry.Button.Icon = entry.Icon;
-            entry.Button.CornerRadius = 6;
-            entry.Button.BackColor = Theme.Surface;
-            entry.Button.Bounds = new Rectangle(rightX, (_footerBar.Height - iconBtnSize) / 2, iconBtnSize, iconBtnSize);
             entry.Button.AccessibleName = Strings.Get(entry.TooltipKey);
             var action = entry.OnClick;
             entry.Button.Click += (_, _) => action();
@@ -425,38 +267,430 @@ public sealed class AboutDialog : Form
                 _toolTip.Attach(entry.Button, () => Strings.Get(key), null);
             }
 
-            _footerBar.Controls.Add(entry.Button);
-            rightX -= iconBtnSize + iconGap;
+            _footerIconButtons.Add(entry.Button);
+            Controls.Add(entry.Button);
         }
+
         _donateBtn.IconColorOverride = Theme.DonateHeart;
+
+        _copiedTimer.Tick += (_, _) =>
+        {
+            _copiedTimer.Stop();
+            _diagCopied = false;
+            _copyDiagBtn.Icon = IconKind.Copy;
+            _copyDiagBtn.IconColorOverride = null;
+            _copyDiagBtn.Invalidate();
+        };
+
+        _scale = ResolveInitialScale();
+        RebuildFonts();
+        RebuildLayout(recenterVertically: false);
+
+        if (_autoCheckUpdates)
+        {
+            Shown += (_, _) => _ = CheckForUpdatesAsync();
+        }
     }
 
-    private static Panel BuildSectionHeader(int x, int y, int width, int height, string text)
+    protected override CreateParams CreateParams
     {
-        var panel = new Panel
+        get
         {
-            Bounds = new Rectangle(x, y, width, height),
-            BackColor = Color.Transparent,
-        };
-        panel.Paint += (_, e) =>
+            var cp = base.CreateParams;
+            // Fixed-width modal: clip children so dynamic updates paint cleanly.
+            cp.Style |= 0x02000000;
+            cp.ExStyle |= 0x02000000;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_scaleInitialized)
         {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            using var font = new Font("Segoe UI", 8f, FontStyle.Bold, GraphicsUnit.Point);
-            var caption = text.ToUpperInvariant();
-            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            var size = TextRenderer.MeasureText(e.Graphics, caption, font, new Size(int.MaxValue, int.MaxValue), flags);
-            var midY = panel.Height / 2;
-            var textX = (panel.Width - size.Width) / 2;
-            var textY = (panel.Height - size.Height) / 2;
-            using var pen = new Pen(Color.FromArgb(90, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
-            if (textX > 10)
+            _scaleInitialized = true;
+            var resolved = ResolveCurrentScale();
+            if (Math.Abs(resolved - _scale) > 0.01f)
             {
-                e.Graphics.DrawLine(pen, 0, midY, textX - 8, midY);
-                e.Graphics.DrawLine(pen, textX + size.Width + 8, midY, panel.Width, midY);
+                _scale = resolved;
+                RebuildFonts();
+                RebuildLayout(recenterVertically: false);
             }
-            TextRenderer.DrawText(e.Graphics, caption, font, new Point(textX, textY), Theme.Accent, flags);
-        };
-        return panel;
+        }
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var resolved = ResolveCurrentScale();
+        if (Math.Abs(resolved - _scale) > 0.01f)
+        {
+            _scale = resolved;
+            RebuildFonts();
+            RebuildLayout(recenterVertically: false);
+            if (Owner is { IsDisposed: false })
+            {
+                var ownerCenter = new Point(
+                    Owner.Left + Owner.Width / 2,
+                    Owner.Top + Owner.Height / 2);
+                Location = new Point(ownerCenter.X - Width / 2, ownerCenter.Y - Height / 2);
+            }
+        }
+        TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        var newScale = e.DeviceDpiNew > 0 ? e.DeviceDpiNew / 96f : ResolveCurrentScale();
+        if (Math.Abs(newScale - _scale) <= 0.01f)
+        {
+            return;
+        }
+        _scale = newScale;
+        RebuildFonts();
+        RebuildLayout(recenterVertically: false);
+        InvalidateBackdrop();
+        Invalidate(true);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            PerformLayout();
+            Invalidate(true);
+            Update();
+            DwmWindow.Flush();
+        }
+        finally
+        {
+            UncloakIfNeeded();
+        }
+    }
+
+    private float ResolveInitialScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        try
+        {
+            return TrayMenuChrome.ResolveMonitorScale(Cursor.Position, fallback);
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private float ResolveCurrentScale()
+    {
+        var fallback = DeviceDpi > 0 ? DeviceDpi / 96f : _scale;
+        var point = Owner is { IsDisposed: false }
+            ? new Point(Owner.Left + Owner.Width / 2, Owner.Top + Owner.Height / 2)
+            : Cursor.Position;
+        return TrayMenuChrome.ResolveMonitorScale(point, fallback);
+    }
+
+    private int S(int px) => (int)Math.Round(px * _scale);
+
+    private void RebuildFonts()
+    {
+        DisposeFonts();
+        _versionLabelFont = new Font("Segoe UI", 11f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _descFont = new Font("Segoe UI", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _sectionFont = new Font("Segoe UI", 10f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _actionFont = new Font("Segoe UI Semibold", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _statusHeadlineFont = new Font("Segoe UI Semibold", 12.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _statusDetailFont = new Font("Segoe UI", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _badgeFont = new Font("Segoe UI", 11f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _arrowFont = new Font("Segoe UI", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _ghostLinkFont = new Font("Segoe UI Semibold", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _footerBrandFont = new Font("Segoe UI Semibold", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        _checkUpdatesBtn.Font = _actionFont;
+        _shortcutsBtn.Font = _actionFont;
+        _installedBadge.Font = _badgeFont;
+        _availableBadge.Font = _badgeFont;
+        _versionArrow.Font = _arrowFont;
+        _moreSuiteBtn.Font = _ghostLinkFont;
+        _brandFooterBtn.Font = _footerBrandFont;
+    }
+
+    private void DisposeFonts()
+    {
+        _versionLabelFont?.Dispose();
+        _descFont?.Dispose();
+        _sectionFont?.Dispose();
+        _actionFont?.Dispose();
+        _statusHeadlineFont?.Dispose();
+        _statusDetailFont?.Dispose();
+        _badgeFont?.Dispose();
+        _arrowFont?.Dispose();
+        _ghostLinkFont?.Dispose();
+        _footerBrandFont?.Dispose();
+        _versionLabelFont = null;
+        _descFont = null;
+        _sectionFont = null;
+        _actionFont = null;
+        _statusHeadlineFont = null;
+        _statusDetailFont = null;
+        _badgeFont = null;
+        _arrowFont = null;
+        _ghostLinkFont = null;
+        _footerBrandFont = null;
+    }
+
+    private void RebuildLayout(bool recenterVertically)
+    {
+        if (_buildingLayout)
+        {
+            return;
+        }
+        _buildingLayout = true;
+        try
+        {
+            var oldHeight = Height;
+            var width = S(LogicalWidth);
+            var pad = S(SidePad);
+            var innerW = width - pad * 2;
+            var scale = _scale;
+
+            foreach (var btn in new[]
+                     {
+                         _closeButton, _checkUpdatesBtn, _shortcutsBtn, _moreSuiteBtn, _brandFooterBtn
+                     })
+            {
+                btn.ScaleFactor = scale;
+            }
+            foreach (var btn in _suiteButtons)
+            {
+                btn.ScaleFactor = scale;
+            }
+            foreach (var btn in _footerIconButtons)
+            {
+                btn.ScaleFactor = scale;
+            }
+
+            // Close button (top-right).
+            var closeSize = S(28);
+            _closeButton.Bounds = new Rectangle(width - S(12) - closeSize, S(12), closeSize, closeSize);
+
+            // Hero section.
+            var y = S(28);
+            var heroSize = S(72);
+            _heroRect = new Rectangle((width - heroSize) / 2, y, heroSize, heroSize);
+            y += heroSize + S(12);
+
+            var wordmarkH = S(32);
+            _wordmarkRect = new Rectangle(pad, y, innerW, wordmarkH);
+            _wordmarkYCenter = y + wordmarkH / 2;
+            y += wordmarkH + S(2);
+
+            var versionH = S(18);
+            _versionRect = new Rectangle(pad, y, innerW, versionH);
+            y += versionH + S(10);
+
+            var descText = Strings.Get("AboutDesc");
+            var descWidth = Math.Max(S(200), innerW - S(24));
+            var descMeasure = MeasureTextAccurate(
+                descText,
+                _descFont!,
+                TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.TextBoxControl,
+                descWidth);
+            var descH = Math.Max(S(22), descMeasure.Height + S(4));
+            _descRect = new Rectangle((width - descWidth) / 2, y, descWidth, descH);
+            y += descH + S(22);
+
+            // System & Updates section header.
+            var sectionH = S(16);
+            _maintenanceHeaderRect = new Rectangle(pad, y, innerW, sectionH);
+            y += sectionH + S(10);
+
+            // .about-maintenance rounded card container.
+            var cardPad = S(12);
+            var btnGap = S(8);
+            var actionBtnH = S(36);
+            var cardInnerW = innerW - cardPad * 2;
+            var cardTop = y;
+            var cy = cardTop + cardPad;
+
+            _statusHeadlineRect = Rectangle.Empty;
+            _statusDetailRect = Rectangle.Empty;
+            _versionBadges.Visible = false;
+
+            if (_updateState != UpdateUiState.Idle)
+            {
+                switch (_updateState)
+                {
+                    case UpdateUiState.Checking:
+                    case UpdateUiState.Error:
+                        _statusDetailRect = new Rectangle(pad + cardPad, cy, cardInnerW, S(20));
+                        cy += S(20) + S(10);
+                        break;
+
+                    case UpdateUiState.UpToDate:
+                        _statusHeadlineRect = new Rectangle(pad + cardPad, cy, cardInnerW, S(18));
+                        cy += S(18) + S(3);
+                        _statusDetailRect = new Rectangle(pad + cardPad, cy, cardInnerW, S(18));
+                        cy += S(18) + S(12);
+                        break;
+
+                    case UpdateUiState.Available:
+                        _statusHeadlineRect = new Rectangle(pad + cardPad, cy, cardInnerW, S(18));
+                        cy += S(18) + S(6);
+                        var badgesH = S(22);
+                        _versionBadges.Bounds = new Rectangle(pad + cardPad, cy, cardInnerW, badgesH);
+                        LayoutVersionBadges(AppVersion.Format(), _availableVersionText);
+                        _versionBadges.Visible = true;
+                        cy += badgesH + S(12);
+                        break;
+                }
+            }
+
+            _checkUpdatesBtn.Bounds = new Rectangle(pad + cardPad, cy, cardInnerW, actionBtnH);
+            cy += actionBtnH + btnGap;
+            _shortcutsBtn.Bounds = new Rectangle(pad + cardPad, cy, cardInnerW, actionBtnH);
+            cy += actionBtnH + cardPad;
+
+            _maintenanceCardRect = new Rectangle(pad, cardTop, innerW, cy - cardTop);
+            y = cy;
+
+            // Optional "More from CyberGems" section.
+            if (_showSuiteRecommendations && _suiteButtons.Count > 0)
+            {
+                y += S(20);
+                _suiteHeaderRect = new Rectangle(pad, y, innerW, sectionH);
+                y += sectionH + S(12);
+
+                var tileSize = S(42);
+                var tileGap = S(10);
+                var rowW = _suiteButtons.Count * tileSize + (_suiteButtons.Count - 1) * tileGap;
+                var rx = (width - rowW) / 2;
+                foreach (var btn in _suiteButtons)
+                {
+                    btn.Bounds = new Rectangle(rx, y, tileSize, tileSize);
+                    btn.Visible = true;
+                    rx += tileSize + tileGap;
+                }
+                y += tileSize + S(8);
+
+                var moreTextSize = MeasureTextAccurate(_moreSuiteBtn.Text, _ghostLinkFont!, TextFormatFlags.SingleLine);
+                var moreW = moreTextSize.Width + S(22);
+                var moreH = S(26);
+                _moreSuiteBtn.Bounds = new Rectangle((width - moreW) / 2, y, moreW, moreH);
+                _moreSuiteBtn.Visible = true;
+                y += moreH + S(18);
+            }
+            else
+            {
+                _suiteHeaderRect = Rectangle.Empty;
+                foreach (var btn in _suiteButtons)
+                {
+                    btn.Visible = false;
+                }
+                _moreSuiteBtn.Visible = false;
+                y += S(22);
+            }
+
+            // Footer band.
+            var footerH = S(FooterHeight);
+            _footerRect = new Rectangle(0, y, width, footerH);
+            var footerCenterY = y + footerH / 2;
+
+            var iconBtnSize = S(28);
+            var iconGap = S(3);
+            var rightX = width - S(14) - iconBtnSize;
+            for (var i = _footerIconButtons.Count - 1; i >= 0; i--)
+            {
+                _footerIconButtons[i].Bounds = new Rectangle(rightX, footerCenterY - iconBtnSize / 2, iconBtnSize, iconBtnSize);
+                rightX -= iconBtnSize + iconGap;
+            }
+
+            var firstIconLeft = _footerIconButtons.Count > 0 ? _footerIconButtons[0].Left : width - S(14);
+            var brandLeft = S(14);
+            var maxBrandW = Math.Max(S(60), firstIconLeft - brandLeft - S(8));
+            var brandSize = MeasureTextAccurate(_brandFooterBtn.Text, _footerBrandFont!, TextFormatFlags.SingleLine);
+            var brandW = Math.Min(maxBrandW, brandSize.Width + S(16));
+            var brandH = S(26);
+            _brandFooterBtn.Bounds = new Rectangle(brandLeft, footerCenterY - brandH / 2, brandW, brandH);
+
+            var totalHeight = y + footerH;
+            var sizeChanged = ClientSize.Width != width || ClientSize.Height != totalHeight;
+            ClientSize = new Size(width, totalHeight);
+
+            if (recenterVertically && IsHandleCreated && Visible && oldHeight > 0 && oldHeight != totalHeight)
+            {
+                var newTop = Top + (oldHeight - totalHeight) / 2;
+                var area = Screen.FromControl(this).WorkingArea;
+                newTop = Math.Clamp(newTop, area.Top + S(8), Math.Max(area.Top + S(8), area.Bottom - totalHeight - S(8)));
+                Top = newTop;
+            }
+
+            if (IsHandleCreated && sizeChanged)
+            {
+                TrayMenuChrome.ApplyWindowRounding(this, S(CardRadius));
+            }
+            InvalidateBackdrop();
+        }
+        finally
+        {
+            _buildingLayout = false;
+        }
+    }
+
+    private static Size MeasureTextAccurate(string text, Font font, TextFormatFlags flags, int maxWidth = int.MaxValue)
+    {
+        using var bmp = new Bitmap(1, 1, PixelFormat.Format32bppRgb);
+        using var g = Graphics.FromImage(bmp);
+        return TextRenderer.MeasureText(g, text, font, new Size(maxWidth, int.MaxValue), flags);
+    }
+
+    private void LayoutVersionBadges(string installedVersion, string availableVersion)
+    {
+        var installed = installedVersion.TrimStart('v', 'V');
+        var available = availableVersion.TrimStart('v', 'V');
+        var installedText = "v" + installed;
+        var availableText = "v" + available;
+        var gap = S(8);
+        var padding = S(16);
+        var badgeH = _versionBadges.Height;
+
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        var installedWidth = TextRenderer.MeasureText(installedText, _badgeFont!, Size.Empty, flags).Width + padding;
+        var availableWidth = TextRenderer.MeasureText(availableText, _badgeFont!, Size.Empty, flags).Width + padding;
+        var arrowWidth = Math.Max(S(14), TextRenderer.MeasureText(_versionArrow.Text, _arrowFont!, Size.Empty, flags).Width + S(2));
+        var totalWidth = installedWidth + gap + arrowWidth + gap + availableWidth;
+        var x = Math.Max(0, (_versionBadges.Width - totalWidth) / 2);
+
+        _installedBadge.Bounds = new Rectangle(x, 0, installedWidth, badgeH);
+        _installedBadge.Text = installedText;
+        _installedBadge.AccessibleName = Strings.Format("InstalledVersion", installed);
+        _versionArrow.Bounds = new Rectangle(x + installedWidth + gap, 0, arrowWidth, badgeH);
+        _availableBadge.Bounds = new Rectangle(_versionArrow.Right + gap, 0, availableWidth, badgeH);
+        _availableBadge.Text = availableText;
+        _availableBadge.AccessibleName = Strings.Format("AvailableVersion", available);
+    }
+
+    private async Task GiveStarAsync()
+    {
+        _starBtn.Enabled = false;
+        _starStatusKey = "GitHubStarBusy";
+        _starBtn.AccessibleName = Strings.Get(_starStatusKey);
+        var result = await GitHubStarService.StarAsync();
+        if (IsDisposed)
+        {
+            return;
+        }
+        _starStatusKey = $"GitHubStar{result}";
+        _starBtn.AccessibleName = Strings.Get(_starStatusKey);
+        _starBtn.Icon = result == GitHubStarResult.Starred ? IconKind.StarFilled : IconKind.Star;
+        _starBtn.Enabled = result != GitHubStarResult.Starred;
+        _starBtn.Invalidate();
     }
 
     private void OpenAvailableRelease(object? sender, EventArgs e)
@@ -465,37 +699,6 @@ public sealed class AboutDialog : Form
         {
             OpenUrl(_availableReleaseUrl);
         }
-    }
-
-    private void HideVersionBadges()
-    {
-        _versionBadges.Visible = false;
-    }
-
-    private void ShowVersionBadges(string installedVersion, string availableVersion)
-    {
-        var installed = installedVersion.TrimStart('v', 'V');
-        var available = availableVersion.TrimStart('v', 'V');
-        var installedText = "v" + installed;
-        var availableText = "v" + available;
-        var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-        var gap = (int)Math.Round(8 * scale);
-        var padding = (int)Math.Round(16 * scale);
-        var installedWidth = TextRenderer.MeasureText(installedText, _installedBadge.Font).Width + padding;
-        var availableWidth = TextRenderer.MeasureText(availableText, _availableBadge.Font).Width + padding;
-        var arrowWidth = TextRenderer.MeasureText(_versionArrow.Text, _versionArrow.Font).Width;
-        var totalWidth = installedWidth + gap + arrowWidth + gap + availableWidth;
-        var x = Math.Max(0, (_versionBadges.Width - totalWidth) / 2);
-        var y = Math.Max(0, (_versionBadges.Height - _installedBadge.Height) / 2);
-
-        _installedBadge.Bounds = new Rectangle(x, y, installedWidth, _installedBadge.Height);
-        _installedBadge.Text = installedText;
-        _installedBadge.AccessibleName = Strings.Format("InstalledVersion", installed);
-        _versionArrow.Bounds = new Rectangle(x + installedWidth + gap, (_versionBadges.Height - _versionArrow.Height) / 2, arrowWidth, _versionArrow.Height);
-        _availableBadge.Bounds = new Rectangle(_versionArrow.Right + gap, y, availableWidth, _availableBadge.Height);
-        _availableBadge.Text = availableText;
-        _availableBadge.AccessibleName = Strings.Format("AvailableVersion", available);
-        _versionBadges.Visible = true;
     }
 
     private async Task CheckForUpdatesAsync()
@@ -507,13 +710,9 @@ public sealed class AboutDialog : Form
 
         _checking = true;
         _availableReleaseUrl = null;
+        _availableVersionText = string.Empty;
         _checkUpdatesBtn.Enabled = false;
-        _headlineLabel.Visible = false;
-        HideVersionBadges();
-        _statusLabel.ForeColor = Theme.TextMuted;
-        _statusLabel.Cursor = Cursors.Default;
-        _statusLabel.Text = Strings.Get("UpdateChecking");
-        _statusLabel.Visible = true;
+        SetUpdateState(UpdateUiState.Checking);
 
         _checkCts?.Cancel();
         _checkCts?.Dispose();
@@ -541,33 +740,26 @@ public sealed class AboutDialog : Form
                 remoteVersion > localVersion)
             {
                 _availableReleaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? $"{RepoUrl}/releases/latest" : htmlUrl;
-                _headlineLabel.Text = Strings.Get("UpdateAvailableHeadline");
-                _headlineLabel.Visible = true;
-                ShowVersionBadges(AppVersion.Format(), tagName!.TrimStart('v', 'V'));
-                _statusLabel.Visible = false;
+                _availableVersionText = tagName!.TrimStart('v', 'V');
+                SetUpdateState(UpdateUiState.Available);
             }
             else
             {
-                _headlineLabel.Text = Strings.Get("UpToDateHeadline");
-                _headlineLabel.Visible = true;
-                _statusLabel.ForeColor = Theme.TextMuted;
-                _statusLabel.Text = Strings.Format("UpToDate", AppVersion.Format());
+                SetUpdateState(UpdateUiState.UpToDate);
             }
         }
         catch (OperationCanceledException)
         {
             if (!IsDisposed)
             {
-                _statusLabel.ForeColor = Theme.TextMuted;
-                _statusLabel.Text = Strings.Get("UpdateError");
+                SetUpdateState(UpdateUiState.Error);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
         {
             if (!IsDisposed)
             {
-                _statusLabel.ForeColor = Theme.TextMuted;
-                _statusLabel.Text = Strings.Get("UpdateError");
+                SetUpdateState(UpdateUiState.Error);
             }
         }
         finally
@@ -580,12 +772,20 @@ public sealed class AboutDialog : Form
         }
     }
 
+    private void SetUpdateState(UpdateUiState state)
+    {
+        _updateState = state;
+        RebuildLayout(recenterVertically: true);
+        Invalidate(true);
+    }
+
     private void CopyDiagnosticsToClipboard()
     {
         if (DiagnosticInfo.CopyToClipboard())
         {
             _diagCopied = true;
             _copyDiagBtn.Icon = IconKind.Check;
+            _copyDiagBtn.IconColorOverride = Theme.StatusSuccess;
             _copyDiagBtn.Invalidate();
             _copiedTimer.Stop();
             _copiedTimer.Start();
@@ -594,8 +794,6 @@ public sealed class AboutDialog : Form
 
     private static List<SuiteAppEntry> PickRandomSuiteApps(int count)
     {
-        // Shares the tray's suite.json loader; file names and pitch keys are
-        // derived from the slug, so no second hardcoded list is kept here.
         var pool = SuiteCatalog.Load()
             .Select(app => new SuiteAppEntry(app.Slug, $"{app.Slug}.png", SuiteCatalog.PitchKeyFor(app.Slug), app.Site))
             .ToArray();
@@ -607,8 +805,6 @@ public sealed class AboutDialog : Form
         }
         return list;
     }
-
-
 
     private static bool TryParseVersion(string? raw, out Version parsed)
     {
@@ -628,24 +824,19 @@ public sealed class AboutDialog : Form
 
     private static Image? LoadEmbeddedImage(string fileName)
     {
-        var assembly = Assembly.GetExecutingAssembly();
-        var name = assembly.GetManifestResourceNames()
-            .FirstOrDefault(n => n.EndsWith(fileName, StringComparison.OrdinalIgnoreCase));
-        if (name is null)
+        return EmbeddedImageCache.GetOrAdd(fileName, static nameKey =>
         {
-            return null;
-        }
-
-        // GDI+ reads the stream for the whole lifetime of the image, so the
-        // manifest stream is handed over as-is: copying it into a disposable
-        // MemoryStream disposed the bytes under the image.
-        var stream = assembly.GetManifestResourceStream(name);
-        if (stream is null)
-        {
-            return null;
-        }
-
-        return Image.FromStream(stream);
+            var assembly = Assembly.GetExecutingAssembly();
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith(nameKey, StringComparison.OrdinalIgnoreCase));
+            if (resourceName is null)
+            {
+                return null;
+            }
+            // GDI+ reads the stream for the whole lifetime of the image.
+            var stream = assembly.GetManifestResourceStream(resourceName);
+            return stream is null ? null : Image.FromStream(stream);
+        });
     }
 
     private static void OpenUrl(string url)
@@ -673,11 +864,17 @@ public sealed class AboutDialog : Form
         return client;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    private void InvalidateBackdrop()
     {
-        base.OnPaint(e);
+        _backdropCache?.Dispose();
+        _backdropCache = null;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
         if (ClientSize.Width <= 1 || ClientSize.Height <= 1)
         {
+            base.OnPaintBackground(e);
             return;
         }
         EnsureBackdropCache();
@@ -687,12 +884,128 @@ public sealed class AboutDialog : Form
         }
     }
 
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (ClientSize.Width <= 1 || ClientSize.Height <= 1)
+        {
+            return;
+        }
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        DrawForegroundText(g, ClientSize.Height);
+    }
+
+    private void DrawForegroundText(Graphics g, int h)
+    {
+        // Two-tone wordmark on the approximate blended surface at its vertical position.
+        if (!_wordmarkRect.IsEmpty)
+        {
+            var t = Math.Clamp(_wordmarkYCenter / (float)Math.Max(1, h), 0f, 1f);
+            var approxSurface = Theme.Blend(Theme.AboutCardTop, Theme.AboutCardBottom, t);
+            BrandIconPainter.DrawWordmarkCentered(g, _wordmarkRect, 25f * _scale, GraphicsUnit.Pixel, approxSurface);
+        }
+
+        // Uppercase version label.
+        if (!_versionRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Format("VersionLabel", AppVersion.Format()).ToUpperInvariant(),
+                _versionLabelFont!,
+                _versionRect,
+                Theme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        // Concise description.
+        if (!_descRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("AboutDesc"),
+                _descFont!,
+                _descRect,
+                Theme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+        }
+
+        // Section header: System & Updates.
+        if (!_maintenanceHeaderRect.IsEmpty)
+        {
+            DrawSectionHeader(g, _maintenanceHeaderRect, Strings.Get("AboutMaintenance"));
+        }
+
+        // Update status copy inside the maintenance card.
+        if (_updateState == UpdateUiState.Checking && !_statusDetailRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("UpdateChecking"),
+                _statusDetailFont!,
+                _statusDetailRect,
+                Theme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+        else if (_updateState == UpdateUiState.Error && !_statusDetailRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("UpdateError"),
+                _statusDetailFont!,
+                _statusDetailRect,
+                Theme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+        else if (_updateState == UpdateUiState.UpToDate)
+        {
+            if (!_statusHeadlineRect.IsEmpty)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    Strings.Get("UpToDateHeadline"),
+                    _statusHeadlineFont!,
+                    _statusHeadlineRect,
+                    Theme.StatusSuccess,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+            if (!_statusDetailRect.IsEmpty)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    Strings.Format("UpToDate", AppVersion.Format()),
+                    _statusDetailFont!,
+                    _statusDetailRect,
+                    Theme.TextMuted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+        }
+        else if (_updateState == UpdateUiState.Available && !_statusHeadlineRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("UpdateAvailableHeadline"),
+                _statusHeadlineFont!,
+                _statusHeadlineRect,
+                Theme.Accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        // Section header: More from CyberGems.
+        if (!_suiteHeaderRect.IsEmpty)
+        {
+            DrawSectionHeader(g, _suiteHeaderRect, Strings.Get("AboutSuiteTitle"));
+        }
+    }
+
     private void EnsureBackdropCache()
     {
         if (_backdropCache is not null
             && _backdropSize == ClientSize
             && _backdropTheme == Theme.CurrentTheme
-            && string.Equals(_backdropTint, Theme.CurrentTint, StringComparison.Ordinal))
+            && string.Equals(_backdropTint, Theme.CurrentTint, StringComparison.Ordinal)
+            && Math.Abs(_backdropScale - _scale) <= 0.001f
+            && _backdropUpdateState == _updateState
+            && string.Equals(_backdropVersionText, _availableVersionText, StringComparison.Ordinal))
         {
             return;
         }
@@ -700,46 +1013,157 @@ public sealed class AboutDialog : Form
         _backdropCache?.Dispose();
         var w = Math.Max(2, ClientSize.Width);
         var h = Math.Max(2, ClientSize.Height);
-        var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        var radius = S(CardRadius);
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+
         using (var g = Graphics.FromImage(bmp))
         {
-            g.Clear(Theme.Bg);
+            g.Clear(Theme.AboutCardBottom);
             ThemePainter.PrepareHighQuality(g);
 
-            // Soft ambient radial glow at the top matching CyberNotes's About dialog.
-            var glowRect = new Rectangle(-w / 4, -h / 4, w, h / 2);
-            using (var path = new GraphicsPath())
+            var cardBounds = new Rectangle(0, 0, w - 1, h - 1);
+            using var cardPath = ThemePainter.RoundedRect(cardBounds, radius);
+
+            // Base vertical gradient.
+            using (var bgBrush = new LinearGradientBrush(cardBounds, Theme.AboutCardTop, Theme.AboutCardBottom, LinearGradientMode.Vertical))
             {
-                path.AddEllipse(glowRect);
-                using var pgb = new PathGradientBrush(path)
-                {
-                    CenterColor = Color.FromArgb(Theme.IsDark ? 36 : 28, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B),
-                    SurroundColors = [Color.Transparent],
-                };
-                g.FillPath(pgb, path);
+                g.FillPath(bgBrush, cardPath);
             }
 
-            using var border = new Pen(Theme.BorderStrong);
-            g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+            // Clipped interior details: ambient glows, specular hairline, footer surface.
+            var clipState = g.Save();
+            g.SetClip(cardPath, CombineMode.Intersect);
 
-            var highlightMargin = w / 10;
-            using var hairline = new Pen(Color.FromArgb(100, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
-            g.DrawLine(hairline, highlightMargin, 1, w - highlightMargin, 1);
+            if (Theme.AboutAmbientGlowPrimary.A > 0)
+            {
+                var leftGlow = new Rectangle(-w / 3, -h / 3, (int)(w * 1.15), (int)(h * 0.72));
+                DrawRadialGlow(g, leftGlow, Theme.AboutAmbientGlowPrimary);
+            }
+
+            if (Theme.AboutAmbientGlowSecondary.A > 0)
+            {
+                var rightGlow = new Rectangle((int)(w * 0.28), -h / 4, (int)(w * 0.95), (int)(h * 0.62));
+                DrawRadialGlow(g, rightGlow, Theme.AboutAmbientGlowSecondary);
+            }
+
+            // Top specular highlight line fading out at both ends.
+            var specLeft = Math.Max(radius, w / 10);
+            var specRight = Math.Min(w - radius, w - w / 10);
+            if (specRight > specLeft + 4)
+            {
+                using var specBrush = new LinearGradientBrush(
+                    new Point(specLeft, 1),
+                    new Point(specRight, 1),
+                    Color.Transparent,
+                    Color.Transparent);
+                specBrush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.Transparent, Theme.AboutTopSpecularity, Theme.AboutTopSpecularity, Color.Transparent],
+                    Positions = [0f, 0.2f, 0.8f, 1f],
+                };
+                using var specPen = new Pen(specBrush, 1f);
+                g.DrawLine(specPen, specLeft, 1, specRight, 1);
+            }
+
+            // Footer band.
+            if (!_footerRect.IsEmpty)
+            {
+                using var footerBrush = new SolidBrush(Theme.AboutFooterBg);
+                g.FillRectangle(footerBrush, _footerRect);
+                using var footerBorder = new Pen(Theme.Border, 1f);
+                g.DrawLine(footerBorder, 0, _footerRect.Top, w, _footerRect.Top);
+            }
+
+            g.Restore(clipState);
+
+            // Hero vector icon.
+            if (!_heroRect.IsEmpty)
+            {
+                BrandIconPainter.Draw(g, _heroRect);
+            }
+
+            // Rounded .about-maintenance card container.
+            if (!_maintenanceCardRect.IsEmpty)
+            {
+                var cardRadius = S(10);
+                ThemePainter.FillRounded(g, _maintenanceCardRect, cardRadius, Theme.AboutMaintenanceBg);
+                ThemePainter.DrawRounded(g, _maintenanceCardRect, cardRadius, Theme.AboutMaintenanceBorder, 1f);
+            }
+
+            // Outer rounded border.
+            using var borderPen = new Pen(Theme.AboutCardBorder, 1.25f);
+            g.DrawPath(borderPen, cardPath);
         }
 
         _backdropCache = bmp;
         _backdropSize = ClientSize;
         _backdropTheme = Theme.CurrentTheme;
         _backdropTint = Theme.CurrentTint;
+        _backdropScale = _scale;
+        _backdropUpdateState = _updateState;
+        _backdropVersionText = _availableVersionText;
+    }
+
+    private static void DrawRadialGlow(Graphics g, Rectangle bounds, Color centerColor)
+    {
+        if (bounds.Width < 2 || bounds.Height < 2)
+        {
+            return;
+        }
+        using var path = new GraphicsPath();
+        path.AddEllipse(bounds);
+        using var brush = new PathGradientBrush(path)
+        {
+            CenterColor = centerColor,
+            SurroundColors = [Color.Transparent],
+        };
+        g.FillPath(brush, path);
+    }
+
+    private void DrawSectionHeader(Graphics g, Rectangle rect, string text)
+    {
+        var caption = text.ToUpperInvariant();
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        var textSize = TextRenderer.MeasureText(g, caption, _sectionFont!, new Size(int.MaxValue, int.MaxValue), flags);
+        var midY = rect.Y + rect.Height / 2;
+        var textX = rect.X + (rect.Width - textSize.Width) / 2;
+        var textY = rect.Y + (rect.Height - textSize.Height) / 2;
+        var lineGap = S(10);
+        var lineColor = Color.FromArgb(Theme.CurrentTheme == AppTheme.Gray ? 75 : 96, Theme.Accent);
+
+        var leftEnd = textX - lineGap;
+        if (leftEnd > rect.Left + S(8))
+        {
+            using var leftBrush = new LinearGradientBrush(
+                new Point(rect.Left, midY),
+                new Point(leftEnd, midY),
+                Color.Transparent,
+                lineColor);
+            using var leftPen = new Pen(leftBrush, 1f);
+            g.DrawLine(leftPen, rect.Left, midY, leftEnd, midY);
+        }
+
+        var rightStart = textX + textSize.Width + lineGap;
+        if (rect.Right - rightStart > S(8))
+        {
+            using var rightBrush = new LinearGradientBrush(
+                new Point(rightStart, midY),
+                new Point(rect.Right, midY),
+                lineColor,
+                Color.Transparent);
+            using var rightPen = new Pen(rightBrush, 1f);
+            g.DrawLine(rightPen, rightStart, midY, rect.Right, midY);
+        }
+
+        TextRenderer.DrawText(g, caption, _sectionFont!, new Point(textX, textY), Theme.Accent, flags);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode is Keys.Escape or Keys.Enter)
         {
-            // Enter on a focused control (Set as default, Check updates) must
-            // activate it; Escape always closes the dialog.
-            if (e.KeyCode == Keys.Escape || ActiveControl is not ToolButton)
+            // Enter on a focused button activates it; Escape always closes the dialog.
+            if (e.KeyCode == Keys.Escape || ActiveControl is not AboutButton and not ToolButton)
             {
                 Close();
                 e.Handled = true;
@@ -758,6 +1182,15 @@ public sealed class AboutDialog : Form
         SendMessage(Handle, 0x00A1, 2, IntPtr.Zero);
     }
 
+    private void UncloakIfNeeded()
+    {
+        if (_cloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+        }
+        _cloaked = false;
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         UncloakIfNeeded();
@@ -769,17 +1202,12 @@ public sealed class AboutDialog : Form
         if (disposing)
         {
             UncloakIfNeeded();
-            _backdropCache?.Dispose();
-            _backdropCache = null;
+            InvalidateBackdrop();
+            DisposeFonts();
             _checkCts?.Cancel();
             _checkCts?.Dispose();
             _copiedTimer.Dispose();
             _toolTip.Dispose();
-            foreach (var img in _ownedImages)
-            {
-                img.Dispose();
-            }
-            _ownedImages.Clear();
         }
         base.Dispose(disposing);
     }
@@ -789,4 +1217,244 @@ public sealed class AboutDialog : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    private enum AboutButtonVariant
+    {
+        CloseIcon,
+        ActionRow,
+        SuiteTile,
+        GhostLink,
+        FooterBrand,
+        FooterIcon,
+    }
+
+    private sealed class AboutButton : Control
+    {
+        private readonly AboutButtonVariant _variant;
+        private bool _hovered;
+        private bool _pressed;
+
+        public AboutButton(AboutButtonVariant variant)
+        {
+            _variant = variant;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor
+                | ControlStyles.Selectable,
+                true);
+            BackColor = Color.Transparent;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            Cursor = Cursors.Hand;
+        }
+
+        public IconKind Icon { get; set; } = IconKind.None;
+
+        public Color? IconColorOverride { get; set; }
+
+        public Image? TileImage { get; set; }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        private int S(int px) => (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f));
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space && Enabled)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            Cursor = Enabled ? Cursors.Hand : Cursors.Default;
+            Invalidate();
+            base.OnEnabledChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var active = Enabled && (_hovered || _pressed);
+
+            switch (_variant)
+            {
+                case AboutButtonVariant.CloseIcon:
+                    if (active)
+                    {
+                        ThemePainter.FillRounded(g, bounds, S(7), _pressed ? Theme.Pressed : Theme.Hover);
+                    }
+                    DrawCenteredIcon(g, S(13), active ? Theme.Text : Theme.TextMuted, 1.45f);
+                    break;
+
+                case AboutButtonVariant.ActionRow:
+                {
+                    var radius = S(8);
+                    var fill = !Enabled
+                        ? Theme.AboutActionBg
+                        : _pressed
+                            ? Theme.Pressed
+                            : _hovered
+                                ? Theme.AboutActionHoverBg
+                                : Theme.AboutActionBg;
+                    var border = active ? Theme.AboutActionHoverBorder : Theme.Border;
+                    ThemePainter.FillRounded(g, bounds, radius, fill);
+                    ThemePainter.DrawRounded(g, bounds, radius, border, 1f);
+
+                    var ink = !Enabled ? Theme.TextMuted : Theme.Text;
+                    var iconInk = !Enabled ? Theme.TextMuted : (_hovered ? Theme.Accent : Theme.TextMuted);
+                    var iconSize = S(15);
+                    var gap = S(8);
+                    const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+                    var textSize = TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags);
+                    var totalW = iconSize + gap + textSize.Width;
+                    var startX = Math.Max(S(10), (Width - totalW) / 2);
+                    var iconRect = new Rectangle(startX, (Height - iconSize) / 2, iconSize, iconSize);
+                    Icons.Draw(g, Icon, iconRect, iconInk, 1.45f);
+                    var textRect = new Rectangle(startX + iconSize + gap, 0, Math.Max(1, Width - (startX + iconSize + gap) - S(10)), Height);
+                    TextRenderer.DrawText(g, Text, Font, textRect, ink, flags);
+                    break;
+                }
+
+                case AboutButtonVariant.SuiteTile:
+                {
+                    var radius = S(10);
+                    var fill = _pressed
+                        ? Theme.Pressed
+                        : _hovered
+                            ? Theme.AboutSuiteTileHoverBg
+                            : Theme.AboutSuiteTileBg;
+                    var border = active ? Theme.AboutSuiteTileHoverBorder : Theme.Border;
+                    ThemePainter.FillRounded(g, bounds, radius, fill);
+                    ThemePainter.DrawRounded(g, bounds, radius, border, 1f);
+
+                    if (TileImage is not null)
+                    {
+                        var imgSize = S(26);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.DrawImage(TileImage, (Width - imgSize) / 2, (Height - imgSize) / 2, imgSize, imgSize);
+                    }
+                    break;
+                }
+
+                case AboutButtonVariant.GhostLink:
+                    if (active)
+                    {
+                        ThemePainter.FillRounded(g, bounds, S(6), _pressed ? Theme.Pressed : Theme.Hover);
+                    }
+                    TextRenderer.DrawText(
+                        g,
+                        Text,
+                        Font,
+                        ClientRectangle,
+                        active ? Theme.Accent : Theme.TextMuted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                    break;
+
+                case AboutButtonVariant.FooterBrand:
+                    if (active)
+                    {
+                        ThemePainter.FillRounded(g, bounds, S(6), _pressed ? Theme.Pressed : Theme.Hover);
+                    }
+                    TextRenderer.DrawText(
+                        g,
+                        Text,
+                        Font,
+                        ClientRectangle,
+                        active ? Theme.Text : Theme.TextMuted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                    break;
+
+                case AboutButtonVariant.FooterIcon:
+                    if (active)
+                    {
+                        ThemePainter.FillRounded(g, bounds, S(6), _pressed ? Theme.Pressed : Theme.Hover);
+                    }
+                    var footerInk = !Enabled
+                        ? Theme.TextMuted
+                        : IconColorOverride ?? (active ? Theme.Text : Theme.TextMuted);
+                    DrawCenteredIcon(g, S(15), footerInk, 1.45f);
+                    break;
+            }
+
+            if (Focused && ShowFocusCues && Enabled)
+            {
+                var focusRadius = _variant switch
+                {
+                    AboutButtonVariant.SuiteTile => S(10),
+                    AboutButtonVariant.ActionRow => S(8),
+                    AboutButtonVariant.CloseIcon => S(7),
+                    _ => S(6),
+                };
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(bounds, -1, -1), focusRadius, Theme.Accent, 1f);
+            }
+        }
+
+        private void DrawCenteredIcon(Graphics g, int size, Color color, float stroke)
+        {
+            if (Icon == IconKind.None)
+            {
+                return;
+            }
+            var rect = new Rectangle((Width - size) / 2, (Height - size) / 2, size, size);
+            Icons.Draw(g, Icon, rect, color, stroke);
+        }
+    }
 }

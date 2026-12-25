@@ -24,15 +24,7 @@ public partial class MainWindow
         _isOnboardingOpen = true;
         try
         {
-            if (WindowState == FormWindowState.Minimized)
-            {
-                WindowState = FormWindowState.Normal;
-            }
-            if (!Visible)
-            {
-                Show();
-            }
-            Activate();
+            RestoreWindowForInteraction(settleImmediately: true);
 
             var wasFirstRun = !_settings.OnboardingCompleted;
             using var dialog = new OnboardingDialog(
