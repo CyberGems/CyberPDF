@@ -1213,7 +1213,7 @@ public sealed class AboutDialog : Form
     private void DrawSectionHeader(Graphics g, Rectangle rect, string text)
     {
         var caption = text.ToUpperInvariant();
-        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
         var textSize = TextRenderer.MeasureText(g, caption, _sectionFont!, new Size(int.MaxValue, int.MaxValue), flags);
         var midY = rect.Y + rect.Height / 2;
         var textX = rect.X + (rect.Width - textSize.Width) / 2;

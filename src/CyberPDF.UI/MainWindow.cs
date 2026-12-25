@@ -188,9 +188,15 @@ public sealed partial class MainWindow : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
 
         FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = TryGetValidStoredBounds(out _) ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
         MinimumSize = new Size(560, 420);
         Padding = new Padding(1);
+
+        _boundsSaveTimer.Tick += (_, _) =>
+        {
+            _boundsSaveTimer.Stop();
+            PersistWindowBounds();
+        };
 
         Size = new Size(1100, 820);
         BackColor = Theme.Bg;
@@ -2951,7 +2957,7 @@ public sealed partial class MainWindow : Form
     {
         RestoreWindowForInteraction(settleImmediately: true);
         using var dialog = new AboutDialog(autoCheckUpdates, _settings.ShowSuiteRecommendations);
-        ModalBackdrop.ShowDialog(this, dialog);
+        ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);
         if (dialog.OpenShortcutsRequested)
         {
             ShowKeyboardShortcutsDialog();
@@ -3787,6 +3793,22 @@ public sealed partial class MainWindow : Form
     }
 
     private bool _userZoomed;
+    private Rectangle _lastNormalBounds;
+    private bool _windowLoaded;
+    private bool _applyingStoredBounds;
+    private readonly System.Windows.Forms.Timer _boundsSaveTimer = new() { Interval = 400 };
+
+    protected override void OnMove(EventArgs e)
+    {
+        base.OnMove(e);
+        TrackWindowBoundsChange();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        RescaleChrome();
+    }
 
     protected override void OnResize(EventArgs e)
     {
@@ -3812,7 +3834,22 @@ public sealed partial class MainWindow : Form
             SyncScrollBar();
             UpdateStatus();
         }
+        TrackWindowBoundsChange();
         Invalidate();
+    }
+
+    private void TrackWindowBoundsChange()
+    {
+        if (!_windowLoaded || _applyingStoredBounds || _suppressPersistenceOnClose || !Visible)
+        {
+            return;
+        }
+        if (WindowState == FormWindowState.Normal && Bounds.Width >= 560 && Bounds.Height >= 420)
+        {
+            _lastNormalBounds = Bounds;
+        }
+        _boundsSaveTimer.Stop();
+        _boundsSaveTimer.Start();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -3829,8 +3866,6 @@ public sealed partial class MainWindow : Form
     {
         base.OnLoad(e);
 
-        RescaleChrome();
-
         if (_trayController is null && (!_suppressPersistenceOnClose || TrayMenuProbeRequested))
         {
             InitializeTrayController();
@@ -3844,14 +3879,34 @@ public sealed partial class MainWindow : Form
 
         if (TryGetValidStoredBounds(out var storedBounds))
         {
-            Bounds = storedBounds;
-            if (_settings.WindowMaximized)
+            _applyingStoredBounds = true;
+            try
             {
-                _restoreStateBeforeMinimize = FormWindowState.Maximized;
-                WindowState = FormWindowState.Maximized;
+                Bounds = storedBounds;
+                // Moving across mixed-DPI monitors triggers WM_DPICHANGED auto-scaling;
+                // re-assert the stored device-pixel bounds so size never inflates.
+                if (Bounds != storedBounds)
+                {
+                    Bounds = storedBounds;
+                }
+                RescaleChrome();
+                _lastNormalBounds = storedBounds;
+                if (_settings.WindowMaximized)
+                {
+                    Padding = Padding.Empty;
+                    _restoreStateBeforeMinimize = FormWindowState.Maximized;
+                    WindowState = FormWindowState.Maximized;
+                }
             }
+            finally
+            {
+                _applyingStoredBounds = false;
+            }
+            _windowLoaded = true;
             return;
         }
+
+        RescaleChrome();
 
         // WinForms has already applied DPI scaling here, so this is the one place
         // where setting a size in device pixels sticks. The design size is capped
@@ -3868,33 +3923,93 @@ public sealed partial class MainWindow : Form
             area.Y + (area.Height - height) / 2,
             width,
             height);
+        _lastNormalBounds = Bounds;
+        _windowLoaded = true;
+    }
+
+    internal static bool TryResolveStoredBounds(
+        int? x,
+        int? y,
+        int? width,
+        int? height,
+        IReadOnlyList<Rectangle> workingAreas,
+        out Rectangle resolved)
+    {
+        resolved = Rectangle.Empty;
+        if (x is not int left
+            || y is not int top
+            || width is not int w
+            || height is not int h)
+        {
+            return false;
+        }
+        if (w < 560 || h < 420 || w > 7680 || h > 4320 || workingAreas.Count == 0)
+        {
+            return false;
+        }
+
+        var candidate = new Rectangle(left, top, w, h);
+        Rectangle? bestArea = null;
+        long bestOverlap = 0;
+        foreach (var area in workingAreas)
+        {
+            var overlap = Rectangle.Intersect(candidate, area);
+            var overlapArea = (long)overlap.Width * overlap.Height;
+            if (overlapArea > bestOverlap)
+            {
+                bestOverlap = overlapArea;
+                bestArea = area;
+            }
+        }
+        if (bestArea is not { } targetArea)
+        {
+            return false;
+        }
+
+        var clampedW = Math.Clamp(w, 560, Math.Max(560, targetArea.Width));
+        var clampedH = Math.Clamp(h, 420, Math.Max(420, targetArea.Height));
+        var clampedX = Math.Clamp(left, targetArea.Left, Math.Max(targetArea.Left, targetArea.Right - clampedW));
+        var clampedY = Math.Clamp(top, targetArea.Top, Math.Max(targetArea.Top, targetArea.Bottom - clampedH));
+        resolved = new Rectangle(clampedX, clampedY, clampedW, clampedH);
+        return true;
+    }
+
+    internal static (bool Maximized, Rectangle? Bounds) ComputeWindowPersistence(
+        FormWindowState currentState,
+        Rectangle currentBounds,
+        Rectangle lastNormalBounds,
+        Rectangle restoreBounds,
+        FormWindowState trackedBeforeMinimize,
+        bool placementRestoreToMaximized)
+    {
+        var maximized = currentState == FormWindowState.Maximized
+            || (currentState == FormWindowState.Minimized
+                && ResolveRestoreWindowState(trackedBeforeMinimize, placementRestoreToMaximized) == FormWindowState.Maximized);
+
+        static bool IsValidBounds(Rectangle r) =>
+            r.Width is >= 560 and <= 7680 && r.Height is >= 420 and <= 4320;
+
+        Rectangle? bounds = currentState == FormWindowState.Normal && IsValidBounds(currentBounds)
+            ? currentBounds
+            : IsValidBounds(lastNormalBounds)
+                ? lastNormalBounds
+                : IsValidBounds(restoreBounds)
+                    ? restoreBounds
+                    : null;
+
+        return (maximized, bounds);
     }
 
     private bool TryGetValidStoredBounds(out Rectangle bounds)
     {
-        bounds = Rectangle.Empty;
-        if (!_settings.RestoreSession)
-        {
-            return false;
-        }
-        if (_settings.WindowX is not int x
-            || _settings.WindowY is not int y
-            || _settings.WindowWidth is not int width
-            || _settings.WindowHeight is not int height)
-        {
-            return false;
-        }
-        if (width < 560 || height < 420 || width > 7680 || height > 4320)
-        {
-            return false;
-        }
-        var candidate = new Rectangle(x, y, width, height);
-        if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(candidate)))
-        {
-            return false;
-        }
-        bounds = candidate;
-        return true;
+        var areas = Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+        return TryResolveStoredBounds(
+            _settings.WindowX,
+            _settings.WindowY,
+            _settings.WindowWidth,
+            _settings.WindowHeight,
+            areas,
+            out bounds);
     }
 
     protected override void OnShown(EventArgs e)
@@ -4503,6 +4618,7 @@ public sealed partial class MainWindow : Form
             {
                 if (CanHideToTray())
                 {
+                    PersistWindowBounds();
                     Hide();
                 }
             }
@@ -4543,6 +4659,7 @@ public sealed partial class MainWindow : Form
         {
             if (CanHideToTray())
             {
+                PersistWindowBounds();
                 Hide();
             }
         }
@@ -4581,6 +4698,7 @@ public sealed partial class MainWindow : Form
                 e.Cancel = true;
                 if (CanHideToTray())
                 {
+                    PersistWindowBounds();
                     Hide();
                 }
                 return;
@@ -4605,6 +4723,8 @@ public sealed partial class MainWindow : Form
         }
         _sessions.Clear();
         _document = null;
+        _boundsSaveTimer.Stop();
+        _boundsSaveTimer.Dispose();
         _toolTip?.Dispose();
         DisposeUpdateState();
         _trayController?.Dispose();
@@ -4623,12 +4743,23 @@ public sealed partial class MainWindow : Form
         base.OnFormClosing(e);
     }
 
-    /// <summary>Writes the window size and location for the next session.</summary>
+    /// <summary>Writes the window size, position and maximized state for the next session.</summary>
     public void PersistWindowBounds()
     {
-        _settings.WindowMaximized = WindowState == FormWindowState.Maximized;
-        var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-        if (rect.Width >= 560 && rect.Height >= 420)
+        if (_suppressPersistenceOnClose || !_windowLoaded)
+        {
+            return;
+        }
+        _boundsSaveTimer.Stop();
+        var (maximized, bounds) = ComputeWindowPersistence(
+            WindowState,
+            Bounds,
+            _lastNormalBounds,
+            RestoreBounds,
+            _restoreStateBeforeMinimize,
+            IsHandleCreated && TryIsRestoreToMaximized(Handle));
+        _settings.WindowMaximized = maximized;
+        if (bounds is { } rect)
         {
             _settings.WindowX = rect.X;
             _settings.WindowY = rect.Y;
