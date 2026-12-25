@@ -112,9 +112,9 @@ public sealed class OnboardingEndToEndTests : IDisposable
             "the Settings search field appears"));
         var welcomeButton = WaitForDescendant(
             settingsElement,
-            cf => cf.ByName("Show welcome guide"),
-            "the Settings welcome guide button appears");
-        SharedDesktop.PerformDefaultAction(welcomeButton, "the Settings welcome guide button");
+            cf => cf.ByName("Show quick setup"),
+            "the Settings quick setup button appears");
+        SharedDesktop.PerformDefaultAction(welcomeButton, "the Settings quick setup button");
 
         WaitUntil(() => !SecondWindows().Contains(settingsHwnd), "Settings closes when replay is requested");
         var replayHwnd = WaitForOnboarding(secondPid, secondMainHwnd, "welcome guide replays from Settings");

@@ -297,7 +297,7 @@ public sealed class SettingsDialogSearchTests
         {
             var button = dialog.MainControlForEntryForTest("general.welcomeGuide");
             Assert.NotNull(button);
-            Assert.Equal("Show welcome guide", button!.AccessibleName);
+            Assert.Equal("Show quick setup", button!.AccessibleName);
 
             Click(button);
 
