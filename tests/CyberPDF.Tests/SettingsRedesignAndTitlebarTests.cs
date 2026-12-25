@@ -1,0 +1,232 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using CyberPDF.Common.I18n;
+using CyberPDF.Common.Settings;
+using CyberPDF.Core.Rendering;
+using CyberPDF.UI;
+using CyberPDF.UI.Controls;
+using CyberPDF.UI.Theming;
+using Xunit;
+
+namespace CyberPDF.Tests;
+
+public sealed class SettingsRedesignAndTitlebarTests
+{
+    private static void RunOnSta(Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    private static T Field<T>(object instance, string name)
+        => (T)instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+
+    private static void Click(Control control)
+    {
+        typeof(Control)
+            .GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(control, [EventArgs.Empty]);
+        Application.DoEvents();
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        return dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate CyberPDF.slnx");
+    }
+
+    [Fact]
+    public void SettingsUsesThinScrollBarAndRendersAllSectionsAcrossAllThemes()
+    {
+        RunOnSta(() =>
+        {
+            var previousLanguage = Strings.Current;
+            var previousTheme = Theme.CurrentTheme;
+            var previousTint = Theme.CurrentTint;
+            try
+            {
+                Strings.Current = Languages.English;
+                var settings = new AppSettings { Language = "en" };
+                using var dialog = new SettingsDialog(
+                    settings,
+                    theme => { settings.Theme = theme; Theme.Apply(theme); },
+                    tint => { settings.AccentTint = tint; Theme.ApplyTint(tint); },
+                    lang => { settings.Language = lang.Code; Strings.Current = lang; },
+                    () => { });
+                dialog.StartPosition = FormStartPosition.Manual;
+                dialog.Location = new Point(-4000, -4000);
+                dialog.Show();
+                Application.DoEvents();
+
+                var bodyPanel = Field<BufferedPanel>(dialog, "_bodyPanel");
+                var bodyScrollBar = Field<ThinScrollBar>(dialog, "_bodyScrollBar");
+                Assert.False(bodyPanel.AutoScroll);
+                Assert.NotNull(bodyScrollBar);
+                Assert.Equal(ScrollBarOrientation.Vertical, bodyScrollBar.Orientation);
+
+                foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    dialog.RefreshContentForTest();
+                    for (var section = 0; section < 4; section++)
+                    {
+                        dialog.SetActiveSectionForTest(section);
+                        Application.DoEvents();
+                        using var bmp = new Bitmap(dialog.ClientSize.Width, dialog.ClientSize.Height);
+                        dialog.DrawToBitmap(bmp, dialog.ClientRectangle);
+                        Assert.True(bmp.Width > 0 && bmp.Height > 0);
+                    }
+                }
+            }
+            finally
+            {
+                Strings.Current = previousLanguage;
+                Theme.Apply(previousTheme, previousTint);
+            }
+        });
+    }
+
+    [Fact]
+    public void SettingsToggleSwitchesPersistValuesAndExposeCheckButtonAccessibility()
+    {
+        RunOnSta(() =>
+        {
+            var previousLanguage = Strings.Current;
+            var previousTheme = Theme.CurrentTheme;
+            var previousTint = Theme.CurrentTint;
+            var saves = 0;
+            try
+            {
+                Strings.Current = Languages.English;
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                var settings = new AppSettings
+                {
+                    Language = "en",
+                    RestoreSession = true,
+                    RememberPagePosition = false,
+                };
+                using var dialog = new SettingsDialog(
+                    settings,
+                    theme => { settings.Theme = theme; Theme.Apply(theme); },
+                    tint => { settings.AccentTint = tint; Theme.ApplyTint(tint); },
+                    lang => { settings.Language = lang.Code; Strings.Current = lang; },
+                    () => saves++);
+                dialog.StartPosition = FormStartPosition.Manual;
+                dialog.Location = new Point(-4000, -4000);
+                dialog.Show();
+                Application.DoEvents();
+
+                var restoreToggle = Assert.IsType<SettingsDialog.SettingsToggleSwitch>(dialog.MainControlForEntryForTest("general.restoreSession"));
+                Assert.Equal(AccessibleRole.CheckButton, restoreToggle.AccessibleRole);
+                Assert.True(restoreToggle.Checked);
+                Assert.True((restoreToggle.AccessibilityObject.State & AccessibleStates.Checked) != 0);
+
+                Click(restoreToggle);
+                Assert.False(settings.RestoreSession);
+                Assert.False(restoreToggle.Checked);
+                Assert.Equal(1, saves);
+
+                var rememberToggle = Assert.IsType<SettingsDialog.SettingsToggleSwitch>(dialog.MainControlForEntryForTest("general.rememberPage"));
+                Assert.False(rememberToggle.Checked);
+                Click(rememberToggle);
+                Assert.True(settings.RememberPagePosition);
+                Assert.True(rememberToggle.Checked);
+                Assert.Equal(2, saves);
+            }
+            finally
+            {
+                Strings.Current = previousLanguage;
+                Theme.Apply(previousTheme, previousTint);
+            }
+        });
+    }
+
+    [Fact]
+    public void TitlebarHostsSettingsDirectlyAndMoreMenuConsolidatesActions()
+    {
+        var root = RepoRoot();
+        var mainSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/MainWindow.cs"));
+        var settingsSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/SettingsDialog.cs"));
+
+        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", settingsSource);
+        Assert.Contains("ConfigureWindowButton(_settingsButton, IconKind.Settings, Strings.Get(\"Settings\"), ShowSettingsDialog);", mainSource);
+        Assert.DoesNotContain("ShowSettingsMenu", mainSource);
+        Assert.DoesNotContain("_toolbar.Controls.Add(_settingsButton);", mainSource);
+        Assert.Contains("_titleBar.Controls.Add(_themeButton);", mainSource);
+        Assert.Contains("_titleBar.Controls.Add(_settingsButton);", mainSource);
+        Assert.Contains("_titleBar.Controls.Add(_moreButton);", mainSource);
+        Assert.Contains("_titleBar.Controls.Add(_titleBarSeparator);", mainSource);
+        Assert.Contains("var maxRight = _themeButton.Left - margin;", mainSource);
+        Assert.Contains("ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);", mainSource);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var previousLanguage = Strings.Current;
+                try
+                {
+                    Strings.Current = Languages.English;
+                    var store = new SettingsStore(tempDir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store);
+                    var titleBar = Field<Control>(window, "_titleBar");
+                    var toolbar = Field<Control>(window, "_toolbar");
+                    var themeBtn = Field<ToolButton>(window, "_themeButton");
+                    var settingsBtn = Field<ToolButton>(window, "_settingsButton");
+                    var moreBtn = Field<ToolButton>(window, "_moreButton");
+
+                    Assert.Same(titleBar, themeBtn.Parent);
+                    Assert.Same(titleBar, settingsBtn.Parent);
+                    Assert.Same(titleBar, moreBtn.Parent);
+                    Assert.NotSame(toolbar, settingsBtn.Parent);
+
+                    var items = window.BuildMoreMenuItems();
+                    Assert.Equal(Strings.Get("TrayDonate"), items[0].Text);
+                    Assert.Equal(Strings.Get("ExitApp"), items[^1].Text);
+                    Assert.Contains(items, i => i.Text == Strings.Get("ReloadDocument"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("DocumentProperties"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("SaveAs"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("Print"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("CloseDocument"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("Language"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("Settings") && i.InputGestureText == "Ctrl+,");
+                    var help = Assert.Single(items, i => i.Text == Strings.Get("TrayHelp"));
+                    Assert.NotNull(help.Children);
+                    Assert.Equal(window.BuildMoreHelpItems().Count, help.Children!.Count);
+                }
+                finally
+                {
+                    Strings.Current = previousLanguage;
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+}

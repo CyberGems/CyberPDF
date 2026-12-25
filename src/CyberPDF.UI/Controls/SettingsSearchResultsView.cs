@@ -5,11 +5,10 @@ using CyberPDF.UI.Theming;
 namespace CyberPDF.UI.Controls;
 
 /// <summary>
-/// Results list for the Settings search. The settings dialog uses absolute
-/// coordinates per tab, so filtering its real controls in place would overlap
-/// the hidden sections; this native results view groups matches by section and
-/// hands the chosen entry back to the dialog, which switches to that section
-/// and focuses the real control. Everything is painted from theme tokens.
+/// Results list for the Settings search. Filters matching entries across all
+/// sections, groups them by section header, and hands the chosen entry back to
+/// the dialog, which switches to that section and focuses the real control.
+/// Everything is painted from theme tokens using pixel-scaled fonts.
 /// </summary>
 internal sealed class SettingsSearchResultsView : Control
 {
@@ -26,12 +25,14 @@ internal sealed class SettingsSearchResultsView : Control
         Width = 10,
         Visible = false,
     };
-    private readonly Font _sectionFont = new("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point);
-    private readonly Font _titleFont = new("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
-    private readonly Font _descriptionFont = new("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+
+    private Font _sectionFont = new("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
+    private Font _titleFont = new("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel);
+    private Font _descriptionFont = new("Segoe UI", 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
     private readonly List<Row> _rows = [];
 
     private IReadOnlyList<SettingsSearchEntry> _entries = Array.Empty<SettingsSearchEntry>();
+    private float _scale = 1f;
     private int _contentHeight;
     private int _layoutWidth = -1;
     private int _selectedIndex = -1;
@@ -73,6 +74,28 @@ internal sealed class SettingsSearchResultsView : Control
         }
     }
 
+    internal void ApplyScale(float scale)
+    {
+        var next = scale > 0f ? scale : 1f;
+        _scale = next;
+
+        var oldSection = _sectionFont;
+        var oldTitle = _titleFont;
+        var oldDesc = _descriptionFont;
+
+        _sectionFont = new Font("Segoe UI", 10.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _titleFont = new Font("Segoe UI", 13f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        _descriptionFont = new Font("Segoe UI", 11.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        oldSection.Dispose();
+        oldTitle.Dispose();
+        oldDesc.Dispose();
+
+        _scroll.Width = Math.Max(8, Scale(10));
+        RebuildLayout();
+        Invalidate();
+    }
+
     public void SetEntries(IReadOnlyList<SettingsSearchEntry> entries)
     {
         _entries = entries ?? Array.Empty<SettingsSearchEntry>();
@@ -101,11 +124,11 @@ internal sealed class SettingsSearchResultsView : Control
         Invalidate();
     }
 
-    private int Scale(int px) => Math.Max(1, (int)Math.Round(px * DeviceDpi / 96.0));
+    private int Scale(int px) => Math.Max(1, (int)Math.Round(px * _scale));
 
     private int ViewportHeight => Math.Max(0, ClientSize.Height);
 
-    private int ContentWidth => Math.Max(1, ClientSize.Width - (_scroll.Visible ? _scroll.Width : 0));
+    private int ContentWidth => Math.Max(1, ClientSize.Width - (_scroll.Visible ? _scroll.Width + Scale(6) : 0));
 
     private void RebuildLayout()
     {
@@ -121,9 +144,6 @@ internal sealed class SettingsSearchResultsView : Control
             return;
         }
 
-        // Measure once without the bar, then show it only when the list
-        // actually overflows; the rows use the full width either way because
-        // their text is redrawn to the available rectangle on every paint.
         _scroll.Visible = false;
         BuildRows(out var height);
         if (height > ViewportHeight)
@@ -143,26 +163,30 @@ internal sealed class SettingsSearchResultsView : Control
 
     private void BuildRows(out int height)
     {
-        var top = Scale(4);
+        var top = Scale(2);
         var lastSection = -1;
         var resultIndex = 0;
         foreach (var entry in _entries)
         {
             if (entry.Section != lastSection)
             {
+                if (lastSection >= 0)
+                {
+                    top += Scale(8);
+                }
                 lastSection = entry.Section;
-                var headerHeight = Scale(30);
+                var headerHeight = Scale(28);
                 _rows.Add(new Row(entry, true, top, headerHeight, -1));
                 top += headerHeight;
             }
 
-            var rowHeight = Scale(62);
+            var rowHeight = Scale(66);
             _rows.Add(new Row(entry, false, top, rowHeight, resultIndex));
             top += rowHeight;
             resultIndex++;
         }
 
-        height = top + Scale(4);
+        height = top + Scale(6);
         _contentHeight = height;
     }
 
@@ -271,47 +295,77 @@ internal sealed class SettingsSearchResultsView : Control
 
     private void DrawSectionHeader(Graphics g, Row row, int top, int width)
     {
-        var rect = new Rectangle(
-            Scale(8),
-            top + Scale(4),
-            Math.Max(1, width - Scale(16)),
-            row.Height - Scale(4));
-        TextRenderer.DrawText(
-            g,
-            Strings.Get(row.Entry.SectionKey),
-            _sectionFont,
-            rect,
-            Theme.Accent,
+        var label = Strings.Get(row.Entry.SectionKey).ToUpperInvariant();
+        const TextFormatFlags measureFlags =
+            TextFormatFlags.NoPadding
+            | TextFormatFlags.SingleLine
+            | TextFormatFlags.NoPrefix;
+        const TextFormatFlags drawFlags =
             TextFormatFlags.Left
             | TextFormatFlags.VerticalCenter
             | TextFormatFlags.SingleLine
-            | TextFormatFlags.EndEllipsis
-            | TextFormatFlags.NoPadding);
+            | TextFormatFlags.NoPadding
+            | TextFormatFlags.NoPrefix;
+        var textSize = TextRenderer.MeasureText(
+            g,
+            label,
+            _sectionFont,
+            new Size(int.MaxValue, int.MaxValue),
+            measureFlags);
+        var rect = new Rectangle(
+            Scale(2),
+            top + Scale(2),
+            Math.Min(Math.Max(1, width - Scale(4)), textSize.Width + Scale(8)),
+            row.Height - Scale(4));
+        TextRenderer.DrawText(
+            g,
+            label,
+            _sectionFont,
+            rect,
+            Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent,
+            drawFlags);
+
+        var lineStart = rect.Right + Scale(8);
+        var lineEnd = width - Scale(2);
+        if (lineEnd - lineStart > Scale(16))
+        {
+            var midY = rect.Y + rect.Height / 2;
+            using var pen = new Pen(Theme.ModalSectionDivider, 1f);
+            g.DrawLine(pen, lineStart, midY, lineEnd, midY);
+        }
     }
 
     private void DrawResult(Graphics g, Row row, int top, int width)
     {
         var rect = new Rectangle(
-            Scale(4),
-            top + Scale(2),
-            Math.Max(1, width - Scale(8)),
-            row.Height - Scale(4));
+            1,
+            top + Scale(3),
+            Math.Max(1, width - 3),
+            row.Height - Scale(6));
         var selected = row.ResultIndex == _selectedIndex;
         var hovered = row.ResultIndex == _hoverIndex;
+        var radius = Scale(10);
 
         if (selected)
         {
-            ThemePainter.FillRounded(g, rect, 8, Theme.Selection);
-            ThemePainter.DrawRounded(g, rect, 8, Theme.Accent, 1.4f);
+            ThemePainter.FillRounded(g, rect, radius, Theme.Selection);
+            ThemePainter.DrawRounded(g, rect, radius, Theme.Accent, 1.4f);
         }
         else if (hovered)
         {
-            ThemePainter.FillRounded(g, rect, 8, Theme.Hover);
+            ThemePainter.FillRounded(g, rect, radius, Theme.Hover);
+            ThemePainter.DrawRounded(g, rect, radius, Theme.BorderStrong, 1f);
+        }
+        else
+        {
+            ThemePainter.FillRounded(g, rect, radius, Theme.Surface);
+            ThemePainter.DrawRounded(g, rect, radius, Theme.Border, 1f);
         }
 
-        var textX = rect.X + Scale(12);
-        var textWidth = Math.Max(1, rect.Width - Scale(24));
-        var titleRect = new Rectangle(textX, rect.Y + Scale(7), textWidth, Scale(20));
+        var chevronReserve = (selected || hovered) ? Scale(24) : 0;
+        var textX = rect.X + Scale(14);
+        var textWidth = Math.Max(1, rect.Width - Scale(28) - chevronReserve);
+        var titleRect = new Rectangle(textX, rect.Y + Scale(9), textWidth, Scale(20));
         TextRenderer.DrawText(
             g,
             Strings.Get(row.Entry.TitleKey),
@@ -322,13 +376,14 @@ internal sealed class SettingsSearchResultsView : Control
             | TextFormatFlags.VerticalCenter
             | TextFormatFlags.SingleLine
             | TextFormatFlags.EndEllipsis
-            | TextFormatFlags.NoPadding);
+            | TextFormatFlags.NoPadding
+            | TextFormatFlags.NoPrefix);
 
         var descriptionRect = new Rectangle(
             textX,
-            rect.Y + Scale(27),
+            rect.Y + Scale(30),
             textWidth,
-            Math.Max(1, rect.Height - Scale(31)));
+            Math.Max(1, rect.Height - Scale(36)));
         TextRenderer.DrawText(
             g,
             Strings.Get(row.Entry.DescriptionKey),
@@ -339,7 +394,24 @@ internal sealed class SettingsSearchResultsView : Control
             | TextFormatFlags.Top
             | TextFormatFlags.WordBreak
             | TextFormatFlags.EndEllipsis
-            | TextFormatFlags.NoPadding);
+            | TextFormatFlags.NoPadding
+            | TextFormatFlags.NoPrefix);
+
+        if (selected || hovered)
+        {
+            var iconSize = Scale(14);
+            var iconRect = new Rectangle(
+                rect.Right - Scale(12) - iconSize,
+                rect.Y + (rect.Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            Icons.Draw(
+                g,
+                IconKind.ChevronRight,
+                iconRect,
+                selected ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent) : Theme.TextMuted,
+                1.5f);
+        }
     }
 
     private int HitTest(Point location)
