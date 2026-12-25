@@ -626,7 +626,7 @@ internal sealed class TrayMenuForm : Form
         var radius = S(14);
         TrayMenuChrome.DrawCardFrame(g, Width, Height, radius);
 
-        // 1. Header: centered [Icon Tile] CyberPDF [vX.Y.Z badge]   [x]
+        // 1. Header: left-aligned [Icon Tile] CyberPDF [vX.Y.Z badge]   [x]
         if (_headerHovered)
         {
             ThemePainter.FillRounded(g, _headerHitRect, S(8), Theme.TrayRowHover);
@@ -648,14 +648,13 @@ internal sealed class TrayMenuForm : Form
             ? Math.Max(S(26), TextRenderer.MeasureText(g, verText, verFont!, Size.Empty, flags).Width + S(12))
             : 0;
 
-        var tileGap = S(8);
-        var badgeGap = S(7);
-        var minX = _headerHitRect.X + S(2);
+        var tileGap = S(9);
+        var badgeGap = S(8);
+        var startX = _headerHitRect.X + S(2);
         var maxRight = _closeHitRect.Left - S(6);
         var fullGroupW = tileSize + tileGap + nameW + (hasVersion ? badgeGap + badgeW : 0);
-        var showBadge = hasVersion && (minX + fullGroupW <= maxRight);
+        var showBadge = hasVersion && (startX + fullGroupW <= maxRight);
         var groupW = showBadge ? fullGroupW : tileSize + tileGap + nameW;
-        var startX = Math.Clamp((Width - groupW) / 2, minX, Math.Max(minX, maxRight - groupW));
         _headerBrandBounds = new Rectangle(startX, _headerHitRect.Y, groupW, _headerHitRect.Height);
 
         var tileRect = new Rectangle(

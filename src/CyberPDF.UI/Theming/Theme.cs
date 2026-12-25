@@ -328,6 +328,103 @@ public static class Theme
         _ => Color.FromArgb(34, Accent),
     };
 
+    // About modal tokens aligned with CyberNotes's AboutModal surface hierarchy.
+
+    public static Color AboutCardTop => CurrentTheme switch
+    {
+        AppTheme.Gray => Surface,
+        AppTheme.Light => Surface,
+        _ => Blend(Surface, Bg, 0.35),
+    };
+
+    public static Color AboutCardBottom => Bg;
+
+    public static Color AboutCardBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => BorderStrong,
+        AppTheme.Light => Blend(BorderStrong, Accent, 0.22),
+        _ => Blend(BorderStrong, Accent, 0.30),
+    };
+
+    public static Color AboutTopSpecularity => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.FromArgb(24, 255, 255, 255),
+        AppTheme.Light => Color.FromArgb(190, 255, 255, 255),
+        _ => Color.FromArgb(44, 255, 255, 255),
+    };
+
+    public static Color AboutAmbientGlowPrimary => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.Transparent,
+        AppTheme.Light => Color.FromArgb(20, Accent),
+        _ => Color.FromArgb(34, Accent),
+    };
+
+    public static Color AboutAmbientGlowSecondary => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.Transparent,
+        AppTheme.Light => Color.FromArgb(12, Brand.Tab),
+        _ => Color.FromArgb(20, Brand.Mid),
+    };
+
+    public static Color AboutMaintenanceBg => CurrentTheme switch
+    {
+        AppTheme.Gray => Blend(Surface, Bg, 0.50),
+        AppTheme.Light => Blend(SurfaceAlt, Surface, 0.45),
+        _ => Blend(Surface, Bg, 0.55),
+    };
+
+    public static Color AboutMaintenanceBorder => Border;
+
+    public static Color AboutActionBg => CurrentTheme switch
+    {
+        AppTheme.Gray => SurfaceAlt,
+        AppTheme.Light => Surface,
+        _ => Surface,
+    };
+
+    public static Color AboutActionHoverBg => CurrentTheme switch
+    {
+        AppTheme.Gray => Hover,
+        AppTheme.Light => Blend(Hover, Accent, 0.10),
+        _ => Blend(Hover, Accent, 0.14),
+    };
+
+    public static Color AboutActionHoverBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => BorderStrong,
+        AppTheme.Light => Blend(BorderStrong, Accent, 0.40),
+        _ => Blend(BorderStrong, Accent, 0.45),
+    };
+
+    public static Color AboutSuiteTileBg => CurrentTheme switch
+    {
+        AppTheme.Gray => SurfaceAlt,
+        AppTheme.Light => Surface,
+        _ => Surface,
+    };
+
+    public static Color AboutSuiteTileHoverBg => CurrentTheme switch
+    {
+        AppTheme.Gray => Hover,
+        AppTheme.Light => Blend(Hover, Accent, 0.12),
+        _ => Blend(Hover, Accent, 0.16),
+    };
+
+    public static Color AboutSuiteTileHoverBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => BorderStrong,
+        AppTheme.Light => Blend(BorderStrong, Accent, 0.50),
+        _ => Blend(BorderStrong, Accent, 0.55),
+    };
+
+    public static Color AboutFooterBg => CurrentTheme switch
+    {
+        AppTheme.Gray => Blend(Surface, Bg, 0.60),
+        AppTheme.Light => SurfaceAlt,
+        _ => Blend(Surface, Bg, 0.65),
+    };
+
     /// <summary>Blends <paramref name="a"/> toward <paramref name="b"/> by <paramref name="bWeight"/> (0..1).</summary>
     public static Color Blend(Color a, Color b, double bWeight)
     {

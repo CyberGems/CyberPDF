@@ -2920,6 +2920,7 @@ public sealed partial class MainWindow : Form
 
     private void ShowSettingsDialog()
     {
+        RestoreWindowForInteraction(settleImmediately: true);
         using var dialog = new SettingsDialog(
             _settings,
             theme =>
@@ -2948,17 +2949,13 @@ public sealed partial class MainWindow : Form
 
     private void ShowAboutDialog(bool autoCheckUpdates = false)
     {
-        if (WindowState == FormWindowState.Minimized)
-        {
-            WindowState = FormWindowState.Normal;
-        }
-        if (!Visible)
-        {
-            Show();
-        }
-        Activate();
-        using var dialog = new AboutDialog(autoCheckUpdates);
+        RestoreWindowForInteraction(settleImmediately: true);
+        using var dialog = new AboutDialog(autoCheckUpdates, _settings.ShowSuiteRecommendations);
         ModalBackdrop.ShowDialog(this, dialog);
+        if (dialog.OpenShortcutsRequested)
+        {
+            ShowKeyboardShortcutsDialog();
+        }
     }
 
     private ContextMenuItem CreateKeyboardShortcutsMenuItem()
@@ -3002,15 +2999,7 @@ public sealed partial class MainWindow : Form
 
     private void ShowKeyboardShortcutsDialog()
     {
-        if (WindowState == FormWindowState.Minimized)
-        {
-            WindowState = FormWindowState.Normal;
-        }
-        if (!Visible)
-        {
-            Show();
-        }
-        Activate();
+        RestoreWindowForInteraction(settleImmediately: true);
         using var dialog = new KeyboardShortcutsDialog();
         ModalBackdrop.ShowDialog(this, dialog);
     }
@@ -3850,6 +3839,7 @@ public sealed partial class MainWindow : Form
             Bounds = storedBounds;
             if (_settings.WindowMaximized)
             {
+                _restoreStateBeforeMinimize = FormWindowState.Maximized;
                 WindowState = FormWindowState.Maximized;
             }
             return;
@@ -3990,6 +3980,7 @@ public sealed partial class MainWindow : Form
     private bool _presentationCloaked;
     private bool _endPresentationPosted;
     private FormWindowState _lastWindowState = FormWindowState.Normal;
+    private FormWindowState _restoreStateBeforeMinimize = FormWindowState.Normal;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowPos
@@ -4101,6 +4092,10 @@ public sealed partial class MainWindow : Form
         }
         else if (m.Msg == WmSize && (long)m.WParam == SizeMinimized)
         {
+            if (_lastWindowState is FormWindowState.Maximized or FormWindowState.Normal)
+            {
+                _restoreStateBeforeMinimize = _lastWindowState;
+            }
             _lastWindowState = FormWindowState.Minimized;
             if (_presentationCloaked && IsHandleCreated && !IsDisposed)
             {
@@ -4128,6 +4123,9 @@ public sealed partial class MainWindow : Form
         if (m.Msg == WmSize && (long)m.WParam is SizeRestored or SizeMaximized)
         {
             _lastWindowState = WindowState;
+            _restoreStateBeforeMinimize = (long)m.WParam == SizeMaximized
+                ? FormWindowState.Maximized
+                : FormWindowState.Normal;
         }
     }
 
@@ -4450,6 +4448,88 @@ public sealed partial class MainWindow : Form
     /// <summary>The open tray card, for the --tray-menu probe and visual QA.</summary>
     internal Controls.TrayMenuForm? ActiveTrayMenuForTest => _trayController?.ActiveTrayFormForTest;
 
+    private const uint WpfRestoreToMaximized = 0x0002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPlacement
+    {
+        public int Length;
+        public int Flags;
+        public int ShowCmd;
+        public Point PtMinPosition;
+        public Point PtMaxPosition;
+        public MonitorRectangle RcNormalPosition;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowPlacement(IntPtr hWnd, ref WindowPlacement lpwndpl);
+
+    private static bool TryIsRestoreToMaximized(IntPtr hwnd)
+    {
+        var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+        return GetWindowPlacement(hwnd, ref placement) && (placement.Flags & WpfRestoreToMaximized) != 0;
+    }
+
+    internal static FormWindowState ResolveRestoreWindowState(
+        FormWindowState trackedBeforeMinimize,
+        bool placementRestoreToMaximized)
+        => trackedBeforeMinimize == FormWindowState.Maximized || placementRestoreToMaximized
+            ? FormWindowState.Maximized
+            : FormWindowState.Normal;
+
+    private void RestoreWindowForInteraction(bool settleImmediately = false)
+    {
+        var wasHidden = !Visible;
+        var wasMinimized = WindowState == FormWindowState.Minimized;
+        if (wasHidden || wasMinimized)
+        {
+            BeginSilentPresentation();
+        }
+        if (wasHidden)
+        {
+            Show();
+        }
+        if (wasMinimized)
+        {
+            var target = ResolveRestoreWindowState(
+                _restoreStateBeforeMinimize,
+                IsHandleCreated && TryIsRestoreToMaximized(Handle));
+            if (WindowState != target)
+            {
+                WindowState = target;
+            }
+            var desiredPadding = target == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
+            if (Padding != desiredPadding)
+            {
+                Padding = desiredPadding;
+            }
+            if (_maximizeButton.Icon != IconKind.None)
+            {
+                _maximizeButton.Icon = target == FormWindowState.Maximized ? IconKind.Restore : IconKind.Maximize;
+            }
+        }
+        if (settleImmediately)
+        {
+            if (_silentPresentation)
+            {
+                EndSilentPresentation();
+            }
+            else if (wasHidden || wasMinimized)
+            {
+                PerformLayout();
+                Invalidate(true);
+                Update();
+                DwmWindow.Flush();
+            }
+        }
+        else if (wasHidden || wasMinimized)
+        {
+            ScheduleEndSilentPresentation();
+        }
+        Activate();
+    }
+
     private void InitializeTrayController()
     {
         _trayController = new TrayController(
@@ -4468,19 +4548,11 @@ public sealed partial class MainWindow : Form
                 ShowFromTray();
                 OpenDocument(path);
             },
-            () =>
-            {
-                ShowFromTray();
-                ShowSettingsDialog();
-            },
+            ShowSettingsDialog,
             autoCheckUpdates => ShowAboutDialog(autoCheckUpdates),
             CheckForUpdatesFromTray,
             ForceExitApplication,
-            onShortcuts: () =>
-            {
-                ShowFromTray();
-                ShowKeyboardShortcutsDialog();
-            });
+            onShortcuts: ShowKeyboardShortcutsDialog);
         UpdateTrayTooltip();
     }
 
@@ -4544,18 +4616,7 @@ public sealed partial class MainWindow : Form
         {
             return true;
         }
-        if (!Visible)
-        {
-            BeginSilentPresentation();
-            Show();
-        }
-        if (WindowState == FormWindowState.Minimized)
-        {
-            BeginSilentPresentation();
-            WindowState = FormWindowState.Normal;
-        }
-        ScheduleEndSilentPresentation();
-        Activate();
+        RestoreWindowForInteraction(settleImmediately: false);
         _trayController.ShowTrayUnavailableBalloon();
         return false;
     }
@@ -4577,18 +4638,7 @@ public sealed partial class MainWindow : Form
 
     private void ShowFromTray()
     {
-        if (!Visible)
-        {
-            BeginSilentPresentation();
-            Show();
-        }
-        if (WindowState == FormWindowState.Minimized)
-        {
-            BeginSilentPresentation();
-            WindowState = FormWindowState.Normal;
-        }
-        ScheduleEndSilentPresentation();
-        Activate();
+        RestoreWindowForInteraction(settleImmediately: false);
     }
 
     /// <summary>
