@@ -63,6 +63,7 @@ public sealed class TrayMenuHelpersTests
             TrayMenuMetrics.RowWidth);
         Assert.True(TrayMenuMetrics.CommandTextWidth(false) > 190);
         Assert.True(TrayMenuMetrics.CommandTextWidth(true) > 180);
+        Assert.True(TrayMenuMetrics.FlyoutGap <= 4);
     }
 
     [Theory]

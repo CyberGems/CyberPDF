@@ -248,6 +248,21 @@ check(
     && traySource.includes("IconKind.Keyboard")
     && traySource.includes("autoSizeWidth: true")
 );
+check(
+  "in-app More Help menu and About share DiagnosticInfo and follow suite standard keys",
+  mainSource.includes("BuildMoreHelpItems")
+    && mainSource.includes("TrayOnlineDocs")
+    && mainSource.includes("TrayFaq")
+    && mainSource.includes("TrayChangelog")
+    && mainSource.includes("TrayReportIssue")
+    && mainSource.includes("TrayCopyDiagnosticInfo")
+    && mainSource.includes("TrayOfficialWebsite")
+    && mainSource.includes("TrayKeepVisibleInTray")
+    && mainSource.includes("TrayCheckUpdates")
+    && mainSource.includes("TrayAbout")
+    && mainSource.includes("DiagnosticInfo.CopyToClipboard")
+    && traySource.includes("DiagnosticInfo.CopyToClipboard")
+);
 
 // The publish folder doubles as the portable ZIP source and the installer
 // source. The portable marker must ship in the ZIP but never in an installed

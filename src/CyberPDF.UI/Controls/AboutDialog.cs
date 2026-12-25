@@ -582,27 +582,13 @@ public sealed class AboutDialog : Form
 
     private void CopyDiagnosticsToClipboard()
     {
-        var lines = new[]
+        if (DiagnosticInfo.CopyToClipboard())
         {
-            $"CyberPDF {AppVersion.Format()}",
-            $".NET: {Environment.Version}",
-            $"OS: {Environment.OSVersion.VersionString} ({RuntimeInformation.OSArchitecture})",
-            $"Locale: {Strings.Current.NativeName} ({Strings.Current.Code})",
-            $"Theme: {Theme.CurrentTheme}",
-            "Renderer: PDFium",
-        };
-        try
-        {
-            Clipboard.SetText(string.Join(Environment.NewLine, lines));
             _diagCopied = true;
             _copyDiagBtn.Icon = IconKind.Check;
             _copyDiagBtn.Invalidate();
             _copiedTimer.Stop();
             _copiedTimer.Start();
-        }
-        catch (ExternalException)
-        {
-            // Clipboard held by another process; skip without interrupting.
         }
     }
 

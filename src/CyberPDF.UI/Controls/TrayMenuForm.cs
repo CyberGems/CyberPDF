@@ -154,8 +154,9 @@ internal sealed class TrayMenuModel
 /// </summary>
 internal sealed class TrayMenuForm : Form
 {
-    private const int HoverOpenDelayMs = 100;
-    private const int HoverCloseDelayMs = 200;
+    private const int HoverOpenDelayMs = 35;
+    private const int HoverSwitchDelayMs = 15;
+    private const int HoverCloseDelayMs = 160;
 
     private readonly TrayMenuModel _model;
     private float _scale;
@@ -164,8 +165,10 @@ internal sealed class TrayMenuForm : Form
     private readonly System.Windows.Forms.Timer _hoverOpenTimer = new() { Interval = HoverOpenDelayMs };
     private readonly System.Windows.Forms.Timer _hoverCloseTimer = new() { Interval = HoverCloseDelayMs };
     private readonly List<RowSlot> _rowSlots = [];
+    private readonly Dictionary<string, TrayFlyoutForm> _flyoutCache = new(StringComparer.Ordinal);
 
     private Rectangle _headerHitRect;
+    private Rectangle _headerBrandBounds;
     private Rectangle _closeHitRect;
     private Rectangle _statusCardRect;
 
@@ -221,6 +224,8 @@ internal sealed class TrayMenuForm : Form
     }
 
     internal TrayFlyoutForm? ActiveFlyoutForTest => _activeFlyout;
+    internal Rectangle HeaderBrandBoundsForTest => _headerBrandBounds;
+    internal static int HoverOpenDelayMsForTest => HoverOpenDelayMs;
 
     protected override CreateParams CreateParams
     {
@@ -264,7 +269,13 @@ internal sealed class TrayMenuForm : Form
     {
         BackColor = Theme.TraySurface;
         ForeColor = Theme.Text;
-        _activeFlyout?.ApplyTheme();
+        foreach (var flyout in _flyoutCache.Values)
+        {
+            if (!flyout.IsDisposed)
+            {
+                flyout.ApplyTheme();
+            }
+        }
         Invalidate();
     }
 
@@ -274,7 +285,7 @@ internal sealed class TrayMenuForm : Form
         {
             if (_rowSlots[i].Row.Flyout?.Id == flyoutId)
             {
-                OpenFlyoutForRow(i);
+                OpenFlyoutForRow(i, instant: true);
                 return;
             }
         }
@@ -320,6 +331,7 @@ internal sealed class TrayMenuForm : Form
         _hoverOpenTimer.Stop();
         _hoverCloseTimer.Stop();
         CloseFlyout();
+        DisposeFlyoutCache();
         Close();
     }
 
@@ -409,6 +421,7 @@ internal sealed class TrayMenuForm : Form
             {
                 _pendingFlyoutRowIndex = rowIndex;
                 _hoverOpenTimer.Stop();
+                _hoverOpenTimer.Interval = _activeFlyout is { Visible: true } ? HoverSwitchDelayMs : HoverOpenDelayMs;
                 _hoverOpenTimer.Start();
             }
         }
@@ -535,9 +548,24 @@ internal sealed class TrayMenuForm : Form
 
         if (e.KeyCode is Keys.Down or Keys.Up)
         {
+            if (_activeFlyout is { Visible: true } && _activeFlyout.HandleKeyDown(e.KeyCode))
+            {
+                e.Handled = true;
+                return;
+            }
             MoveSelection(e.KeyCode == Keys.Down ? 1 : -1);
             e.Handled = true;
             return;
+        }
+
+        if (e.KeyCode == Keys.Apps)
+        {
+            if (_hoveredRowIndex >= 0 && _hoveredRowIndex < _rowSlots.Count && _rowSlots[_hoveredRowIndex].Row.Flyout is not null)
+            {
+                OpenFlyoutForRow(_hoveredRowIndex);
+                e.Handled = true;
+                return;
+            }
         }
 
         if ((e.KeyCode == Keys.Left && _opensLeft) || (e.KeyCode == Keys.Right && !_opensLeft))
@@ -560,23 +588,31 @@ internal sealed class TrayMenuForm : Form
             }
         }
 
-        if (e.KeyCode is Keys.Enter or Keys.Space && _hoveredRowIndex >= 0 && _hoveredRowIndex < _rowSlots.Count)
+        if (e.KeyCode is Keys.Enter or Keys.Space)
         {
-            var row = _rowSlots[_hoveredRowIndex].Row;
-            if (row.Enabled && row.Kind == TrayRowKind.Action)
+            if (_activeFlyout is { Visible: true } && _activeFlyout.HandleKeyDown(e.KeyCode))
             {
-                if (row.Flyout is not null)
-                {
-                    OpenFlyoutForRow(_hoveredRowIndex);
-                }
-                else
-                {
-                    var action = row.OnClick;
-                    DismissAll();
-                    action?.Invoke();
-                }
                 e.Handled = true;
                 return;
+            }
+            if (_hoveredRowIndex >= 0 && _hoveredRowIndex < _rowSlots.Count)
+            {
+                var row = _rowSlots[_hoveredRowIndex].Row;
+                if (row.Enabled && row.Kind == TrayRowKind.Action)
+                {
+                    if (row.Flyout is not null)
+                    {
+                        OpenFlyoutForRow(_hoveredRowIndex);
+                    }
+                    else
+                    {
+                        var action = row.OnClick;
+                        DismissAll();
+                        action?.Invoke();
+                    }
+                    e.Handled = true;
+                    return;
+                }
             }
         }
 
@@ -590,15 +626,40 @@ internal sealed class TrayMenuForm : Form
         var radius = S(14);
         TrayMenuChrome.DrawCardFrame(g, Width, Height, radius);
 
-        // 1. Header: [Icon Tile] CyberPDF [vX.Y.Z badge]            [x]
+        // 1. Header: centered [Icon Tile] CyberPDF [vX.Y.Z badge]   [x]
         if (_headerHovered)
         {
             ThemePainter.FillRounded(g, _headerHitRect, S(8), Theme.TrayRowHover);
         }
 
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
         var tileSize = S(28);
+        var isCyberName = _model.AppName.StartsWith("Cyber", StringComparison.Ordinal) && _model.AppName.Length > 5;
+        var hasVersion = !string.IsNullOrEmpty(_model.Version);
+
+        using var fallbackNameFont = isCyberName ? null : new Font("Segoe UI", 14f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        var nameW = isCyberName
+            ? BrandIconPainter.MeasureWordmark(g, 14.5f * _scale, GraphicsUnit.Pixel, "Cyber", _model.AppName[5..]).Width
+            : TextRenderer.MeasureText(g, _model.AppName, fallbackNameFont!, Size.Empty, flags).Width;
+
+        using var verFont = hasVersion ? new Font("Segoe UI Semibold", 10.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel) : null;
+        var verText = hasVersion ? $"v{_model.Version}" : string.Empty;
+        var badgeW = hasVersion
+            ? Math.Max(S(26), TextRenderer.MeasureText(g, verText, verFont!, Size.Empty, flags).Width + S(12))
+            : 0;
+
+        var tileGap = S(8);
+        var badgeGap = S(7);
+        var minX = _headerHitRect.X + S(2);
+        var maxRight = _closeHitRect.Left - S(6);
+        var fullGroupW = tileSize + tileGap + nameW + (hasVersion ? badgeGap + badgeW : 0);
+        var showBadge = hasVersion && (minX + fullGroupW <= maxRight);
+        var groupW = showBadge ? fullGroupW : tileSize + tileGap + nameW;
+        var startX = Math.Clamp((Width - groupW) / 2, minX, Math.Max(minX, maxRight - groupW));
+        _headerBrandBounds = new Rectangle(startX, _headerHitRect.Y, groupW, _headerHitRect.Height);
+
         var tileRect = new Rectangle(
-            _headerHitRect.X + S(2),
+            startX,
             _headerHitRect.Y + (_headerHitRect.Height - tileSize) / 2,
             tileSize,
             tileSize);
@@ -607,14 +668,11 @@ internal sealed class TrayMenuForm : Form
         var imgPad = S(4);
         BrandIconPainter.Draw(g, new Rectangle(tileRect.X + imgPad, tileRect.Y + imgPad, tileSize - imgPad * 2, tileSize - imgPad * 2));
 
-        var textX = tileRect.Right + S(9);
-        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-
-        int nameW;
-        if (_model.AppName.StartsWith("Cyber", StringComparison.Ordinal) && _model.AppName.Length > 5)
+        var textX = tileRect.Right + tileGap;
+        if (isCyberName)
         {
             var headerSurface = _headerHovered ? Theme.TrayRowHover : Theme.TrayCardTop;
-            nameW = BrandIconPainter.DrawWordmark(
+            BrandIconPainter.DrawWordmark(
                 g,
                 textX,
                 _headerHitRect.Y,
@@ -627,32 +685,27 @@ internal sealed class TrayMenuForm : Form
         }
         else
         {
-            using var nameFont = new Font("Segoe UI", 14f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
-            nameW = TextRenderer.MeasureText(g, _model.AppName, nameFont, Size.Empty, flags).Width;
             TextRenderer.DrawText(
                 g,
                 _model.AppName,
-                nameFont,
+                fallbackNameFont!,
                 new Rectangle(textX, _headerHitRect.Y, nameW, _headerHitRect.Height),
                 Theme.Text,
                 flags);
         }
 
-        if (!string.IsNullOrEmpty(_model.Version))
+        if (showBadge)
         {
-            using var verFont = new Font("Segoe UI Semibold", 10.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
-            var verText = $"v{_model.Version}";
-            var verW = TextRenderer.MeasureText(g, verText, verFont, Size.Empty, flags).Width + S(12);
             var badge = new Rectangle(
-                textX + nameW + S(8),
+                textX + nameW + badgeGap,
                 _headerHitRect.Y + (_headerHitRect.Height - S(18)) / 2,
-                Math.Max(S(26), verW),
+                badgeW,
                 S(18));
             if (badge.Right <= _closeHitRect.Left - S(4))
             {
                 ThemePainter.FillRounded(g, badge, S(5), Theme.TrayVersionPillFill);
                 ThemePainter.DrawRounded(g, badge, S(5), Theme.TrayVersionPillBorder, 1f);
-                TextRenderer.DrawText(g, verText, verFont, badge, Theme.TrayVersionPillText, flags | TextFormatFlags.HorizontalCenter);
+                TextRenderer.DrawText(g, verText, verFont!, badge, Theme.TrayVersionPillText, flags | TextFormatFlags.HorizontalCenter);
             }
         }
 
@@ -725,6 +778,7 @@ internal sealed class TrayMenuForm : Form
             _hoverOpenTimer.Dispose();
             _hoverCloseTimer.Dispose();
             CloseFlyout();
+            DisposeFlyoutCache();
             _toolTip.Dispose();
             _rowFont?.Dispose();
         }
@@ -835,7 +889,7 @@ internal sealed class TrayMenuForm : Form
         }
     }
 
-    private void OpenFlyoutForRow(int rowIndex)
+    private void OpenFlyoutForRow(int rowIndex, bool instant = false)
     {
         if (rowIndex < 0 || rowIndex >= _rowSlots.Count)
         {
@@ -852,9 +906,20 @@ internal sealed class TrayMenuForm : Form
             return;
         }
 
+        var hadOpenFlyout = _activeFlyout is { Visible: true };
         CloseFlyout();
+
         var area = Screen.FromControl(this).WorkingArea;
-        var flyout = new TrayFlyoutForm(this, flyoutModel, _scale, area);
+        if (!_flyoutCache.TryGetValue(flyoutModel.Id, out var flyout) || flyout.IsDisposed)
+        {
+            flyout = new TrayFlyoutForm(this, flyoutModel, _scale, area);
+            _flyoutCache[flyoutModel.Id] = flyout;
+        }
+        else
+        {
+            flyout.SyncScale(_scale, area);
+        }
+
         var (fx, fy, opensLeft) = TrayMenuPosition.PlaceFlyout(
             Left,
             Top,
@@ -869,11 +934,9 @@ internal sealed class TrayMenuForm : Form
             area.Bottom);
 
         _opensLeft = opensLeft;
-        flyout.Location = new Point(fx, fy);
-        flyout.Show(this);
-
         _activeFlyout = flyout;
         _activeFlyoutRowIndex = rowIndex;
+        flyout.PresentAt(fx, fy, opensLeft, animate: !instant && !hadOpenFlyout);
         Invalidate();
     }
 
@@ -888,13 +951,25 @@ internal sealed class TrayMenuForm : Form
         _activeFlyoutRowIndex = -1;
         if (!old.IsDisposed)
         {
-            old.Close();
-            old.Dispose();
+            old.HideImmediate();
         }
         if (!IsDisposed)
         {
             Invalidate();
         }
+    }
+
+    private void DisposeFlyoutCache()
+    {
+        foreach (var flyout in _flyoutCache.Values)
+        {
+            if (!flyout.IsDisposed)
+            {
+                flyout.Close();
+                flyout.Dispose();
+            }
+        }
+        _flyoutCache.Clear();
     }
 
     private void CheckDeactivation()
@@ -926,16 +1001,24 @@ internal sealed class TrayMenuForm : Form
 /// </summary>
 internal sealed class TrayFlyoutForm : Form
 {
+    private const int AnimIntervalMs = 15;
+    private const int AnimTotalFrames = 5;
+
     private readonly TrayMenuForm _ownerMenu;
     private readonly TrayFlyoutModel _model;
     private float _scale;
     private Font _rowFont = null!;
-    private readonly Rectangle _workArea;
+    private Rectangle _workArea;
     private readonly ThemedToolTip _toolTip = new();
+    private readonly System.Windows.Forms.Timer _animTimer = new() { Interval = AnimIntervalMs };
     private readonly List<FlyoutSlot> _slots = [];
-    private readonly List<Image> _ownedImages = [];
     private readonly Image?[] _suiteIcons;
     private readonly Image? _suiteBrandLogo;
+
+    private int _animFrame;
+    private int _animStartX;
+    private int _animTargetX;
+    private int _animTargetY;
 
     private Rectangle _brandHitRect;
     private Rectangle _brandDividerRect;
@@ -977,19 +1060,11 @@ internal sealed class TrayFlyoutForm : Form
         _suiteIcons = new Image?[_model.SuiteApps.Count];
         for (var i = 0; i < _model.SuiteApps.Count; i++)
         {
-            var img = TrayMenuChrome.LoadEmbeddedImage($"Assets.Suite.{_model.SuiteApps[i].Slug}.png");
-            _suiteIcons[i] = img;
-            if (img is not null)
-            {
-                _ownedImages.Add(img);
-            }
+            _suiteIcons[i] = TrayMenuChrome.LoadEmbeddedImage($"Assets.Suite.{_model.SuiteApps[i].Slug}.png");
         }
 
         _suiteBrandLogo = TrayMenuChrome.LoadEmbeddedImage("Assets.cybergems-logo.png");
-        if (_suiteBrandLogo is not null)
-        {
-            _ownedImages.Add(_suiteBrandLogo);
-        }
+        _animTimer.Tick += (_, _) => AdvanceEntranceAnimation();
 
         ApplyScale(_scale);
         ApplyTheme();
@@ -999,6 +1074,150 @@ internal sealed class TrayFlyoutForm : Form
     internal Rectangle ScrollThumbRectForTest => _scrollThumbRect;
     internal Font RowFontForTest => _rowFont;
     internal float ScaleForTest => _scale;
+    internal int HoveredSlotForTest => _hoveredSlot;
+
+    internal void SyncScale(float scale, Rectangle workArea)
+    {
+        _workArea = workArea;
+        if (Math.Abs(scale - _scale) > 0.001f)
+        {
+            ApplyScale(scale);
+        }
+    }
+
+    internal void PresentAt(int targetX, int targetY, bool opensLeft, bool animate)
+    {
+        _animTimer.Stop();
+        _animTargetX = targetX;
+        _animTargetY = targetY;
+
+        if (!animate || !SystemInformation.IsMenuAnimationEnabled)
+        {
+            Opacity = 1.0;
+            Location = new Point(targetX, targetY);
+            if (!Visible)
+            {
+                Show(_ownerMenu);
+            }
+            Invalidate();
+            return;
+        }
+
+        _animFrame = 0;
+        _animStartX = targetX + (opensLeft ? S(4) : -S(4));
+        Opacity = 0.40;
+        Location = new Point(_animStartX, targetY);
+        if (!Visible)
+        {
+            Show(_ownerMenu);
+        }
+        Invalidate();
+        _animTimer.Start();
+    }
+
+    internal void HideImmediate()
+    {
+        _animTimer.Stop();
+        _hoveredSlot = -1;
+        _pressedSlot = -1;
+        _brandHovered = false;
+        _footerHovered = false;
+        _scrollHovered = false;
+        _toolTip.Dismiss();
+        if (Visible)
+        {
+            Hide();
+        }
+        Opacity = 1.0;
+    }
+
+    internal bool HandleKeyDown(Keys keyCode)
+    {
+        if (keyCode is Keys.Down or Keys.Up)
+        {
+            if (_slots.Count == 0)
+            {
+                return false;
+            }
+            var delta = keyCode == Keys.Down ? 1 : -1;
+            var start = _hoveredSlot;
+            for (var step = 1; step <= _slots.Count; step++)
+            {
+                var idx = ((start + step * delta) % _slots.Count + _slots.Count) % _slots.Count;
+                if (IsSlotInteractive(idx))
+                {
+                    _hoveredSlot = idx;
+                    EnsureSlotVisible(idx);
+                    Invalidate();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (keyCode is Keys.Enter or Keys.Space && _hoveredSlot >= 0 && _hoveredSlot < _slots.Count && IsSlotInteractive(_hoveredSlot))
+        {
+            var slot = _slots[_hoveredSlot];
+            if (slot.SuiteEntry is { } entry)
+            {
+                var url = entry.Url;
+                _ownerMenu.DismissAll();
+                OpenUrlSafely(url);
+                return true;
+            }
+            if (slot.Row?.OnClick is { } click)
+            {
+                _ownerMenu.DismissAll();
+                click();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void AdvanceEntranceAnimation()
+    {
+        if (IsDisposed || !Visible)
+        {
+            _animTimer.Stop();
+            return;
+        }
+
+        _animFrame++;
+        var t = Math.Clamp(_animFrame / (double)AnimTotalFrames, 0.0, 1.0);
+        var eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+        Opacity = 0.40 + 0.60 * eased;
+        var currentX = (int)Math.Round(_animStartX + (_animTargetX - _animStartX) * eased);
+        Location = new Point(currentX, _animTargetY);
+        if (_animFrame >= AnimTotalFrames)
+        {
+            _animTimer.Stop();
+            Opacity = 1.0;
+            Location = new Point(_animTargetX, _animTargetY);
+        }
+    }
+
+    private void EnsureSlotVisible(int idx)
+    {
+        if (_maxScroll <= 0 || idx < 0 || idx >= _slots.Count)
+        {
+            return;
+        }
+        var bounds = _slots[idx].Bounds;
+        var viewTop = _listViewport.Top + _scrollOffset;
+        var viewBottom = _listViewport.Bottom + _scrollOffset;
+        if (bounds.Top < viewTop)
+        {
+            _scrollOffset = Math.Clamp(bounds.Top - _listViewport.Top, 0, _maxScroll);
+            UpdateScrollThumbRect();
+        }
+        else if (bounds.Bottom > viewBottom)
+        {
+            _scrollOffset = Math.Clamp(bounds.Bottom - _listViewport.Bottom, 0, _maxScroll);
+            UpdateScrollThumbRect();
+        }
+    }
 
     internal bool IsPointerInside
     {
@@ -1307,13 +1526,9 @@ internal sealed class TrayFlyoutForm : Form
     {
         if (disposing)
         {
+            _animTimer.Dispose();
             _toolTip.Dispose();
             _rowFont?.Dispose();
-            foreach (var img in _ownedImages)
-            {
-                img.Dispose();
-            }
-            _ownedImages.Clear();
         }
         base.Dispose(disposing);
     }
@@ -1577,30 +1792,40 @@ internal static class TrayMenuChrome
     private const int DwmWindowCornerPreference = 33;
     private const int DwmRound = 2;
 
+    private static readonly Dictionary<string, Image?> ImageCache = new(StringComparer.OrdinalIgnoreCase);
+
     public static Image? LoadEmbeddedImage(string suffix)
     {
-        try
+        lock (ImageCache)
         {
-            var assembly = Assembly.GetExecutingAssembly();
-            var name = assembly.GetManifestResourceNames()
-                .FirstOrDefault(n => n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
-            if (name is null)
+            if (ImageCache.TryGetValue(suffix, out var cached))
             {
-                return null;
+                return cached;
             }
-            // GDI+ reads the stream for the whole lifetime of the image, so the
-            // manifest stream is handed over as-is: copying it into a
-            // disposable MemoryStream disposed the bytes under the image.
-            var stream = assembly.GetManifestResourceStream(name);
-            if (stream is null)
+            Image? loaded = null;
+            try
             {
-                return null;
+                var assembly = Assembly.GetExecutingAssembly();
+                var name = assembly.GetManifestResourceNames()
+                    .FirstOrDefault(n => n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+                if (name is not null)
+                {
+                    // GDI+ reads the stream for the whole lifetime of the image, so the
+                    // manifest stream is handed over as-is: copying it into a
+                    // disposable MemoryStream disposed the bytes under the image.
+                    var stream = assembly.GetManifestResourceStream(name);
+                    if (stream is not null)
+                    {
+                        loaded = Image.FromStream(stream);
+                    }
+                }
             }
-            return Image.FromStream(stream);
-        }
-        catch
-        {
-            return null;
+            catch
+            {
+                loaded = null;
+            }
+            ImageCache[suffix] = loaded;
+            return loaded;
         }
     }
 

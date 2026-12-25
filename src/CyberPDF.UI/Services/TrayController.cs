@@ -405,25 +405,7 @@ public sealed class TrayController : IDisposable
 
 
     /// <summary>Copies the same diagnostic block the About dialog offers.</summary>
-    private static void CopyDiagnosticsToClipboard()
-    {
-        try
-        {
-            Clipboard.SetText(string.Join(Environment.NewLine, new[]
-            {
-                $"CyberPDF {AppVersion.Format()}",
-                $".NET: {Environment.Version}",
-                $"OS: {Environment.OSVersion.VersionString} ({RuntimeInformation.OSArchitecture})",
-                $"Locale: {Strings.Current.NativeName} ({Strings.Current.Code})",
-                $"Theme: {Theme.CurrentTheme}",
-                "Renderer: PDFium",
-            }));
-        }
-        catch (ExternalException)
-        {
-            // Clipboard held by another process; skip without interrupting.
-        }
-    }
+    private static void CopyDiagnosticsToClipboard() => DiagnosticInfo.CopyToClipboard();
 
     private static async Task StarFromTrayAsync()
     {
