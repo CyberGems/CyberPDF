@@ -155,6 +155,9 @@ public sealed class SidePanel : Control
     /// <summary>Raised when the user deletes a page from the thumbnail context menu.</summary>
     public event EventHandler<int>? PageDeleteRequested;
 
+    /// <summary>Raised when the user extracts pages from the thumbnail context menu.</summary>
+    public event EventHandler<int>? PageExtractRequested;
+
     /// <summary>Optional builder so the host window can supply Undo/Redo state and shortcut hints.</summary>
     public Func<int, IReadOnlyList<ContextMenuItem>>? ThumbnailContextMenuProvider { get; set; }
 
@@ -1451,12 +1454,22 @@ public sealed class SidePanel : Control
                 Strings.Get("PageRotateRight"),
                 () => PageRotateRequested?.Invoke(this, (pageIndex, 1)),
                 IconKind.RotateRight),
+            new ContextMenuItem(
+                Strings.Get("ExtractPages"),
+                () => PageExtractRequested?.Invoke(this, pageIndex),
+                IconKind.PageExtract),
             ContextMenuItem.Separator(),
             ContextMenuItem.DangerItem(
                 Strings.Get("PageDelete"),
                 () => PageDeleteRequested?.Invoke(this, pageIndex),
                 IconKind.Delete,
                 enabled: canDelete));
+    }
+
+    internal void ShowThumbnailContextMenuForTest(int pageIndex)
+    {
+        var idx = Math.Clamp(pageIndex, 0, Math.Max(0, _thumbnails.Count - 1));
+        ShowThumbnailContextMenu(idx, new Point(Math.Max(24, Width / 2), TabHeight + 80));
     }
 
     private void ShowThumbnailContextMenu(int pageIndex, Point clientLocation)

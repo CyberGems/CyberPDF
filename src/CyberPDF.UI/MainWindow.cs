@@ -1528,6 +1528,7 @@ public sealed partial class MainWindow : Form
         _sidePanel.PageReorderRequested += (_, move) => ReorderActiveDocumentPages(move.FromPage, move.ToPage);
         _sidePanel.PageRotateRequested += (_, args) => RotateActiveDocumentPage(args.PageIndex, args.DeltaQuarterTurns);
         _sidePanel.PageDeleteRequested += (_, page) => DeleteActiveDocumentPage(page);
+        _sidePanel.PageExtractRequested += (_, page) => ExtractActiveDocumentPages(page);
         _sidePanel.ThumbnailContextMenuProvider = BuildThumbnailContextMenuItems;
         _sidePanel.PersonalBookmarkDeleteRequested += (_, page) => RemovePersonalBookmark(page);
         _sidePanel.PersonalBookmarkRenameRequested += (_, args) => RenamePersonalBookmark(args.PageIndex, args.NewLabel);
@@ -3018,8 +3019,8 @@ public sealed partial class MainWindow : Form
 
         var items = new List<ContextMenuItem>
         {
-            new(Strings.Get("Copy"), CopySelection, IconKind.Copy, _viewer.HasSelection),
-            new(Strings.Get("SelectAll"), () => _viewer.SelectAllOnCurrentPage(), IconKind.SelectAll, true),
+            new(Strings.Get("Copy"), CopySelection, IconKind.Copy, _viewer.HasSelection) { InputGestureText = "Ctrl+C" },
+            new(Strings.Get("SelectAll"), () => _viewer.SelectAllOnCurrentPage(), IconKind.SelectAll, true) { InputGestureText = "Ctrl+A" },
         };
 
         if (_viewer.HasSelection)
@@ -3033,7 +3034,7 @@ public sealed partial class MainWindow : Form
         else if (_viewer.HitTestHighlight(viewerLocation) is { } existing)
         {
             items.Add(ContextMenuItem.Separator());
-            items.Add(new ContextMenuItem(Strings.Get("RemoveHighlight"), () => RemoveHighlight(existing), IconKind.Close, true));
+            items.Add(ContextMenuItem.DangerItem(Strings.Get("RemoveHighlight"), () => RemoveHighlight(existing), IconKind.Delete));
         }
 
         items.Add(ContextMenuItem.Separator());
@@ -3043,8 +3044,8 @@ public sealed partial class MainWindow : Form
             ToggleCurrentPageBookmark,
             bookmarked ? IconKind.BookmarkFilled : IconKind.Bookmark,
             true));
-        items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true));
-        items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true));
+        items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true) { InputGestureText = "Ctrl+S" });
+        items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true) { InputGestureText = "Ctrl+P" });
         items.Add(ContextMenuItem.Separator());
         items.Add(new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
             CreateKeyboardShortcutsMenuItem(),
@@ -3871,6 +3872,10 @@ public sealed partial class MainWindow : Form
                 Strings.Get("PageRotateRight"),
                 () => RotateActiveDocumentPage(pageIndex, 1),
                 IconKind.RotateRight),
+            new ContextMenuItem(
+                Strings.Get("ExtractPages"),
+                () => ExtractActiveDocumentPages(pageIndex),
+                IconKind.PageExtract),
             ContextMenuItem.Separator(),
             new ContextMenuItem(
                 Strings.Get("Undo"),
@@ -3889,6 +3894,135 @@ public sealed partial class MainWindow : Form
                 IconKind.Delete,
                 enabled: canDelete),
         ];
+    }
+
+    private void ExtractActiveDocumentPages(int? initialPageZeroBased = null)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+
+        var session = _sessions[_activeSessionIndex];
+        var sourceDoc = session.Document;
+        var initialPage = initialPageZeroBased ?? _viewer.FirstVisiblePage;
+
+        using var extractDialog = new ExtractPagesDialog(sourceDoc.PageCount, initialPage, openAfterSave: true);
+        if (ModalBackdrop.ShowDialog(this, extractDialog) != DialogResult.OK || string.IsNullOrWhiteSpace(extractDialog.SelectedRange))
+        {
+            return;
+        }
+
+        var range = extractDialog.SelectedRange;
+        var openAfter = extractDialog.OpenAfterSave;
+        var baseSource = session.OriginalSavePath ?? session.FilePath;
+        var baseName = Path.GetFileNameWithoutExtension(string.IsNullOrWhiteSpace(baseSource) ? Strings.Get("MergedDocumentTitle") : baseSource);
+        var sanitizedRange = range.Replace(',', '_').Replace(" ", string.Empty);
+        var suggestedDir = Path.GetDirectoryName(baseSource);
+        if (string.IsNullOrWhiteSpace(suggestedDir) || !Directory.Exists(suggestedDir))
+        {
+            suggestedDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = Strings.Get("ExtractPagesSaveTitle"),
+            Filter = Strings.Get("PdfFilter"),
+            DefaultExt = "pdf",
+            AddExtension = true,
+            OverwritePrompt = true,
+            InitialDirectory = suggestedDir,
+            FileName = $"{baseName}-p{sanitizedRange}.pdf",
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(saveDialog.FileName))
+        {
+            return;
+        }
+
+        var outputPath = saveDialog.FileName;
+        if (!string.IsNullOrWhiteSpace(session.FilePath)
+            && string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        UpdateStatus(Strings.Get("ExtractPagesWorking"));
+        var queued = _engine.ExtractPages(
+            sourceDoc,
+            range,
+            outputPath,
+            result =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed)
+                    {
+                        return;
+                    }
+                    if (!result.Success || string.IsNullOrWhiteSpace(result.OutputPath))
+                    {
+                        MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                        return;
+                    }
+
+                    var status = Strings.Format("ExtractPagesCompletedStatus", result.TotalPages, Path.GetFileName(result.OutputPath));
+                    if (openAfter)
+                    {
+                        OpenDocument(result.OutputPath, forceReload: true);
+                    }
+                    UpdateStatus(status);
+                });
+            },
+            _ =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed)
+                    {
+                        MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                    }
+                });
+            });
+
+        if (!queued)
+        {
+            UpdateStatus();
+        }
+    }
+
+    internal ThemedContextMenu? ActiveThumbnailMenuForTest => _sidePanel.LastThumbnailMenuForTest;
+
+    internal void ShowThumbnailContextMenuForTest(int pageIndex)
+    {
+        ShowSidePanel(0);
+        _sidePanel.ShowThumbnailContextMenuForTest(pageIndex);
+    }
+
+    internal void CaptureToolTipForTest(string path)
+    {
+        if (_toolTip is null)
+        {
+            return;
+        }
+        _toolTip.ShowNow(_zoomInButton);
+        Application.DoEvents();
+        _toolTip.CaptureTo(path);
+        _toolTip.Dismiss();
     }
 
     private void UndoPageEdit() => RestorePageEditFromStack(isRedo: false);
@@ -4402,6 +4536,7 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart, heartAccent: true),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, true),
+            new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(_viewer.FirstVisiblePage), IconKind.PageExtract, hasDoc),
             new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc) { InputGestureText = "Ctrl+S" },
             new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc) { InputGestureText = "Ctrl+P" },
             new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc) { InputGestureText = "Ctrl+D" },

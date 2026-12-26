@@ -382,5 +382,17 @@
   "PageEditUndoneStatus": "Ultima modifica della pagina annullata.",
   "PageEditRedoneStatus": "Modifica della pagina ripristinata.",
   "ShortcutsUndoPageEdit": "Annulla modifica pagina",
-  "ShortcutsRedoPageEdit": "Ripeti modifica pagina"
+  "ShortcutsRedoPageEdit": "Ripeti modifica pagina",
+  "ExtractPages": "Estrai pagine...",
+  "ExtractPagesTitle": "Estrai pagine",
+  "ExtractPagesSubtitle": "Salva le pagine scelte da questo PDF di {0} pagine in un nuovo file.",
+  "ExtractPagesRangeLabel": "Pagine da estrarre",
+  "ExtractPagesRangeHint": "Inserisci numeri o intervalli tra 1 e {0} (ad esempio 1-3, 5).",
+  "ExtractPagesCountPreview": "{0} pagina/e verranno salvate nel nuovo PDF.",
+  "ExtractPagesOpenAfterSave": "Apri il PDF estratto dopo il salvataggio",
+  "ExtractPagesSaveButton": "Estrai...",
+  "ExtractPagesSaveTitle": "Salva PDF estratto",
+  "ExtractPagesWorking": "Estrazione pagine...",
+  "ExtractPagesError": "Impossibile estrarre le pagine selezionate da questo PDF.",
+  "ExtractPagesCompletedStatus": "{0} pagina/e estratte in {1}."
 }

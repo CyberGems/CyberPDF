@@ -215,6 +215,8 @@ internal static class Program
                     : null;
             var toolbarOverflow = args.Any(a => a.Equals("--toolbar-overflow", StringComparison.OrdinalIgnoreCase));
             var moreMenu = args.Any(a => a.Equals("--more-menu", StringComparison.OrdinalIgnoreCase));
+            var thumbMenu = args.Any(a => a.Equals("--thumb-menu", StringComparison.OrdinalIgnoreCase));
+            var tooltipShot = args.Any(a => a.Equals("--tooltip", StringComparison.OrdinalIgnoreCase));
             var pageMenu = args.Any(a => a.Equals("--page-menu", StringComparison.OrdinalIgnoreCase));
             var mergeDialog = args.Any(a => a.Equals("--merge-dialog", StringComparison.OrdinalIgnoreCase));
             var mergeEmpty = args.Any(a => a.Equals("--merge-empty", StringComparison.OrdinalIgnoreCase));
@@ -250,7 +252,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot);
                 window.Close();
             };
         }

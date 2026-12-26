@@ -274,6 +274,7 @@ public sealed class SettingsRedesignAndTitlebarTests
                     Assert.DoesNotContain(items, i => i.Text == Strings.Get("ReloadDocument"));
                     Assert.Contains(items, i => i.Text == Strings.Get("DocumentProperties"));
                     Assert.Contains(items, i => i.Text == Strings.Get("MergeDocuments"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("ExtractPages") && i.Icon == IconKind.PageExtract);
                     Assert.Contains(items, i => i.Text == Strings.Get("SaveAs"));
                     Assert.Contains(items, i => i.Text == Strings.Get("Print"));
                     Assert.Contains(items, i => i.Text == Strings.Get("CloseDocument"));
