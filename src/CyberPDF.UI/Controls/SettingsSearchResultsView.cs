@@ -23,6 +23,7 @@ internal sealed class SettingsSearchResultsView : Control
     {
         Dock = DockStyle.Right,
         Width = 10,
+        BackColor = Theme.Bg,
         Visible = false,
     };
 
@@ -217,6 +218,13 @@ internal sealed class SettingsSearchResultsView : Control
             }
             return;
         }
+    }
+
+    protected override void OnBackColorChanged(EventArgs e)
+    {
+        base.OnBackColorChanged(e);
+        _scroll.BackColor = BackColor;
+        _scroll.Invalidate();
     }
 
     protected override void OnHandleCreated(EventArgs e)

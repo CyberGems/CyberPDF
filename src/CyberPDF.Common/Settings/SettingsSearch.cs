@@ -35,6 +35,9 @@ public static class SettingsSearch
 
     public static readonly IReadOnlyList<SettingsSearchEntry> Entries =
     [
+        new("general.language", 0, "SettingsNavGeneral",
+            "Language", "LanguageDesc",
+            Literals: LanguageNames),
         new("general.restoreSession", 0, "SettingsNavGeneral",
             "TitleRestoreSession", "RestoreSessionDesc"),
         new("general.rememberPage", 0, "SettingsNavGeneral",
@@ -56,9 +59,6 @@ public static class SettingsSearch
         new("appearance.accentTint", 1, "SettingsNavAppearance",
             "AccentTint", "AccentTintDesc",
             OptionKeys: TintOptionKeys),
-        new("appearance.language", 1, "SettingsNavAppearance",
-            "Language", "LanguageDesc",
-            Literals: LanguageNames),
 
         new("performance.renderCache", 2, "SettingsNavPerformance",
             "RenderCacheBudget", "RenderCacheBudgetDesc",

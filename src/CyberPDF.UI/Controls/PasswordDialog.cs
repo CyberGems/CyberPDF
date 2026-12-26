@@ -159,9 +159,7 @@ public sealed class PasswordDialog : Form
         try
         {
             PerformLayout();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {
@@ -519,11 +517,6 @@ public sealed class PasswordDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!e.Cancel && IsHandleCreated && !IsDisposed)
-        {
-            DwmWindow.TrySetCloaked(Handle, true);
-            DwmWindow.Flush();
-        }
         base.OnFormClosing(e);
     }
 

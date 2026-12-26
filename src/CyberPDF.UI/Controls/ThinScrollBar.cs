@@ -38,6 +38,12 @@ public sealed class ThinScrollBar : Control
 
     public event EventHandler? ValueChanged;
 
+    /// <summary>
+    /// Optional explicit track fill color. When null, the scrollbar blends with
+    /// its own <see cref="Control.BackColor"/> (falling back to <see cref="Theme.Canvas"/>).
+    /// </summary>
+    public Color? TrackColor { get; set; }
+
     public ScrollBarOrientation Orientation
     {
         get => _orientation;
@@ -119,7 +125,7 @@ public sealed class ThinScrollBar : Control
             var thumbHeight = Math.Max(30, (int)(track.Height * Math.Min(1, ratio)));
             var scrollable = Math.Max(1, track.Height - thumbHeight);
             var offset = MaxValue <= 0 ? 0 : (int)Math.Round((double)_value / MaxValue * scrollable);
-            return new Rectangle(3, offset, Math.Max(1, track.Width - 6), thumbHeight);
+            return new Rectangle(2, offset, Math.Max(1, track.Width - 4), thumbHeight);
         }
     }
 
@@ -216,7 +222,9 @@ public sealed class ThinScrollBar : Control
     {
         var g = e.Graphics;
         ThemePainter.PrepareHighQuality(g);
-        g.Clear(Theme.Canvas);
+        var trackColor = TrackColor
+            ?? (BackColor != Color.Empty && BackColor != Color.Transparent ? BackColor : Theme.Canvas);
+        g.Clear(trackColor);
 
         var thumb = ThumbBounds();
         if (thumb.IsEmpty)

@@ -43,7 +43,6 @@ internal static class ModalBackdrop
             if (!backdrop.IsDisposed && backdrop.IsCloaked)
             {
                 backdrop.Uncloak();
-                DwmWindow.Flush();
             }
         };
 
@@ -60,11 +59,10 @@ internal static class ModalBackdrop
             if (!backdrop.IsDisposed)
             {
                 backdrop.Cloak();
-            }
-            DwmWindow.Flush();
-            if (!backdrop.IsDisposed && backdrop.Visible)
-            {
-                backdrop.Hide();
+                if (backdrop.Visible)
+                {
+                    backdrop.Hide();
+                }
             }
         };
 
@@ -100,7 +98,6 @@ internal static class ModalBackdrop
         {
             DwmWindow.TrySetCloaked(dialog.Handle, false);
         }
-        DwmWindow.Flush();
     }
 
     internal static Form CreateBackdrop(Form owner)

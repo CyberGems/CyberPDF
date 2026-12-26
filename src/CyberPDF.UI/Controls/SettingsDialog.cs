@@ -134,6 +134,7 @@ public sealed class SettingsDialog : Form
     private readonly System.Diagnostics.Stopwatch _savePulseStopwatch = new();
     private readonly System.Windows.Forms.Timer _savePulseTimer = new() { Interval = 33 };
     private bool _showDefaultPdfHint;
+    private bool? _isDefaultPdfCached;
     private int _activeSection;
     private int _bodyScrollOffset;
     private bool _updatingBodyScroll;
@@ -215,7 +216,6 @@ public sealed class SettingsDialog : Form
         RebuildLayout();
         _savePulseTimer.Tick += OnSavePulseTick;
         SelectSection(0);
-        RefreshContent();
         ResumeLayout(false);
     }
 
@@ -289,10 +289,7 @@ public sealed class SettingsDialog : Form
         try
         {
             PerformLayout();
-            RefreshContent();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {
@@ -951,9 +948,39 @@ public sealed class SettingsDialog : Form
     private void BuildGeneralSection(int width)
     {
         const int x = BodyPaddingX;
+        const int cardPad = 16;
         var y = AddSectionIntro(0, "SettingsNavGeneral", "SettingsNavGeneralDesc", width);
 
-        // Card 1: Reading & Session toggles.
+        // Card 1: Language selection in a clean 2x3 grid.
+        var langCardTop = y;
+        var langTitle = CreateLocalizedLabel("Language", LabelTone.CardTitle, Theme.Surface, Theme.Text);
+        var langDesc = CreateLocalizedLabel("LanguageDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(langTitle, 0, new Rectangle(x + cardPad, langCardTop + 12, width - cardPad * 2, 22), insideCard: true);
+        AddToSection(langDesc, 0, new Rectangle(x + cardPad, langCardTop + 34, width - cardPad * 2, 22), insideCard: true);
+
+        const int langGap = 8;
+        var langWidth = (width - cardPad * 2 - langGap * 2) / 3;
+        var langGridTop = langCardTop + 62;
+        for (var i = 0; i < Languages.All.Count; i++)
+        {
+            var language = Languages.All[i];
+            var button = new OptionPillButton();
+            button.Click += (_, _) => SelectLanguage(language);
+            var row = i / 3;
+            var col = i % 3;
+            AddToSection(
+                button,
+                0,
+                new Rectangle(x + cardPad + col * (langWidth + langGap), langGridTop + row * 40, langWidth, 34),
+                insideCard: true);
+            _langButtons.Add(button);
+        }
+
+        var langCardHeight = 62 + 2 * 40 - 6 + 14;
+        _cards.Add(new CardVisual(0, new Rectangle(x, langCardTop, width, langCardHeight), []));
+        y = langCardTop + langCardHeight + CardGap;
+
+        // Card 2: Reading & Session toggles.
         var card1Top = y;
         var dividers1 = new List<int>();
         var rowY = card1Top;
@@ -1116,37 +1143,7 @@ public sealed class SettingsDialog : Form
             _tintCards.Add(swatch);
         }
 
-        y = cardTop + cardHeight + CardGap;
-
-        // Card 2: Language selection in a clean 2x3 grid.
-        var langCardTop = y;
-        var langTitle = CreateLocalizedLabel("Language", LabelTone.CardTitle, Theme.Surface, Theme.Text);
-        var langDesc = CreateLocalizedLabel("LanguageDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
-        AddToSection(langTitle, 1, new Rectangle(x + cardPad, langCardTop + 12, width - cardPad * 2, 22), insideCard: true);
-        AddToSection(langDesc, 1, new Rectangle(x + cardPad, langCardTop + 34, width - cardPad * 2, 22), insideCard: true);
-
-        const int langGap = 8;
-        var langWidth = (width - cardPad * 2 - langGap * 2) / 3;
-        var langGridTop = langCardTop + 62;
-        for (var i = 0; i < Languages.All.Count; i++)
-        {
-            var language = Languages.All[i];
-            var button = new OptionPillButton();
-            button.Click += (_, _) => SelectLanguage(language);
-            var row = i / 3;
-            var col = i % 3;
-            AddToSection(
-                button,
-                1,
-                new Rectangle(x + cardPad + col * (langWidth + langGap), langGridTop + row * 40, langWidth, 34),
-                insideCard: true);
-            _langButtons.Add(button);
-        }
-
-        var langCardHeight = 62 + 2 * 40 - 6 + 14;
-        _cards.Add(new CardVisual(1, new Rectangle(x, langCardTop, width, langCardHeight), []));
-
-        _sectionContentHeights[1] = langCardTop + langCardHeight + BodyPaddingBottom;
+        _sectionContentHeights[1] = cardTop + cardHeight + BodyPaddingBottom;
     }
 
     private void BuildPerformanceSection(int width)
@@ -1192,6 +1189,7 @@ public sealed class SettingsDialog : Form
         {
             var result = PdfAssociationService.SetAsDefaultPdfHandler();
             _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
+            _isDefaultPdfCached = null;
             MarkSaved();
             RefreshContent();
         };
@@ -1314,7 +1312,7 @@ public sealed class SettingsDialog : Form
                 maxButtonW = preferred;
             }
         }
-        var card = _cards.FirstOrDefault(c => c.Section == 0 && c.DividerOffsets.Count > 0);
+        var card = _cards.FirstOrDefault(c => c.Section == 0 && c.LogicalBounds.Contains(first.Location));
         if (card is not null)
         {
             var avail = Math.Max(120, card.LogicalBounds.Right - CardPadX - first.Left);
@@ -1916,7 +1914,7 @@ public sealed class SettingsDialog : Form
             case "appearance.accentTint":
                 return _tintCards.FirstOrDefault(card => string.Equals(card.TintId, Theme.CurrentTint, StringComparison.Ordinal))
                     ?? _tintCards.FirstOrDefault();
-            case "appearance.language":
+            case "general.language":
                 return ActiveLanguageButton() ?? _langButtons.FirstOrDefault();
             case "performance.renderCache":
                 return _cacheButtons.FirstOrDefault(button => button.Tag is int mb && mb == _settings.RenderCacheBudgetMb)
@@ -2123,7 +2121,11 @@ public sealed class SettingsDialog : Form
             button.Invalidate();
         }
 
-        var isDefaultPdf = PdfAssociationService.IsDefaultPdfHandler();
+        if (_activeSection == 3)
+        {
+            _isDefaultPdfCached ??= PdfAssociationService.IsDefaultPdfHandler();
+        }
+        var isDefaultPdf = _isDefaultPdfCached ?? false;
         _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
@@ -2155,12 +2157,15 @@ public sealed class SettingsDialog : Form
             UpdateSearchResultStatus(announce: true);
         }
         UpdateSearchChrome();
-        _header.Invalidate(true);
-        _navPanel.Invalidate(true);
-        _bodyPanel.Invalidate(true);
-        _bodyScrollBar.Invalidate();
-        _resultsPanel.Invalidate(true);
-        Invalidate();
+        if (IsHandleCreated && Visible)
+        {
+            _header.Invalidate(true);
+            _navPanel.Invalidate(true);
+            _bodyPanel.Invalidate(true);
+            _bodyScrollBar.Invalidate();
+            _resultsPanel.Invalidate(true);
+            Invalidate();
+        }
     }
 
     protected override void OnActivated(EventArgs e)
@@ -2171,16 +2176,15 @@ public sealed class SettingsDialog : Form
             _hasActivatedOnce = true;
             return;
         }
+        if (_activeSection == 3)
+        {
+            _isDefaultPdfCached = null;
+        }
         RefreshContent();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!e.Cancel && IsHandleCreated && !IsDisposed)
-        {
-            DwmWindow.TrySetCloaked(Handle, true);
-            DwmWindow.Flush();
-        }
         base.OnFormClosing(e);
     }
 
