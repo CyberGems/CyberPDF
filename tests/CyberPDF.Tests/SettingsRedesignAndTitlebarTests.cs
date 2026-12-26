@@ -266,8 +266,12 @@ public sealed class SettingsRedesignAndTitlebarTests
 
                     var items = window.BuildMoreMenuItems();
                     Assert.Equal(Strings.Get("TrayDonate"), items[0].Text);
+                    Assert.True(items[0].HeartAccent);
+                    Assert.Equal(IconKind.Heart, items[0].Icon);
                     Assert.Equal(Strings.Get("ExitApp"), items[^1].Text);
-                    Assert.Contains(items, i => i.Text == Strings.Get("ReloadDocument"));
+                    Assert.Equal(IconKind.Power, items[^1].Icon);
+                    Assert.True(items[^1].Danger);
+                    Assert.DoesNotContain(items, i => i.Text == Strings.Get("ReloadDocument"));
                     Assert.Contains(items, i => i.Text == Strings.Get("DocumentProperties"));
                     Assert.Contains(items, i => i.Text == Strings.Get("MergeDocuments"));
                     Assert.Contains(items, i => i.Text == Strings.Get("SaveAs"));

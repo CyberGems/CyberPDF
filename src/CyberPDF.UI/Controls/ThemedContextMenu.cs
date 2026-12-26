@@ -23,8 +23,9 @@ public sealed class ContextMenuItem
         bool enabled = true,
         Color? swatchColor = null,
         IReadOnlyList<ContextMenuItem>? children = null,
-        bool danger = false)
-        : this(text, action, icon, enabled, swatchColor, children, MenuRowKind.Command, false, danger)
+        bool danger = false,
+        bool heartAccent = false)
+        : this(text, action, icon, enabled, swatchColor, children, MenuRowKind.Command, false, danger, heartAccent)
     {
     }
 
@@ -37,7 +38,8 @@ public sealed class ContextMenuItem
         IReadOnlyList<ContextMenuItem>? children,
         MenuRowKind kind,
         bool statusActive,
-        bool danger = false)
+        bool danger = false,
+        bool heartAccent = false)
     {
         Text = text;
         Action = action;
@@ -48,6 +50,7 @@ public sealed class ContextMenuItem
         Kind = kind;
         StatusActive = statusActive;
         Danger = danger;
+        HeartAccent = heartAccent;
     }
 
     public string Text { get; }
@@ -74,6 +77,8 @@ public sealed class ContextMenuItem
 
     internal bool Danger { get; }
 
+    internal bool HeartAccent { get; }
+
     /// <summary>A separator row.</summary>
     public static ContextMenuItem Separator() => new(string.Empty, null);
 
@@ -87,8 +92,8 @@ public sealed class ContextMenuItem
     public static ContextMenuItem Header(string text, Action? action = null) => new(text, action, IconKind.Gem, true, null, null, MenuRowKind.Header, false);
 
     /// <summary>A destructive command, painted with the theme's danger ink.</summary>
-    public static ContextMenuItem DangerItem(string text, Action? action, IconKind icon)
-        => new(text, action, icon, true, null, null, MenuRowKind.Command, false, true);
+    public static ContextMenuItem DangerItem(string text, Action? action, IconKind icon, bool enabled = true)
+        => new(text, action, icon, enabled, null, null, MenuRowKind.Command, false, true);
 }
 
 /// <summary>
@@ -111,7 +116,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         BackColor = Theme.TraySurface;
         ForeColor = Theme.Text;
         Font = new Font("Segoe UI", tray ? 11.5f : 9f, FontStyle.Regular, GraphicsUnit.Point);
-        ShowImageMargin = true;
+        ShowImageMargin = tray;
         ShowCheckMargin = false;
         Padding = tray ? new Padding(TrayMenuMetrics.CardPadding) : new Padding(6);
         DropShadowEnabled = true;
@@ -158,6 +163,24 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         return menu;
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_tray)
+        {
+            ApplyMenuRounding(this);
+        }
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (!_tray && IsHandleCreated)
+        {
+            ApplyMenuRounding(this);
+        }
+    }
+
     protected override void OnOpening(System.ComponentModel.CancelEventArgs e)
     {
         base.OnOpening(e);
@@ -173,7 +196,14 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         if (!_tray)
         {
             ApplyNonTrayMetrics(this);
+            ApplyMenuRounding(this);
         }
+    }
+
+    private static void ApplyMenuRounding(ToolStripDropDownMenu menu)
+    {
+        var scale = menu.DeviceDpi > 0 ? menu.DeviceDpi / 96f : 1f;
+        TrayMenuChrome.ApplyWindowRounding(menu, Math.Max(6, (int)Math.Round(10 * scale)));
     }
 
     internal static void ApplyNonTrayMetrics(ToolStripDropDownMenu menu)
@@ -192,6 +222,11 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             ? TextRenderer.MeasureText(g, "Ag", menu.Font, Size.Empty, measureFlags).Height
             : TextRenderer.MeasureText("Ag", menu.Font, Size.Empty, measureFlags).Height;
 
+        var textStart = (int)Math.Round(36 * scale);
+        var rightPad = (int)Math.Round(12 * scale);
+        var gestureGap = (int)Math.Round(22 * scale);
+        var chevronReserve = (int)Math.Round(24 * scale);
+
         foreach (ToolStripItem candidate in menu.Items)
         {
             if (candidate is not ToolStripMenuItem menuItem || string.IsNullOrEmpty(menuItem.Text))
@@ -201,12 +236,12 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             var labelWidth = MeasureWidth(menuItem.Text, menuItem.Font);
             var gesture = (menuItem.Tag as MenuItemVisual)?.InputGestureText;
             var gestureWidth = string.IsNullOrEmpty(gesture) ? 0 : MeasureWidth(gesture, menuItem.Font);
-            var extraWidth = gestureWidth > 0
-                ? gestureWidth + (int)Math.Round(96 * scale)
+            var trailing = gestureWidth > 0
+                ? gestureGap + gestureWidth + rightPad
                 : menuItem.HasDropDownItems
-                    ? (int)Math.Round(84 * scale)
-                    : (int)Math.Round(72 * scale);
-            var needed = labelWidth + extraWidth;
+                    ? chevronReserve + rightPad
+                    : rightPad + (int)Math.Round(6 * scale);
+            var needed = textStart + labelWidth + trailing;
             if (needed > maxNeeded)
             {
                 maxNeeded = needed;
@@ -218,11 +253,10 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             return;
         }
 
-        var rowHeight = Math.Max((int)Math.Round(26 * scale), lineHeight + (int)Math.Round(10 * scale));
-        // ToolStripDropDownMenu reserves Padding.Left internally for its image margin,
-        // yet paints items starting at X=0; size items to the full card interior so
-        // shortcuts and chevrons sit flush inside the right border with no dead gutter.
-        var targetItemWidth = Math.Max(maxNeeded, menu.Width - 2);
+        var rowHeight = Math.Max((int)Math.Round(32 * scale), lineHeight + (int)Math.Round(12 * scale));
+        var separatorHeight = Math.Max(7, (int)Math.Round(9 * scale));
+        var padH = menu.Padding.Horizontal;
+        var targetItemWidth = Math.Max(maxNeeded, menu.Width - padH);
         var changed = false;
         foreach (ToolStripItem candidate in menu.Items)
         {
@@ -236,15 +270,25 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                     changed = true;
                 }
             }
+            else if (candidate is ToolStripSeparator sep)
+            {
+                if (sep.AutoSize || sep.Width != targetItemWidth || sep.Height != separatorHeight)
+                {
+                    sep.AutoSize = false;
+                    sep.Width = targetItemWidth;
+                    sep.Height = separatorHeight;
+                    changed = true;
+                }
+            }
         }
 
-        var cardWidth = targetItemWidth + 2;
-        if (menu.MinimumSize.Width < cardWidth)
+        var cardWidth = targetItemWidth + padH;
+        if (menu.MinimumSize.Width != cardWidth)
         {
             menu.MinimumSize = new Size(cardWidth, 0);
             changed = true;
         }
-        if (menu.Width < cardWidth)
+        if (menu.Width != cardWidth)
         {
             menu.Width = cardWidth;
             changed = true;
@@ -326,7 +370,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             {
                 Enabled = item.Enabled,
                 ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
-                Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger, item.InputGestureText),
+                Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger, item.InputGestureText, item.HeartAccent),
             };
             if (tray)
             {
@@ -362,9 +406,9 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                     subMenu.BackColor = Theme.TraySurface;
                     subMenu.ForeColor = Theme.Text;
                     subMenu.Font = font;
-                    subMenu.ShowImageMargin = true;
+                    subMenu.ShowImageMargin = tray;
                     subMenu.ShowCheckMargin = false;
-                    subMenu.Padding = tray ? new Padding(10) : new Padding(4);
+                    subMenu.Padding = tray ? new Padding(10) : new Padding(6);
                     subMenu.DropShadowEnabled = true;
                     if (tray)
                     {
@@ -374,8 +418,20 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                     }
                     else
                     {
+                        subMenu.HandleCreated += (_, _) => ApplyMenuRounding(subMenu);
+                        subMenu.Resize += (_, _) =>
+                        {
+                            if (subMenu.IsHandleCreated)
+                            {
+                                ApplyMenuRounding(subMenu);
+                            }
+                        };
                         subMenu.Opening += (_, _) => ApplyNonTrayMetrics(subMenu);
-                        subMenu.Opened += (_, _) => ApplyNonTrayMetrics(subMenu);
+                        subMenu.Opened += (_, _) =>
+                        {
+                            ApplyNonTrayMetrics(subMenu);
+                            ApplyMenuRounding(subMenu);
+                        };
                     }
                 }
                 PopulateItems(entry.DropDownItems, children, renderer, font, tray);
@@ -394,7 +450,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         MenuRowKind Kind = MenuRowKind.Command,
         bool StatusActive = false,
         bool Danger = false,
-        string? InputGestureText = null);
+        string? InputGestureText = null,
+        bool HeartAccent = false);
 
     /// <summary>
     /// Renders every row and its vector icon with the theme palette instead of
@@ -414,16 +471,23 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         private int CardRadius => _tray ? 14 : 10;
 
+        private static float GetScale(ToolStrip? strip)
+            => strip is { DeviceDpi: > 0 } s ? s.DeviceDpi / 96f : 1f;
+
+        private static int S(int px, float scale) => (int)Math.Round(px * scale);
+
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var inset = _tray ? 3 : 2;
+            var scale = _tray ? 1f : GetScale(e.ToolStrip);
+            var inset = _tray ? 3 : S(2, scale);
+            var vInset = _tray ? 2 : S(1, scale);
             var bounds = new Rectangle(
                 inset,
-                _tray ? 2 : 1,
+                vInset,
                 Math.Max(0, e.Item.Width - inset * 2),
-                Math.Max(0, e.Item.Height - (_tray ? 4 : 2)));
+                Math.Max(0, e.Item.Height - vInset * 2));
             var visual = e.Item.Tag as MenuItemVisual;
 
             if (visual?.Kind is MenuRowKind.Section)
@@ -440,10 +504,10 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             var highlighted = e.Item.Enabled && (e.Item.Pressed || e.Item.Selected);
             if (highlighted)
             {
-                // CyberWall changes only the row background on hover; it does
-                // not add an accent outline around each row.
-                var fill = e.Item.Pressed ? Theme.Pressed : Theme.Hover;
-                var rowRadius = _tray ? 8 : 6;
+                var fill = visual?.Danger == true
+                    ? (e.Item.Pressed ? Theme.TrayDangerRowPressed : Theme.TrayDangerRowHover)
+                    : (e.Item.Pressed ? Theme.TrayRowPressed : Theme.TrayRowHover);
+                var rowRadius = _tray ? 8 : S(8, scale);
                 ThemePainter.FillRounded(g, bounds, rowRadius, fill);
             }
 
@@ -455,14 +519,14 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
             if (visual is not null)
             {
-                DrawRowIcon(g, visual, e.Item.Height, highlighted, e.Item.Enabled);
+                DrawRowIcon(g, visual, e.Item.Height, highlighted, e.Item.Enabled, scale);
             }
 
             if (!_tray && e.Item is ToolStripMenuItem { HasDropDownItems: true })
             {
-                var arrowSize = Math.Clamp(e.Item.Height - 14, 10, 14);
+                var arrowSize = S(11, scale);
                 var arrowRect = new Rectangle(
-                    Math.Max(0, e.Item.Width - arrowSize - 8),
+                    Math.Max(0, e.Item.Width - arrowSize - S(10, scale)),
                     Math.Max(0, (e.Item.Height - arrowSize) / 2),
                     arrowSize,
                     arrowSize);
@@ -494,7 +558,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 }
 
                 const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-                var cmdRect = e.TextRectangle;
+                var scale = GetScale(e.ToolStrip);
+                var textX = S(36, scale);
                 var itemFont = e.Item.Font;
                 var isSubMenu = e.Item is ToolStripMenuItem { HasDropDownItems: true };
                 if (!string.IsNullOrEmpty(visual.InputGestureText))
@@ -506,10 +571,10 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                         itemFont,
                         Size.Empty,
                         flags).Width;
-                    var gap = 12;
-                    var rightLimit = e.Item.Width - 10;
-                    var gestureRect = new Rectangle(rightLimit - gestureWidth, cmdRect.Y, gestureWidth, cmdRect.Height);
-                    var labelRect = new Rectangle(cmdRect.X, cmdRect.Y, Math.Max(0, gestureRect.Left - cmdRect.X - gap), cmdRect.Height);
+                    var gap = S(16, scale);
+                    var rightLimit = e.Item.Width - S(10, scale);
+                    var gestureRect = new Rectangle(rightLimit - gestureWidth, 0, gestureWidth, e.Item.Height);
+                    var labelRect = new Rectangle(textX, 0, Math.Max(0, gestureRect.Left - textX - gap), e.Item.Height);
                     TextRenderer.DrawText(e.Graphics, e.Item.Text ?? string.Empty, itemFont, labelRect, e.TextColor, flags | TextFormatFlags.EndEllipsis);
                     TextRenderer.DrawText(
                         e.Graphics,
@@ -521,12 +586,12 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                     return;
                 }
 
-                var arrowReserve = isSubMenu ? Math.Clamp(e.Item.Height - 14, 10, 14) + 14 : 10;
+                var arrowReserve = isSubMenu ? S(11, scale) + S(18, scale) : S(10, scale);
                 var plainLabelRect = new Rectangle(
-                    cmdRect.X,
-                    cmdRect.Y,
-                    Math.Max(0, e.Item.Width - arrowReserve - cmdRect.X),
-                    cmdRect.Height);
+                    textX,
+                    0,
+                    Math.Max(0, e.Item.Width - arrowReserve - textX),
+                    e.Item.Height);
                 TextRenderer.DrawText(e.Graphics, e.Item.Text ?? string.Empty, itemFont, plainLabelRect, e.TextColor, flags | TextFormatFlags.EndEllipsis);
             }
         }
@@ -545,21 +610,33 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             var y = e.Item.Height / 2;
-            var inset = _tray ? 18 : 12;
-            using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, inset, y, Math.Max(inset, e.Item.Width - inset), y);
+            var inset = _tray ? 18 : S(10, GetScale(e.ToolStrip));
+            TrayMenuChrome.DrawGradientDivider(e.Graphics, inset, Math.Max(inset, e.Item.Width - inset), y);
         }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var bounds = new Rectangle(0, 0, Math.Max(0, e.AffectedBounds.Width - 1), Math.Max(0, e.AffectedBounds.Height - 1));
-            ThemePainter.FillRounded(g, bounds, CardRadius, Theme.TraySurface);
+            g.Clear(Theme.TraySurface);
+            if (_tray)
+            {
+                var bounds = new Rectangle(0, 0, Math.Max(0, e.AffectedBounds.Width - 1), Math.Max(0, e.AffectedBounds.Height - 1));
+                ThemePainter.FillRounded(g, bounds, CardRadius, Theme.TraySurface);
+            }
+            else
+            {
+                TrayMenuChrome.DrawCardFrame(g, e.ToolStrip.Width, e.ToolStrip.Height, S(10, GetScale(e.ToolStrip)));
+            }
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
+            if (!_tray)
+            {
+                // DrawCardFrame paints the rounded frame, glow, and border in OnRenderToolStripBackground.
+                return;
+            }
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
             var width = Math.Max(0, e.ToolStrip.Width - 1);
@@ -569,9 +646,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 return;
             }
             var bounds = new Rectangle(0, 0, width, height);
-            // CyberWall's card uses a plain light border and a drop shadow,
-            // not an accent halo. DropShadowEnabled supplies the shadow.
-            ThemePainter.DrawRounded(g, bounds, CardRadius, Theme.BorderStrong, _tray ? 1.5f : 1f);
+            ThemePainter.DrawRounded(g, bounds, CardRadius, Theme.BorderStrong, 1.5f);
         }
 
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
@@ -579,25 +654,18 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             // No separate margin strip: the whole menu shares one card surface.
         }
 
-        private void DrawRowIcon(Graphics g, MenuItemVisual visual, int height, bool highlighted, bool enabled)
+        private void DrawRowIcon(Graphics g, MenuItemVisual visual, int height, bool highlighted, bool enabled, float scale)
         {
-            // CyberWall's menu rows use a 15px glyph with a 10px leading gap.
-            var iconSize = _tray ? 15 : Math.Clamp(height - 10, 12, 16);
-            var tileSize = _tray ? 19 : iconSize + 4;
-            var tile = new Rectangle(
-                _tray ? 10 : 6,
-                Math.Max(0, (height - tileSize) / 2),
-                tileSize,
-                tileSize);
-            if ((visual.Icon != IconKind.None || visual.SwatchColor is not null) && highlighted)
-            {
-                ThemePainter.FillRounded(g, tile, _tray ? 6 : 4, Theme.Hover);
-            }
-            var iconRect = Rectangle.Inflate(tile, -2, -2);
+            var iconSize = _tray ? 15 : S(15, scale);
+            var iconRect = new Rectangle(
+                _tray ? 10 : S(10, scale),
+                Math.Max(0, (height - iconSize) / 2),
+                iconSize,
+                iconSize);
 
             if (visual.SwatchColor is { } swatch)
             {
-                var diameter = _tray ? 12 : 10;
+                var diameter = _tray ? 12 : S(10, scale);
                 var dotRect = new Rectangle(
                     iconRect.X + (iconRect.Width - diameter) / 2,
                     iconRect.Y + (iconRect.Height - diameter) / 2,
@@ -616,9 +684,11 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             else if (visual.Icon != IconKind.None)
             {
                 var ink = visual.Danger ? Theme.DangerHover
-                    : highlighted ? Theme.Accent
-                    : enabled ? Theme.Text : Theme.TextMuted;
-                Icons.Draw(g, visual.Icon, iconRect, ink, _tray ? 1.4f : 1.45f);
+                    : visual.HeartAccent ? Theme.DonateHeart
+                    : (highlighted && enabled) ? Theme.Accent
+                    : enabled ? Theme.TextMuted
+                    : Color.FromArgb(128, Theme.TextMuted);
+                Icons.Draw(g, visual.Icon, iconRect, ink, 1.45f);
             }
         }
 
@@ -727,6 +797,14 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 /// </summary>
 public static class TextFieldContextMenu
 {
+    /// <summary>
+    /// Returns true for standard editing/navigation keys that a focused
+    /// <see cref="TextBoxBase"/> must receive instead of window-level shortcuts.
+    /// </summary>
+    public static bool IsTextEditingKey(Keys keyCode, bool control)
+        => (control && keyCode is Keys.C or Keys.A or Keys.X or Keys.V or Keys.Z or Keys.Y)
+           || keyCode is Keys.Home or Keys.End or Keys.Up or Keys.Down or Keys.Left or Keys.Right;
+
     public static void Show(TextBoxBase field, Point screenLocation)
     {
         ArgumentNullException.ThrowIfNull(field);

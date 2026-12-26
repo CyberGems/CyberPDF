@@ -149,6 +149,17 @@ public sealed class SidePanel : Control
     /// <summary>Raised when the user drags a thumbnail to reorder pages in the document.</summary>
     public event EventHandler<(int FromPage, int ToPage)>? PageReorderRequested;
 
+    /// <summary>Raised when the user rotates a single page from the thumbnail context menu.</summary>
+    public event EventHandler<(int PageIndex, int DeltaQuarterTurns)>? PageRotateRequested;
+
+    /// <summary>Raised when the user deletes a page from the thumbnail context menu.</summary>
+    public event EventHandler<int>? PageDeleteRequested;
+
+    /// <summary>Optional builder so the host window can supply Undo/Redo state and shortcut hints.</summary>
+    public Func<int, IReadOnlyList<ContextMenuItem>>? ThumbnailContextMenuProvider { get; set; }
+
+    internal ThemedContextMenu? LastThumbnailMenuForTest { get; private set; }
+
     internal bool IsDraggingPage => _draggingPage >= 0;
 
     internal int ScrollValue
@@ -996,7 +1007,17 @@ public sealed class SidePanel : Control
                 var menu = ThemedContextMenu.Create(
                     new ContextMenuItem(Strings.Get("RenameBookmark"), () => BeginRenamePersonalBookmark(index, entry.PageIndex, entry.Title), IconKind.Highlight, true),
                     new ContextMenuItem(Strings.Get("RemoveBookmark"), () => PersonalBookmarkDeleteRequested?.Invoke(this, entry.PageIndex), IconKind.Close, true));
-                menu.Show(PointToScreen(e.Location));
+                menu.ShowClamped(PointToScreen(e.Location));
+            }
+            return;
+        }
+
+        if (e.Button == MouseButtons.Right && !IsBookmarks && e.Y >= TabHeight)
+        {
+            var rightClickedPage = PageAt(e.Location);
+            if (rightClickedPage >= 0)
+            {
+                ShowThumbnailContextMenu(rightClickedPage, e.Location);
             }
             return;
         }
@@ -1412,6 +1433,37 @@ public sealed class SidePanel : Control
             _lastSmoothTick = Stopwatch.GetTimestamp();
             _smoothTimer.Start();
         }
+    }
+
+    internal ThemedContextMenu BuildThumbnailContextMenu(int pageIndex)
+    {
+        if (ThumbnailContextMenuProvider is { } provider)
+        {
+            return ThemedContextMenu.Create(provider(pageIndex).ToArray());
+        }
+        var canDelete = _thumbnails.Count > 1;
+        return ThemedContextMenu.Create(
+            new ContextMenuItem(
+                Strings.Get("PageRotateLeft"),
+                () => PageRotateRequested?.Invoke(this, (pageIndex, -1)),
+                IconKind.RotateLeft),
+            new ContextMenuItem(
+                Strings.Get("PageRotateRight"),
+                () => PageRotateRequested?.Invoke(this, (pageIndex, 1)),
+                IconKind.RotateRight),
+            ContextMenuItem.Separator(),
+            ContextMenuItem.DangerItem(
+                Strings.Get("PageDelete"),
+                () => PageDeleteRequested?.Invoke(this, pageIndex),
+                IconKind.Delete,
+                enabled: canDelete));
+    }
+
+    private void ShowThumbnailContextMenu(int pageIndex, Point clientLocation)
+    {
+        var menu = BuildThumbnailContextMenu(pageIndex);
+        LastThumbnailMenuForTest = menu;
+        menu.ShowClamped(PointToScreen(clientLocation));
     }
 
     private int PageAt(Point location)

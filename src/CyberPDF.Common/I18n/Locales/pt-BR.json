@@ -372,5 +372,15 @@
   "UnsavedDiscardButton": "Descartar",
   "UnsavedDiscardAllButton": "Descartar tudo",
   "PageReorderedStatus": "Página {0} movida para a posição {1}. Pressione Ctrl+S para salvar.",
-  "PageReorderError": "Não foi possível reordenar as páginas deste PDF."
+  "PageReorderError": "Não foi possível reordenar as páginas deste PDF.",
+  "PageRotateLeft": "Girar página para a esquerda",
+  "PageRotateRight": "Girar página para a direita",
+  "PageDelete": "Excluir página",
+  "PageRotatedStatus": "Página {0} girada. Pressione Ctrl+S para salvar.",
+  "PageDeletedStatus": "Página {0} excluída. Pressione Ctrl+S para salvar.",
+  "PageEditError": "Não foi possível modificar esta página do PDF.",
+  "PageEditUndoneStatus": "Última edição de página desfeita.",
+  "PageEditRedoneStatus": "Edição de página refeita.",
+  "ShortcutsUndoPageEdit": "Desfazer edição de página",
+  "ShortcutsRedoPageEdit": "Refazer edição de página"
 }

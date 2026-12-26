@@ -214,7 +214,7 @@ public sealed class TabStrip : Control
         else
         {
             _addRect = new Rectangle(inlineAddLeft, (Height - buttonSize) / 2, buttonSize, buttonSize);
-            var viewportRight = Math.Max(padX + 1, _listRect.Left - gap);
+            var viewportRight = Math.Max(padX + 1, _addRect.Left - gap);
             _viewport = new Rectangle(padX, 0, Math.Max(1, viewportRight - padX), Height);
             _chevronLeftRect = Rectangle.Empty;
             _chevronRightRect = Rectangle.Empty;
@@ -325,14 +325,16 @@ public sealed class TabStrip : Control
             var tabHeight = isActive ? activeH : inactiveH;
 
             var isDragSource = dragging && tabIndex == _drag!.Value.Index;
-            var rect = isDragSource
-                ? Rectangle.Empty
-                : new Rectangle(
-                    (int)Math.Round(visualX) - _scrollOffset,
-                    tabTop,
-                    TabWidth - Scaled(2),
-                    tabHeight);
-            if (!rect.IsEmpty && rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
+            if (isDragSource)
+            {
+                continue;
+            }
+            var rect = new Rectangle(
+                (int)Math.Round(visualX) - _scrollOffset,
+                tabTop,
+                TabWidth - Scaled(2),
+                tabHeight);
+            if (rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
             {
                 _tabRects[tabIndex] = rect;
             }
@@ -412,30 +414,63 @@ public sealed class TabStrip : Control
 
         }
 
+        DragGhostRectForTest = Rectangle.Empty;
+        if (dragging && _dropIndex >= 0 && _tabs.Count > 0)
+        {
+            // Subtle landing slot placeholder drawn under the carried ghost so
+            // the destination is clear without slicing a vertical line over the tab.
+            var slotIndex = Math.Clamp(_dropIndex, 0, _tabs.Count - 1);
+            var slotIsActive = _drag is { } d && d.Index == _activeIndex;
+            var slotRect = new Rectangle(
+                SlotX(slotIndex) - _scrollOffset,
+                slotIsActive ? activeTop : inactiveTop,
+                TabWidth - Scaled(2),
+                slotIsActive ? activeH : inactiveH);
+            ThemePainter.FillRoundedTop(g, slotRect, Scaled(6), Color.FromArgb(24, Theme.Accent));
+            ThemePainter.DrawRoundedTop(g, slotRect, Scaled(6), Color.FromArgb(110, Theme.Accent), 1f);
+        }
+
+        if (_fileDragActive && _fileDropIndex >= 0)
+        {
+            var dropX = SlotX(_fileDropIndex) - _scrollOffset + Scaled(1);
+            using var marker = new Pen(Theme.Accent, Scaled(3));
+            g.DrawLine(marker, dropX, Scaled(3), dropX, Height - 2);
+        }
+
         if (dragging && _drag is { } dragGhost && !_viewport.IsEmpty)
         {
-            // The floating tab follows the pointer, clamped to the strip band,
-            // like the web bar's ghost. The accent outline reads as the
-            // carried object over the sliding tabs.
+            // The floating tab follows the pointer, strictly clamped to the
+            // occupied tab band so it can never slide over or past the + button.
+            var tabOuterW = TabWidth - Scaled(2);
+            var occupiedRight = _tabs.Count > 0
+                ? Math.Min(_viewport.Right, SlotX(_tabs.Count - 1) - _scrollOffset + tabOuterW)
+                : _viewport.Right;
+            var maxGhostLeft = Math.Max(_viewport.Left, occupiedRight - tabOuterW);
             var ghostLeft = Math.Clamp(
                 dragGhost.MouseX - dragGhost.GrabOffset,
                 _viewport.Left,
-                Math.Max(_viewport.Left, _viewport.Right - TabWidth + Scaled(2)));
+                maxGhostLeft);
             var ghostIndex = dragGhost.Index;
             var ghostIsActive = _activeIndex == ghostIndex;
             var ghostRect = new Rectangle(
                 ghostLeft,
                 ghostIsActive ? activeTop : inactiveTop,
-                TabWidth - Scaled(2),
+                tabOuterW,
                 ghostIsActive ? activeH : inactiveH);
-            ThemePainter.FillRoundedTop(g, ghostRect, Scaled(6), Theme.Hover);
-            ThemePainter.DrawRoundedTop(g, ghostRect, Scaled(6), Theme.Accent, 1.6f);
+            DragGhostRectForTest = ghostRect;
+            ThemePainter.FillRoundedTop(g, ghostRect, Scaled(6), ghostIsActive ? Theme.Surface : Theme.SurfaceAlt);
+            if (ghostIsActive)
+            {
+                using var accent = new SolidBrush(Theme.Accent);
+                g.FillRectangle(accent, ghostRect.X + Scaled(1), ghostRect.Y, ghostRect.Width - Scaled(2), Scaled(2));
+            }
+            ThemePainter.DrawRoundedTop(g, ghostRect, Scaled(6), Theme.Accent, 1.5f);
             var docIconRect = new Rectangle(
                 ghostRect.X + Scaled(8),
                 ghostRect.Y + (ghostRect.Height - iconSize) / 2,
                 iconSize,
                 iconSize);
-            Icons.Draw(g, IconKind.Document, docIconRect, Theme.Text, 1.4f);
+            Icons.Draw(g, IconKind.Document, docIconRect, ghostIsActive ? Theme.Accent : Theme.Text, 1.4f);
             var ghostClose = new Rectangle(
                 ghostRect.Right - closeSize - Scaled(6),
                 ghostRect.Y + (ghostRect.Height - closeSize) / 2,
@@ -459,26 +494,10 @@ public sealed class TabStrip : Control
             TextRenderer.DrawText(
                 g,
                 _tabs[ghostIndex].Title,
-                _activeIndex == ghostIndex ? activeFont : normalFont,
+                ghostIsActive ? activeFont : normalFont,
                 ghostText,
                 Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-        }
-
-        if (_fileDragActive && _fileDropIndex >= 0)
-        {
-            var dropX = SlotX(_fileDropIndex) - _scrollOffset + Scaled(1);
-            using var marker = new Pen(Theme.Accent, Scaled(3));
-            g.DrawLine(marker, dropX, Scaled(3), dropX, Height - 2);
-        }
-
-        if (dragging && _dropIndex >= 0)
-        {
-            // Insertion boundary: an accent line on the left edge of the slot
-            // the tab would land in.
-            var boundaryX = SlotX(Math.Min(_dropIndex, _tabs.Count)) - _scrollOffset + Scaled(1);
-            using var dropPen = new Pen(Theme.Accent, Scaled(2));
-            g.DrawLine(dropPen, boundaryX, Scaled(3), boundaryX, Height - 2);
         }
 
         g.Restore(state);
@@ -782,7 +801,7 @@ public sealed class TabStrip : Control
                 TabCloseRequested?.Invoke(this, tabIndex);
                 return;
             }
-            if (tabIndex >= 0)
+            if (tabIndex >= 0 && _tabs.Count >= 2)
             {
                 // Drag stays pending until the pointer moves past the
                 // threshold, so a plain press remains a click.
@@ -1083,6 +1102,11 @@ public sealed class TabStrip : Control
 
     private void BeginDrag(int index, Point location)
     {
+        if (_tabs.Count < 2)
+        {
+            _dragPending = null;
+            return;
+        }
         _toolTip?.Dismiss();
         StopHoverRevealTimer();
         var rect = !_tabRects[index].IsEmpty
@@ -1240,6 +1264,32 @@ public sealed class TabStrip : Control
     // --- Context menus ------------------------------------------------------
 
     internal ThemedContextMenu? LastMenuForTest { get; private set; }
+
+    internal Rectangle DragGhostRectForTest { get; private set; }
+
+    internal bool IsDraggingForTest => _drag is not null;
+
+    internal void BeginDragAndPaintForTest(int index, int mouseX)
+    {
+        RealizeLayoutForTest();
+        if (index < 0 || index >= _tabs.Count)
+        {
+            return;
+        }
+        var rect = _tabRects[index].IsEmpty
+            ? new Rectangle(SlotX(index) - _scrollOffset, 0, TabWidth, Height)
+            : _tabRects[index];
+        BeginDrag(index, new Point(rect.Left + rect.Width / 2, rect.Height / 2));
+        if (_drag is { } drag)
+        {
+            _drag = (drag.Index, drag.GrabOffset, mouseX);
+            UpdateDropPreview();
+        }
+        using var scratch = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        DrawToBitmap(scratch, new Rectangle(0, 0, Width, Height));
+    }
+
+    internal void EndDragForTest() => EndDrag(commit: false);
 
     internal Rectangle AddButtonRectForTest
     {

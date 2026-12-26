@@ -372,5 +372,15 @@
   "UnsavedDiscardButton": "Discard",
   "UnsavedDiscardAllButton": "Discard all",
   "PageReorderedStatus": "Moved page {0} to position {1}. Press Ctrl+S to save.",
-  "PageReorderError": "Could not reorder the pages of this PDF."
+  "PageReorderError": "Could not reorder the pages of this PDF.",
+  "PageRotateLeft": "Rotate page left",
+  "PageRotateRight": "Rotate page right",
+  "PageDelete": "Delete page",
+  "PageRotatedStatus": "Rotated page {0}. Press Ctrl+S to save.",
+  "PageDeletedStatus": "Deleted page {0}. Press Ctrl+S to save.",
+  "PageEditError": "Could not modify this page of the PDF.",
+  "PageEditUndoneStatus": "Undid the last page edit.",
+  "PageEditRedoneStatus": "Redid the page edit.",
+  "ShortcutsUndoPageEdit": "Undo page edit",
+  "ShortcutsRedoPageEdit": "Redo page edit"
 }

@@ -372,5 +372,15 @@
   "UnsavedDiscardButton": "Verwerfen",
   "UnsavedDiscardAllButton": "Alle verwerfen",
   "PageReorderedStatus": "Seite {0} an Position {1} verschoben. Drücke Strg+S zum Speichern.",
-  "PageReorderError": "Die Seiten dieses PDFs konnten nicht neu angeordnet werden."
+  "PageReorderError": "Die Seiten dieses PDFs konnten nicht neu angeordnet werden.",
+  "PageRotateLeft": "Seite nach links drehen",
+  "PageRotateRight": "Seite nach rechts drehen",
+  "PageDelete": "Seite löschen",
+  "PageRotatedStatus": "Seite {0} gedreht. Drücke Strg+S zum Speichern.",
+  "PageDeletedStatus": "Seite {0} gelöscht. Drücke Strg+S zum Speichern.",
+  "PageEditError": "Diese Seite des PDFs konnte nicht geändert werden.",
+  "PageEditUndoneStatus": "Letzte Seitenänderung rückgängig gemacht.",
+  "PageEditRedoneStatus": "Seitenänderung wiederhergestellt.",
+  "ShortcutsUndoPageEdit": "Seitenänderung rückgängig",
+  "ShortcutsRedoPageEdit": "Seitenänderung wiederholen"
 }
