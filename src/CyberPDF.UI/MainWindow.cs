@@ -1528,6 +1528,7 @@ public sealed partial class MainWindow : Form
         _sidePanel.PageReorderRequested += (_, move) => ReorderActiveDocumentPages(move.FromPage, move.ToPage);
         _sidePanel.PageRotateRequested += (_, args) => RotateActiveDocumentPage(args.PageIndex, args.DeltaQuarterTurns);
         _sidePanel.PageDeleteRequested += (_, page) => DeleteActiveDocumentPage(page);
+        _sidePanel.ThumbnailContextMenuProvider = BuildThumbnailContextMenuItems;
         _sidePanel.PersonalBookmarkDeleteRequested += (_, page) => RemovePersonalBookmark(page);
         _sidePanel.PersonalBookmarkRenameRequested += (_, args) => RenamePersonalBookmark(args.PageIndex, args.NewLabel);
         _sidePanel.ModeChanged += (_, _) =>
@@ -3847,6 +3848,49 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    private bool CanUndoPageEdit
+        => _document is not null && !_showingStartTab && !_reorderingPages
+           && _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+           && _sessions[_activeSessionIndex].UndoStack.Count > 0;
+
+    private bool CanRedoPageEdit
+        => _document is not null && !_showingStartTab && !_reorderingPages
+           && _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+           && _sessions[_activeSessionIndex].RedoStack.Count > 0;
+
+    internal IReadOnlyList<ContextMenuItem> BuildThumbnailContextMenuItems(int pageIndex)
+    {
+        var canDelete = (_document?.PageCount ?? 0) > 1;
+        return
+        [
+            new ContextMenuItem(
+                Strings.Get("PageRotateLeft"),
+                () => RotateActiveDocumentPage(pageIndex, -1),
+                IconKind.RotateLeft),
+            new ContextMenuItem(
+                Strings.Get("PageRotateRight"),
+                () => RotateActiveDocumentPage(pageIndex, 1),
+                IconKind.RotateRight),
+            ContextMenuItem.Separator(),
+            new ContextMenuItem(
+                Strings.Get("Undo"),
+                UndoPageEdit,
+                IconKind.Undo,
+                enabled: CanUndoPageEdit) { InputGestureText = "Ctrl+Z" },
+            new ContextMenuItem(
+                Strings.Get("Redo"),
+                RedoPageEdit,
+                IconKind.Redo,
+                enabled: CanRedoPageEdit) { InputGestureText = "Ctrl+Shift+Z" },
+            ContextMenuItem.Separator(),
+            ContextMenuItem.DangerItem(
+                Strings.Get("PageDelete"),
+                () => DeleteActiveDocumentPage(pageIndex),
+                IconKind.Delete,
+                enabled: canDelete),
+        ];
+    }
+
     private void UndoPageEdit() => RestorePageEditFromStack(isRedo: false);
 
     private void RedoPageEdit() => RestorePageEditFromStack(isRedo: true);
@@ -4966,15 +5010,9 @@ public sealed partial class MainWindow : Form
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (ActiveControl is TextBoxBase)
+        if (ActiveControl is TextBoxBase && TextFieldContextMenu.IsTextEditingKey(e.KeyCode, e.Control))
         {
-            var isTextEditingKey =
-                (e.Control && e.KeyCode is Keys.C or Keys.A or Keys.X or Keys.V or Keys.Z or Keys.Y)
-                || e.KeyCode is Keys.Home or Keys.End or Keys.Up or Keys.Down or Keys.Left or Keys.Right;
-            if (isTextEditingKey)
-            {
-                return;
-            }
+            return;
         }
 
         switch (e.KeyCode)

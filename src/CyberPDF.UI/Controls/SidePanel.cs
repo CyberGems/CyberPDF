@@ -155,6 +155,9 @@ public sealed class SidePanel : Control
     /// <summary>Raised when the user deletes a page from the thumbnail context menu.</summary>
     public event EventHandler<int>? PageDeleteRequested;
 
+    /// <summary>Optional builder so the host window can supply Undo/Redo state and shortcut hints.</summary>
+    public Func<int, IReadOnlyList<ContextMenuItem>>? ThumbnailContextMenuProvider { get; set; }
+
     internal ThemedContextMenu? LastThumbnailMenuForTest { get; private set; }
 
     internal bool IsDraggingPage => _draggingPage >= 0;
@@ -1434,6 +1437,10 @@ public sealed class SidePanel : Control
 
     internal ThemedContextMenu BuildThumbnailContextMenu(int pageIndex)
     {
+        if (ThumbnailContextMenuProvider is { } provider)
+        {
+            return ThemedContextMenu.Create(provider(pageIndex).ToArray());
+        }
         var canDelete = _thumbnails.Count > 1;
         return ThemedContextMenu.Create(
             new ContextMenuItem(

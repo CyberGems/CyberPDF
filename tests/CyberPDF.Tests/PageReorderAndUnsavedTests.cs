@@ -583,4 +583,45 @@ public sealed class PageReorderAndUnsavedTests
             }
         });
     }
+
+    [Fact]
+    public void TextEditingKeyGuardAndThumbnailMenuUndoRedoShortcuts()
+    {
+        Assert.True(TextFieldContextMenu.IsTextEditingKey(Keys.Z, control: true));
+        Assert.True(TextFieldContextMenu.IsTextEditingKey(Keys.Left, control: false));
+        Assert.False(TextFieldContextMenu.IsTextEditingKey(Keys.Z, control: false));
+        Assert.False(TextFieldContextMenu.IsTextEditingKey(Keys.F5, control: false));
+
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-thumb-menu-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var prevLang = Strings.Current;
+                try
+                {
+                    Strings.Current = Languages.English;
+                    var store = new SettingsStore(dir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store);
+                    var items = window.BuildThumbnailContextMenuItems(0);
+                    var undo = Assert.Single(items, i => i.Text == Strings.Get("Undo"));
+                    var redo = Assert.Single(items, i => i.Text == Strings.Get("Redo"));
+                    Assert.Equal("Ctrl+Z", undo.InputGestureText);
+                    Assert.Equal("Ctrl+Shift+Z", redo.InputGestureText);
+                    Assert.False(undo.Enabled);
+                    Assert.False(redo.Enabled);
+                }
+                finally
+                {
+                    Strings.Current = prevLang;
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

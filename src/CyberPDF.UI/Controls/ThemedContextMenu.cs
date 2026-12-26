@@ -797,6 +797,14 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 /// </summary>
 public static class TextFieldContextMenu
 {
+    /// <summary>
+    /// Returns true for standard editing/navigation keys that a focused
+    /// <see cref="TextBoxBase"/> must receive instead of window-level shortcuts.
+    /// </summary>
+    public static bool IsTextEditingKey(Keys keyCode, bool control)
+        => (control && keyCode is Keys.C or Keys.A or Keys.X or Keys.V or Keys.Z or Keys.Y)
+           || keyCode is Keys.Home or Keys.End or Keys.Up or Keys.Down or Keys.Left or Keys.Right;
+
     public static void Show(TextBoxBase field, Point screenLocation)
     {
         ArgumentNullException.ThrowIfNull(field);
