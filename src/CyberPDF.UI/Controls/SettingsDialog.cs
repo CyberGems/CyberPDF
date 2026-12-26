@@ -17,11 +17,11 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class SettingsDialog : Form
 {
-    private const int DesignWidth = 920;
-    private const int DesignHeight = 702;
+    private const int DesignWidth = 960;
+    private const int DesignHeight = 716;
     private const int CardRadius = 14;
-    private const int HeaderHeight = 64;
-    private const int NavWidth = 196;
+    private const int HeaderHeight = 56;
+    private const int NavWidth = 212;
     private const int FooterHeight = 46;
     private const int BodyPaddingX = 24;
     private const int BodyPaddingTop = 18;
@@ -30,8 +30,9 @@ public sealed class SettingsDialog : Form
     private const int CardGap = 12;
     private const int CardPadX = 16;
     private const int CardRadiusPx = 12;
-    private const int SearchFieldWidth = 290;
-    private const int SearchFieldHeight = 34;
+    private const int SearchFieldHeight = 32;
+    private const int SavePulseDurationMs = 1400;
+    private const int SavedPillFadeMs = 200;
 
     private static readonly int[] CacheBudgets = [64, 128, 256, 512];
 
@@ -128,6 +129,10 @@ public sealed class SettingsDialog : Form
 
     private float _scale = 1f;
     private bool _scaleInitialized;
+    private bool _hasSavedChanges;
+    private bool _savePulseActive;
+    private readonly System.Diagnostics.Stopwatch _savePulseStopwatch = new();
+    private readonly System.Windows.Forms.Timer _savePulseTimer = new() { Interval = 33 };
     private bool _showDefaultPdfHint;
     private int _activeSection;
     private int _bodyScrollOffset;
@@ -208,6 +213,7 @@ public sealed class SettingsDialog : Form
 
         RebuildFonts();
         RebuildLayout();
+        _savePulseTimer.Tick += OnSavePulseTick;
         SelectSection(0);
         RefreshContent();
         ResumeLayout(false);
@@ -407,6 +413,10 @@ public sealed class SettingsDialog : Form
         _defaultPdfBtn.ScaleFactor = _scale;
         _welcomeGuideBtn.Font = _pillFont;
         _welcomeGuideBtn.ScaleFactor = _scale;
+        foreach (var toggle in new[] { _restoreSessionBtn, _rememberPosBtn, _autoUpdateBtn, _showSuiteBtn })
+        {
+            toggle.ScaleFactor = _scale;
+        }
         _searchResultsView.ApplyScale(_scale);
     }
 
@@ -514,36 +524,37 @@ public sealed class SettingsDialog : Form
         var closeLeft = Math.Max(0, w - S(16) - closeSize);
         _closeButton.Bounds = new Rectangle(closeLeft, (h - closeSize) / 2, closeSize, closeSize);
 
-        var searchW = Math.Min(S(SearchFieldWidth), Math.Max(S(160), w / 3));
-        var searchH = S(SearchFieldHeight);
-        var searchLeft = Math.Max(textX + S(160), closeLeft - S(12) - searchW);
-        _searchHost.Bounds = new Rectangle(searchLeft, (h - searchH) / 2, searchW, searchH);
-
-        var innerPadY = Math.Max(4, (searchH - (int)Math.Ceiling(_searchFont?.GetHeight() ?? 15f)) / 2);
-        _searchHost.Padding = new Padding(S(32), innerPadY, S(28), Math.Max(2, innerPadY - 1));
-        var clearSize = S(22);
-        _searchClearButton.Bounds = new Rectangle(Math.Max(0, searchW - clearSize - S(5)), (searchH - clearSize) / 2, clearSize, clearSize);
-
-        var textW = Math.Max(60, searchLeft - textX - S(12));
-        _titleLabel.Bounds = new Rectangle(textX, S(10), textW, S(24));
-        _subtitleLabel.Bounds = new Rectangle(textX, S(34), textW, S(20));
+        var textW = Math.Max(80, closeLeft - textX - S(12));
+        _titleLabel.Bounds = new Rectangle(textX, S(8), textW, S(22));
+        _subtitleLabel.Bounds = new Rectangle(textX, S(30), textW, S(19));
     }
 
     private void LayoutNav()
     {
         var padX = S(10);
-        var btnW = Math.Max(40, _navPanel.Width - padX * 2 - 1);
+        var innerW = Math.Max(40, _navPanel.Width - padX * 2 - 1);
+        var searchH = S(SearchFieldHeight);
+        var searchY = S(12);
+        _searchHost.Bounds = new Rectangle(padX, searchY, innerW, searchH);
+
+        var innerPadY = Math.Max(4, (searchH - (int)Math.Ceiling(_searchFont?.GetHeight() ?? 15f)) / 2);
+        _searchHost.Padding = new Padding(S(30), innerPadY, S(26), Math.Max(2, innerPadY - 1));
+        var clearSize = S(20);
+        _searchClearButton.Bounds = new Rectangle(Math.Max(0, innerW - clearSize - S(5)), (searchH - clearSize) / 2, clearSize, clearSize);
+
         var btnH = S(36);
-        var y = S(14);
+        var y = searchY + searchH + S(12);
         foreach (var nav in _navButtons)
         {
-            nav.Bounds = new Rectangle(padX, y, btnW, btnH);
+            nav.Bounds = new Rectangle(padX, y, innerW, btnH);
             y += btnH + S(4);
         }
 
-        var footerTop = _navPanel.Height - S(86);
-        _autosavePill.Bounds = new Rectangle(padX, Math.Max(y + S(12), footerTop + S(8)), btnW, S(24));
-        _closeNavButton.Bounds = new Rectangle(padX, Math.Max(y + S(40), _navPanel.Height - S(46)), btnW, S(34));
+        var footerHeight = _hasSavedChanges ? S(86) : S(56);
+        var footerTop = _navPanel.Height - footerHeight;
+        _autosavePill.Visible = _hasSavedChanges;
+        _autosavePill.Bounds = new Rectangle(padX, Math.Max(y + S(10), footerTop + S(10)), innerW, S(24));
+        _closeNavButton.Bounds = new Rectangle(padX, Math.Max(y + S(38), _navPanel.Height - S(45)), innerW, S(34));
     }
 
     // --- Construction -------------------------------------------------------
@@ -632,10 +643,9 @@ public sealed class SettingsDialog : Form
         _header.Controls.Add(_titleLabel);
         _header.Controls.Add(_subtitleLabel);
         _header.Controls.Add(_closeButton);
-        BuildHeaderSearch();
     }
 
-    private void BuildHeaderSearch()
+    private void BuildSidebarSearch()
     {
         _searchHost.Name = "SettingsSearchHost";
         _searchHost.BackColor = Theme.Canvas;
@@ -648,7 +658,7 @@ public sealed class SettingsDialog : Form
             ThemePainter.FillRounded(g, rect, S(8), Theme.Canvas);
             ThemePainter.DrawRounded(g, rect, S(8), focused ? Theme.Accent : Theme.Border, focused ? 1.5f : 1f);
 
-            var iconSize = S(14);
+            var iconSize = S(13);
             var iconRect = new Rectangle(S(10), (_searchHost.Height - iconSize) / 2, iconSize, iconSize);
             Icons.Draw(g, IconKind.Search, iconRect, focused ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent) : Theme.TextMuted, 1.45f);
         };
@@ -671,7 +681,7 @@ public sealed class SettingsDialog : Form
         _searchField.LostFocus += (_, _) => _searchHost.Invalidate();
 
         _searchClearButton.Name = "SettingsSearchClearButton";
-        _searchClearButton.GlyphSize = 11;
+        _searchClearButton.GlyphSize = 10;
         _searchClearButton.BackColor = Theme.Canvas;
         _searchClearButton.TabStop = false;
         _searchClearButton.Visible = false;
@@ -679,7 +689,7 @@ public sealed class SettingsDialog : Form
 
         _searchHost.Controls.Add(_searchField);
         _searchHost.Controls.Add(_searchClearButton);
-        _header.Controls.Add(_searchHost);
+        _navPanel.Controls.Add(_searchHost);
     }
 
     private void BuildNav()
@@ -692,13 +702,52 @@ public sealed class SettingsDialog : Form
             var g = e.Graphics;
             using var pen = new Pen(Theme.Border);
             g.DrawLine(pen, _navPanel.Width - 1, 0, _navPanel.Width - 1, _navPanel.Height);
-            var footerDividerY = _navPanel.Height - S(86);
+            var footerHeight = _hasSavedChanges ? S(86) : S(56);
+            var footerDividerY = _navPanel.Height - footerHeight;
             if (footerDividerY > S(140))
             {
-                g.DrawLine(pen, S(12), footerDividerY, _navPanel.Width - S(13), footerDividerY);
+                var lineLeft = S(10);
+                var lineRight = _navPanel.Width - S(11);
+                g.DrawLine(pen, lineLeft, footerDividerY, lineRight, footerDividerY);
+                var pulseAlpha = _savePulseOverrideAlpha ?? ComputeSavePulseAlpha();
+                if (_savePulseActive && pulseAlpha > 0.01f && lineRight > lineLeft + 4)
+                {
+                    var glowRect = new Rectangle(lineLeft, footerDividerY - 1, lineRight - lineLeft, 3);
+                    using (var glowBrush = new LinearGradientBrush(
+                        new Point(lineLeft, footerDividerY),
+                        new Point(lineRight, footerDividerY),
+                        Color.Transparent,
+                        Color.Transparent))
+                    {
+                        var glowColor = Color.FromArgb((int)Math.Round(90 * pulseAlpha), Theme.Accent);
+                        glowBrush.InterpolationColors = new ColorBlend
+                        {
+                            Colors = [Color.Transparent, glowColor, Color.Transparent],
+                            Positions = [0f, 0.5f, 1f],
+                        };
+                        g.FillRectangle(glowBrush, glowRect);
+                    }
+                    using (var lineBrush = new LinearGradientBrush(
+                        new Point(lineLeft, footerDividerY),
+                        new Point(lineRight, footerDividerY),
+                        Color.Transparent,
+                        Color.Transparent))
+                    {
+                        var peak = Color.FromArgb((int)Math.Round(220 * pulseAlpha), Theme.Accent);
+                        lineBrush.InterpolationColors = new ColorBlend
+                        {
+                            Colors = [Color.Transparent, peak, Color.Transparent],
+                            Positions = [0f, 0.5f, 1f],
+                        };
+                        using var pulsePen = new Pen(lineBrush, 1f);
+                        g.DrawLine(pulsePen, lineLeft, footerDividerY, lineRight, footerDividerY);
+                    }
+                }
             }
         };
         _navPanel.Resize += (_, _) => LayoutNav();
+
+        BuildSidebarSearch();
 
         var kinds = new[] { IconKind.Sliders, IconKind.Palette, IconKind.Gauge, IconKind.Shield };
         for (var i = 0; i < kinds.Length; i++)
@@ -718,6 +767,7 @@ public sealed class SettingsDialog : Form
         }
 
         _autosavePill.BackColor = Theme.AboutFooterBg;
+        _autosavePill.Visible = false;
         _autosavePill.Paint += RenderAutosavePill;
 
         _closeNavButton.KeyLabel = "Esc";
@@ -912,6 +962,7 @@ public sealed class SettingsDialog : Form
         {
             _settings.RestoreSession = !_settings.RestoreSession;
             _onSettingsSaved();
+            MarkSaved();
             RefreshContent();
         };
         AddCardToggleRow(0, x, rowY, width, 62, IconKind.Reload, "TitleRestoreSession", "RestoreSessionDesc", _restoreSessionBtn);
@@ -922,6 +973,7 @@ public sealed class SettingsDialog : Form
         {
             _settings.RememberPagePosition = !_settings.RememberPagePosition;
             _onSettingsSaved();
+            MarkSaved();
             RefreshContent();
         };
         AddCardToggleRow(0, x, rowY, width, 62, IconKind.Bookmark, "TitleRememberPage", "RememberPagePositionDesc", _rememberPosBtn);
@@ -944,6 +996,7 @@ public sealed class SettingsDialog : Form
             {
                 _settings.CloseBehavior = CloseBehaviors.Normalize(current);
                 _onSettingsSaved();
+                MarkSaved();
                 RefreshContent();
             };
             _closeBehaviorButtons.Add(button);
@@ -969,16 +1022,18 @@ public sealed class SettingsDialog : Form
         {
             _settings.AutoCheckForUpdates = !_settings.AutoCheckForUpdates;
             _onSettingsSaved();
+            MarkSaved();
             RefreshContent();
         };
-        AddCardToggleRow(0, x, rowY, width, 70, IconKind.Reload, "TitleAutoUpdate", "AutoUpdateDesc", _autoUpdateBtn, descHeight: 32);
-        rowY += 70;
+        AddCardToggleRow(0, x, rowY, width, 80, IconKind.Reload, "TitleAutoUpdate", "AutoUpdateDesc", _autoUpdateBtn, descHeight: 40);
+        rowY += 80;
         dividers2.Add(rowY - card2Top);
 
         _showSuiteBtn.Click += (_, _) =>
         {
             _settings.ShowSuiteRecommendations = !_settings.ShowSuiteRecommendations;
             _onSettingsSaved();
+            MarkSaved();
             RefreshContent();
         };
         AddCardToggleRow(0, x, rowY, width, 62, IconKind.Gem, "TitleShowSuiteRecommendations", "ShowSuiteRecommendationsDesc", _showSuiteBtn);
@@ -995,10 +1050,10 @@ public sealed class SettingsDialog : Form
             ReplayOnboardingRequested = true;
             Close();
         };
-        AddCardActionRow(0, x, card3Top, width, 74, IconKind.BookOpen, "SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", _welcomeGuideBtn, 196);
-        _cards.Add(new CardVisual(0, new Rectangle(x, card3Top, width, 74), []));
+        AddCardActionRow(0, x, card3Top, width, 80, IconKind.BookOpen, "SettingsWelcomeGuideTitle", "SettingsWelcomeGuideDesc", _welcomeGuideBtn, 196);
+        _cards.Add(new CardVisual(0, new Rectangle(x, card3Top, width, 80), []));
 
-        _sectionContentHeights[0] = card3Top + 74 + BodyPaddingBottom;
+        _sectionContentHeights[0] = card3Top + 80 + BodyPaddingBottom;
     }
 
     private void BuildAppearanceSection(int width)
@@ -1115,6 +1170,7 @@ public sealed class SettingsDialog : Form
             {
                 _settings.RenderCacheBudgetMb = budget;
                 _onSettingsSaved();
+                MarkSaved();
                 RefreshContent();
             };
             AddToSection(button, 2, new Rectangle(groupInnerX + i * (btnW + gap), btnY, btnW, 36), insideCard: true);
@@ -1136,6 +1192,7 @@ public sealed class SettingsDialog : Form
         {
             var result = PdfAssociationService.SetAsDefaultPdfHandler();
             _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
+            MarkSaved();
             RefreshContent();
         };
         AddCardActionRow(3, x, cardTop, width, 74, IconKind.Shield, "DefaultPdfApp", "DefaultPdfAppDesc", _defaultPdfBtn, 210);
@@ -1168,15 +1225,17 @@ public sealed class SettingsDialog : Form
         var badgeY = rowY + (rowHeight - badgeSize) / 2;
         _iconBadges.Add(new IconBadgeVisual(section, icon, new Rectangle(cardX + CardPadX, badgeY, badgeSize, badgeSize)));
 
-        const int toggleW = 42;
-        const int toggleH = 22;
+        // 44x24 suite pill inside a 50x30 box to preserve the outer glow when ON.
+        const int toggleW = 50;
+        const int toggleH = 30;
         var textX = cardX + CardPadX + badgeSize + 12;
-        var toggleX = cardX + cardWidth - CardPadX - toggleW;
+        var toggleX = cardX + cardWidth - CardPadX - toggleW + 3;
         var textW = Math.Max(80, toggleX - textX - 14);
         var textTop = rowY + (rowHeight - (21 + descHeight)) / 2;
 
         var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
         var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.AutoEllipsis = false;
         desc.TextAlign = ContentAlignment.TopLeft;
         AddToSection(title, section, new Rectangle(textX, textTop, textW, 21), insideCard: true);
         AddToSection(desc, section, new Rectangle(textX, textTop + 21, textW, descHeight), insideCard: true);
@@ -1198,6 +1257,7 @@ public sealed class SettingsDialog : Form
         var textW = Math.Max(80, cardX + cardWidth - CardPadX - textX);
         var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
         var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.AutoEllipsis = false;
         desc.TextAlign = ContentAlignment.TopLeft;
         AddToSection(title, section, new Rectangle(textX, rowY + 10, textW, 21), insideCard: true);
         AddToSection(desc, section, new Rectangle(textX, rowY + 32, textW, 22), insideCard: true);
@@ -1226,9 +1286,10 @@ public sealed class SettingsDialog : Form
 
         var title = CreateLocalizedLabel(titleKey, LabelTone.RowTitle, Theme.Surface, Theme.Text);
         var desc = CreateLocalizedLabel(descKey, LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        desc.AutoEllipsis = false;
         desc.TextAlign = ContentAlignment.TopLeft;
-        AddToSection(title, section, new Rectangle(textX, rowY + (rowHeight - 54) / 2, textW, 21), insideCard: true);
-        AddToSection(desc, section, new Rectangle(textX, rowY + (rowHeight - 54) / 2 + 21, textW, 33), insideCard: true);
+        AddToSection(title, section, new Rectangle(textX, rowY + (rowHeight - 62) / 2, textW, 21), insideCard: true);
+        AddToSection(desc, section, new Rectangle(textX, rowY + (rowHeight - 62) / 2 + 21, textW, 41), insideCard: true);
         AddToSection(actionButton, section, new Rectangle(btnX, rowY + (rowHeight - buttonH) / 2, buttonWidth, buttonH), insideCard: true);
     }
 
@@ -1451,8 +1512,92 @@ public sealed class SettingsDialog : Form
         }
     }
 
+    private void MarkSaved()
+    {
+        _hasSavedChanges = true;
+        _savePulseActive = true;
+        _savePulseStopwatch.Restart();
+        LayoutNav();
+        if (IsHandleCreated && !IsDisposed)
+        {
+            _savePulseTimer.Start();
+        }
+        _navPanel.Invalidate();
+        _autosavePill.Invalidate();
+    }
+
+    private void OnSavePulseTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !_savePulseActive)
+        {
+            _savePulseTimer.Stop();
+            return;
+        }
+        var elapsed = _savePulseStopwatch.ElapsedMilliseconds;
+        if (elapsed >= SavePulseDurationMs)
+        {
+            _savePulseActive = false;
+            _savePulseTimer.Stop();
+        }
+        _navPanel.Invalidate();
+        if (elapsed <= SavedPillFadeMs + 60)
+        {
+            _autosavePill.Invalidate();
+        }
+    }
+
+    private float ComputeSavePulseAlpha()
+    {
+        if (!_savePulseActive)
+        {
+            return 0f;
+        }
+        var t = (float)_savePulseStopwatch.ElapsedMilliseconds / SavePulseDurationMs;
+        if (t <= 0f)
+        {
+            return 0f;
+        }
+        if (t >= 1f)
+        {
+            return 0f;
+        }
+        return t < 0.25f ? t / 0.25f : 1f - (t - 0.25f) / 0.75f;
+    }
+
+    internal void TriggerSavedForTest(bool holdPeakForProbe = false)
+    {
+        _hasSavedChanges = true;
+        _autosavePill.Visible = true;
+        _savePulseActive = true;
+        LayoutNav();
+        if (holdPeakForProbe)
+        {
+            _savePulseTimer.Stop();
+            _savePulseStopwatch.Reset();
+            // Position the pulse near peak intensity for deterministic screenshots.
+            _savePulseOverrideAlpha = 0.92f;
+        }
+        else
+        {
+            _savePulseOverrideAlpha = null;
+            _savePulseStopwatch.Restart();
+            if (IsHandleCreated && !IsDisposed)
+            {
+                _savePulseTimer.Start();
+            }
+        }
+        _navPanel.Invalidate();
+        _autosavePill.Invalidate();
+    }
+
+    private float? _savePulseOverrideAlpha;
+
     private void RenderAutosavePill(object? sender, PaintEventArgs e)
     {
+        if (!_hasSavedChanges)
+        {
+            return;
+        }
         var g = e.Graphics;
         ThemePainter.PrepareHighQuality(g);
         var rect = _autosavePill.ClientRectangle;
@@ -1461,10 +1606,16 @@ public sealed class SettingsDialog : Form
             g.FillRectangle(bg, rect);
         }
 
+        var fade = _savePulseOverrideAlpha.HasValue
+            ? 1f
+            : _savePulseActive
+                ? Math.Clamp((float)_savePulseStopwatch.ElapsedMilliseconds / SavedPillFadeMs, 0.25f, 1f)
+                : 1f;
+
         var font = _autosaveFont ?? _autosavePill.Font;
         var text = Strings.Get("AutosavePill").ToUpperInvariant();
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-        var textSize = TextRenderer.MeasureText(g, text, font, Size.Empty, flags);
+        var textSize = TextRenderer.MeasureText(g, text, font, new Size(int.MaxValue, int.MaxValue), flags);
         var dot = Math.Max(5, S(7));
         var gap = S(7);
         var totalW = dot + gap + textSize.Width;
@@ -1472,17 +1623,18 @@ public sealed class SettingsDialog : Form
         var dotY = (rect.Height - dot) / 2;
 
         var glow = new Rectangle(startX - 2, dotY - 2, dot + 4, dot + 4);
-        using (var glowBrush = new SolidBrush(Color.FromArgb(64, Theme.Accent)))
+        using (var glowBrush = new SolidBrush(Color.FromArgb((int)Math.Round(72 * fade), Theme.Accent)))
         {
             g.FillEllipse(glowBrush, glow);
         }
-        using (var dotBrush = new SolidBrush(Theme.Accent))
+        using (var dotBrush = new SolidBrush(Theme.Blend(Theme.AboutFooterBg, Theme.Accent, fade)))
         {
             g.FillEllipse(dotBrush, startX, dotY, dot, dot);
         }
 
+        var textColor = Theme.Blend(Theme.AboutFooterBg, Theme.TextMuted, fade);
         var textRect = new Rectangle(startX + dot + gap, 0, Math.Max(1, rect.Width - (startX + dot + gap)), rect.Height);
-        TextRenderer.DrawText(g, text, font, textRect, Theme.TextMuted, flags | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, text, font, textRect, textColor, flags | TextFormatFlags.VerticalCenter);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1528,18 +1680,21 @@ public sealed class SettingsDialog : Form
     private void SelectTheme(AppTheme theme)
     {
         _onThemeChanged(theme);
+        MarkSaved();
         RefreshContent();
     }
 
     private void SelectTint(string tintId)
     {
         _onTintChanged(tintId);
+        MarkSaved();
         RefreshContent();
     }
 
     private void SelectLanguage(Lang lang)
     {
         _onLanguageChanged(lang);
+        MarkSaved();
         RefreshContent();
     }
 
@@ -2033,6 +2188,8 @@ public sealed class SettingsDialog : Form
     {
         if (disposing)
         {
+            _savePulseTimer.Stop();
+            _savePulseTimer.Dispose();
             _toolTip.Dispose();
             DisposeFonts();
             UncloakIfNeeded();
@@ -2274,11 +2431,15 @@ public sealed class SettingsDialog : Form
             AccessibleRole = AccessibleRole.CheckButton;
         }
 
+        public float ScaleFactor { get; set; } = 1f;
+
         public bool Checked
         {
             get => _checked;
             set { if (_checked != value) { _checked = value; Invalidate(); } }
         }
+
+        private int S(int px) => Math.Max(1, (int)Math.Round(px * (ScaleFactor > 0f ? ScaleFactor : 1f)));
 
         public void PerformClick()
         {
@@ -2315,29 +2476,81 @@ public sealed class SettingsDialog : Form
             ThemePainter.PrepareHighQuality(g);
             g.Clear(BackColor);
 
-            var track = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
-            var radius = track.Height / 2;
-            var trackFill = _checked
-                ? (_pressed ? Theme.Blend(Theme.Accent, Color.Black, 0.14) : _hovered ? Theme.Blend(Theme.Accent, Color.White, 0.08) : Theme.Accent)
-                : (_pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt);
-            var trackBorder = _checked ? Theme.Accent : (_hovered ? Theme.TextMuted : Theme.BorderStrong);
+            // Suite toggle dimensions match CyberNotes .custom-switch (44x24 pill
+            // with 18x18 circular thumb), leaving a small outer margin for glow.
+            var padOuter = S(3);
+            var pill = new Rectangle(
+                padOuter,
+                padOuter,
+                Math.Max(12, Width - padOuter * 2),
+                Math.Max(12, Height - padOuter * 2));
+            var radius = pill.Height / 2;
 
-            ThemePainter.FillRounded(g, track, radius, trackFill);
-            ThemePainter.DrawRounded(g, track, radius, trackBorder, 1f);
-
-            var pad = Math.Max(2, (int)Math.Round(track.Height * 0.14));
-            var knobSize = Math.Max(8, track.Height - pad * 2);
-            var knobX = _checked ? track.Right - pad - knobSize : track.Left + pad;
-            var knobY = track.Top + (track.Height - knobSize) / 2;
-            var knobColor = _checked ? Theme.AccentText : (_hovered ? Theme.Text : Theme.TextMuted);
-            using (var brush = new SolidBrush(knobColor))
+            if (_checked)
             {
-                g.FillEllipse(brush, knobX, knobY, knobSize, knobSize);
+                var glow = Theme.SwitchOnGlow;
+                if (glow.A > 0)
+                {
+                    ThemePainter.FillRounded(g, Rectangle.Inflate(pill, S(3), S(3)), radius + S(3), Color.FromArgb(glow.A / 2, glow));
+                    ThemePainter.FillRounded(g, Rectangle.Inflate(pill, S(2), S(2)), radius + S(2), glow);
+                }
+
+                var fill = _pressed
+                    ? Theme.Blend(Theme.Accent, Color.Black, 0.12)
+                    : _hovered ? Theme.Blend(Theme.Accent, Color.White, 0.08) : Theme.Accent;
+                ThemePainter.FillRounded(g, pill, radius, fill);
+            }
+            else
+            {
+                var fill = _pressed
+                    ? Theme.Blend(Theme.SwitchOffBg, Color.Black, 0.10)
+                    : _hovered ? Theme.Blend(Theme.SwitchOffBg, Color.White, 0.08) : Theme.SwitchOffBg;
+                ThemePainter.FillRounded(g, pill, radius, fill);
+                if (Theme.SwitchOffBorder.A > 0)
+                {
+                    ThemePainter.DrawRounded(g, pill, radius, Theme.SwitchOffBorder, 1f);
+                }
+            }
+
+            var thumbInset = S(3);
+            var thumbSize = Math.Max(8, pill.Height - thumbInset * 2);
+            var thumbX = _checked ? pill.Right - thumbInset - thumbSize : pill.Left + thumbInset;
+            var thumbY = pill.Top + (pill.Height - thumbSize) / 2;
+            var thumbRect = new Rectangle(thumbX, thumbY, thumbSize, thumbSize);
+
+            // Soft drop shadow under thumb.
+            using (var shadowBrush = new SolidBrush(Color.FromArgb(64, 0, 0, 0)))
+            {
+                g.FillEllipse(shadowBrush, thumbRect.X, thumbRect.Y + 1, thumbRect.Width, thumbRect.Height);
+            }
+
+            using (var thumbBrush = new SolidBrush(_checked ? Theme.SwitchOnThumb : Theme.SwitchOffThumb))
+            {
+                g.FillEllipse(thumbBrush, thumbRect);
+            }
+
+            if (_checked)
+            {
+                // Draw the suite checkmark centered inside the white thumb.
+                var state = g.Save();
+                var checkSize = thumbSize * 0.67f;
+                var checkX = thumbRect.X + (thumbRect.Width - checkSize) / 2f;
+                var checkY = thumbRect.Y + (thumbRect.Height - checkSize) / 2f;
+                g.TranslateTransform(checkX, checkY);
+                g.ScaleTransform(checkSize / 16f, checkSize / 16f);
+                using var checkPen = new Pen(Theme.SwitchOnCheck, 2.0f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round,
+                };
+                g.DrawLines(checkPen, [new PointF(3.2f, 8.35f), new PointF(6.45f, 11.45f), new PointF(12.8f, 4.7f)]);
+                g.Restore(state);
             }
 
             if (Focused && ShowFocusCues)
             {
-                ThemePainter.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), radius + 1, Theme.Accent, 1.5f);
+                ThemePainter.DrawRounded(g, Rectangle.Inflate(pill, S(2), S(2)), radius + S(2), Theme.Accent, 1.5f);
             }
         }
 

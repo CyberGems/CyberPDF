@@ -12,7 +12,7 @@ namespace CyberPDF.UI.Controls;
 public sealed class KeyHintButton : Control
 {
     private const TextFormatFlags Flags =
-        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
 
     private readonly Font _keyFont = new("Segoe UI", 8f, FontStyle.Regular, GraphicsUnit.Point);
     private bool _hovered;
@@ -47,11 +47,17 @@ public sealed class KeyHintButton : Control
     {
         var s = scale <= 0 ? 1f : scale;
         int S(int px) => (int)Math.Round(px * s);
-        var textWidth = TextRenderer.MeasureText(Text, Font, Size.Empty, Flags).Width;
+        int textWidth;
+        using (var probe = new Bitmap(1, 1))
+        using (var g = Graphics.FromImage(probe))
+        {
+            textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), Flags).Width;
+        }
         var keyWidth = ShowKeyHint ? KeyWidth(s) : 0;
         var gap = ShowKeyHint ? S(8) : 0;
         var iconWidth = Icon == IconKind.None ? 0 : (int)Math.Round(15 * s) + S(6);
-        return Math.Max(S(92), S(12) * 2 + textWidth + iconWidth + gap + keyWidth);
+        var chromePad = ShowKeyHint ? S(12) + S(10) + S(8) : S(12) * 2 + S(8);
+        return Math.Max(S(100), chromePad + textWidth + iconWidth + gap + keyWidth);
     }
 
     public void PerformClick()
@@ -121,14 +127,15 @@ public sealed class KeyHintButton : Control
             ThemePainter.DrawRounded(g, bounds, S(7), Theme.Accent, 1.5f);
         }
 
-        var textWidth = TextRenderer.MeasureText(g, Text, Font, Size.Empty, Flags).Width;
+        var textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), Flags).Width;
         var keyWidth = KeyWidth(scale);
         var iconSize = Icon == IconKind.None ? 0 : (int)Math.Round(15 * scale);
         var iconGap = iconSize > 0 ? S(6) : 0;
-        var labelWidth = ShowKeyHint
-            ? Width - S(10) - keyWidth - S(8) - S(12)
-            : Width - S(12) * 2;
-        var textX = S(12) + iconSize + iconGap + Math.Max(0, (labelWidth - textWidth - iconSize - iconGap) / 2);
+        var labelAreaRight = ShowKeyHint ? Width - S(10) - keyWidth - S(8) : Width - S(12);
+        var labelAreaWidth = Math.Max(1, labelAreaRight - S(12));
+        var textStart = S(12) + iconSize + iconGap;
+        var availableTextWidth = Math.Max(1, labelAreaRight - textStart);
+        var textX = textStart + Math.Max(0, (availableTextWidth - textWidth) / 2);
         if (iconSize > 0)
         {
             var iconRect = new Rectangle(S(12), (Height - iconSize) / 2, iconSize, iconSize);
@@ -138,7 +145,7 @@ public sealed class KeyHintButton : Control
             g,
             Text,
             Font,
-            new Rectangle(textX, 0, Math.Max(1, labelWidth - iconSize - iconGap), Height),
+            new Rectangle(textX, 0, Math.Max(1, labelAreaRight - textX), Height),
             Theme.Text,
             Flags);
 

@@ -106,7 +106,7 @@ El motor pinta directamente en el mapa de bits que dibuja la ventana, las págin
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
 - Tres temas con vistas previas en miniatura y 10 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro) que comparten una tarjeta en Ajustes y en la configuración rápida, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
-- Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la cabecera (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
+- Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la barra lateral (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
 - Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
 - Una sola ventana por sesión: abrir otro PDF crea una pestaña nueva en la ventana activa

@@ -468,6 +468,40 @@ public static class Theme
 
     public static Color VersionBadgeAccentText => CurrentTheme == AppTheme.Gray ? Text : Accent;
 
+    // Suite toggle switch tokens aligned with CyberNotes .custom-switch.
+
+    public static Color SwitchOffBg => CurrentTheme switch
+    {
+        AppTheme.Gray => FromHex("#737373"),
+        AppTheme.Light => FromHex("#D1D5DE"),
+        _ => FromHex("#5E6672"),
+    };
+
+    public static Color SwitchOffBorder => CurrentTheme switch
+    {
+        AppTheme.Gray => FromHex("#858585"),
+        AppTheme.Light => FromHex("#939BA8"),
+        _ => Color.Transparent,
+    };
+
+    public static Color SwitchOffThumb => CurrentTheme switch
+    {
+        AppTheme.Gray => FromHex("#161616"),
+        AppTheme.Light => FromHex("#5A6270"),
+        _ => FromHex("#12161E"),
+    };
+
+    public static Color SwitchOnThumb => Color.White;
+
+    public static Color SwitchOnCheck => Color.FromArgb(0x12, 0x16, 0x1E);
+
+    public static Color SwitchOnGlow => CurrentTheme switch
+    {
+        AppTheme.Gray => Color.FromArgb(26, Accent),
+        AppTheme.Light => Color.FromArgb(32, Accent),
+        _ => Color.FromArgb(64, Accent),
+    };
+
     /// <summary>Blends <paramref name="a"/> toward <paramref name="b"/> by <paramref name="bWeight"/> (0..1).</summary>
     public static Color Blend(Color a, Color b, double bWeight)
     {
