@@ -43,6 +43,8 @@ const INVENTORY = [
   { chord: 'Ctrl+Tab/Ctrl+Shift+Tab', scope: 'tab cycling (convention chords)', source: main, anchors: ['keyData == (Keys.Control | Keys.Tab)'] },
   { chord: 'Ctrl+T', scope: 'new tab', source: main, anchors: ['case Keys.T when e.Control:'] },
   { chord: 'Ctrl+Shift+T', scope: 'reopen closed tab (convention exemption)', source: main, anchors: ['case Keys.T when e.Control && e.Shift:'] },
+  { chord: 'Ctrl+Z', scope: 'undo page edit', source: main, anchors: ['case Keys.Z when e.Control:'] },
+  { chord: 'Ctrl+Shift+Z', scope: 'redo page edit (convention exemption)', source: main, anchors: ['case Keys.Z when e.Control && e.Shift:'] },
   { chord: 'Ctrl+W', scope: 'close tab', source: main, anchors: ['case Keys.W when e.Control:'] },
   { chord: 'F5', scope: 'reload document', source: main, anchors: ['case Keys.F5:'] },
   { chord: 'F11', scope: 'fullscreen', source: main, anchors: ['case Keys.F11:'] },
@@ -80,9 +82,10 @@ test('no local handler requires two positive modifiers on one line (except the r
             const positives = line.replace(/!=\s*ModifierKeys\.\w+/g, '').replace(/ModifierKeys\.None/g, '');
             if (/ModifierKeys\.(Control|Alt|Shift|Windows)\b[^;]*&&[^;]*ModifierKeys\.(Control|Alt|Shift|Windows)\b/.test(positives)
               || /e\.Control\s*&&[^;]*e\.Shift\b/.test(positives)) {
-              // The one justified convention chord: Ctrl+Shift+T reopens a
-              // closed tab (platform convention, suite-exempt).
+              // Platform-convention exemptions: Ctrl+Shift+T reopens a closed tab,
+              // Ctrl+Shift+Z redoes the last edit.
               if (/Keys\.T when e\.Control && e\.Shift/.test(line)) return;
+              if (/Keys\.Z when e\.Control && e\.Shift/.test(line)) return;
               violations.push(`${path.relative(root, full)}:${index + 1}: ${line.trim()}`);
             }
           });

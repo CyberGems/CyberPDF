@@ -372,5 +372,15 @@
   "UnsavedDiscardButton": "Ignorer",
   "UnsavedDiscardAllButton": "Tout ignorer",
   "PageReorderedStatus": "Page {0} déplacée en position {1}. Appuyez sur Ctrl+S pour enregistrer.",
-  "PageReorderError": "Impossible de réorganiser les pages de ce PDF."
+  "PageReorderError": "Impossible de réorganiser les pages de ce PDF.",
+  "PageRotateLeft": "Pivoter la page à gauche",
+  "PageRotateRight": "Pivoter la page à droite",
+  "PageDelete": "Supprimer la page",
+  "PageRotatedStatus": "Page {0} pivotée. Appuyez sur Ctrl+S pour enregistrer.",
+  "PageDeletedStatus": "Page {0} supprimée. Appuyez sur Ctrl+S pour enregistrer.",
+  "PageEditError": "Impossible de modifier cette page du PDF.",
+  "PageEditUndoneStatus": "Dernière modification de page annulée.",
+  "PageEditRedoneStatus": "Modification de page rétablie.",
+  "ShortcutsUndoPageEdit": "Annuler la modification de page",
+  "ShortcutsRedoPageEdit": "Rétablir la modification de page"
 }

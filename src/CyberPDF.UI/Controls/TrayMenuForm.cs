@@ -1828,25 +1828,25 @@ internal static class TrayMenuChrome
         }
     }
 
-    public static void ApplyWindowRounding(Form form, int radiusPx)
+    public static void ApplyWindowRounding(Control window, int radiusPx)
     {
-        if (form.IsDisposed || !form.IsHandleCreated || form.Width <= 0 || form.Height <= 0)
+        if (window.IsDisposed || !window.IsHandleCreated || window.Width <= 0 || window.Height <= 0)
         {
             return;
         }
 
         var pref = DwmRound;
-        if (DwmSetWindowAttribute(form.Handle, DwmWindowCornerPreference, ref pref, sizeof(int)) == 0)
+        if (DwmSetWindowAttribute(window.Handle, DwmWindowCornerPreference, ref pref, sizeof(int)) == 0)
         {
             return;
         }
 
         // Fall back to a rounded window region on Windows 10.
-        var hRgn = CreateRoundRectRgn(0, 0, form.Width + 1, form.Height + 1, radiusPx * 2, radiusPx * 2);
+        var hRgn = CreateRoundRectRgn(0, 0, window.Width + 1, window.Height + 1, radiusPx * 2, radiusPx * 2);
         if (hRgn != IntPtr.Zero)
         {
-            var previous = form.Region;
-            form.Region = Region.FromHrgn(hRgn);
+            var previous = window.Region;
+            window.Region = Region.FromHrgn(hRgn);
             DeleteObject(hRgn);
             previous?.Dispose();
         }

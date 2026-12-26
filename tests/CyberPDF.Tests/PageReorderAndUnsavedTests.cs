@@ -355,4 +355,232 @@ public sealed class PageReorderAndUnsavedTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void PdfPageOrderBuildsWithoutPageAndMapsDeleteIndices()
+    {
+        Assert.Equal([0, 2, 3], PdfPageOrder.BuildWithoutPage(4, 1));
+        Assert.Equal([1, 2], PdfPageOrder.BuildWithoutPage(3, 0));
+        Assert.Equal([0, 1], PdfPageOrder.BuildWithoutPage(3, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PdfPageOrder.BuildWithoutPage(1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PdfPageOrder.BuildWithoutPage(3, 3));
+
+        Assert.Equal(0, PdfPageOrder.MapPageIndexAfterDelete(0, 1));
+        Assert.Equal(-1, PdfPageOrder.MapPageIndexAfterDelete(1, 1));
+        Assert.Equal(1, PdfPageOrder.MapPageIndexAfterDelete(2, 1));
+        Assert.Equal(2, PdfPageOrder.MapPageIndexAfterDelete(3, 1));
+    }
+
+    [Fact]
+    public void EngineRotatesAndDeletesSinglePdfPage()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-edit-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var srcPath = Path.Combine(dir, "source.pdf");
+            var rotPath = Path.Combine(dir, "rotated.pdf");
+            var delPath = Path.Combine(dir, "deleted.pdf");
+            var failDelPath = Path.Combine(dir, "fail-del.pdf");
+            WriteMultiPagePdf(srcPath, ["Page One", "Page Two", "Page Three"]);
+
+            using var engine = new PdfEngine(16 * 1024 * 1024);
+
+            static PdfOpenResult OpenSync(PdfEngine eng, string p)
+            {
+                using var done = new ManualResetEventSlim(false);
+                PdfOpenResult? res = null;
+                eng.OpenDocument(p, null, r => { res = r; done.Set(); });
+                Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+                return res!;
+            }
+
+            static PdfReorderResult RotateSync(PdfEngine eng, PdfDocument d, int pageIndex, int delta, string outPath)
+            {
+                using var done = new ManualResetEventSlim(false);
+                PdfReorderResult? res = null;
+                eng.RotatePage(d, pageIndex, delta, outPath, r => { res = r; done.Set(); }, ex => { res = PdfReorderResult.Fail(ex.Message); done.Set(); });
+                Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+                return res!;
+            }
+
+            static PdfReorderResult DeleteSync(PdfEngine eng, PdfDocument d, int pageIndex, string outPath)
+            {
+                using var done = new ManualResetEventSlim(false);
+                PdfReorderResult? res = null;
+                eng.DeletePage(d, pageIndex, outPath, r => { res = r; done.Set(); }, ex => { res = PdfReorderResult.Fail(ex.Message); done.Set(); });
+                Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+                return res!;
+            }
+
+            static string[] ReadTextsSync(PdfEngine eng, PdfDocument d)
+            {
+                var texts = new string[d.PageCount];
+                for (var i = 0; i < d.PageCount; i++)
+                {
+                    using var done = new ManualResetEventSlim(false);
+                    var idx = i;
+                    eng.GetTextLayer(d, idx, t => { texts[idx] = t.Text; done.Set(); }, _ => done.Set());
+                    Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+                }
+                return texts;
+            }
+
+            var opened = OpenSync(engine, srcPath);
+            Assert.True(opened.Success && opened.Document is not null);
+            var origPage0 = opened.Document!.GetPageSize(0);
+            var origPage1 = opened.Document!.GetPageSize(1);
+            Assert.True(origPage0.Width > origPage0.Height);
+
+            // Rotate only page 1 by +90 degrees -> width and height swap on page 1 only.
+            var rotated = RotateSync(engine, opened.Document!, 1, 1, rotPath);
+            Assert.True(rotated.Success && rotated.Document is not null, rotated.ErrorMessage);
+            var afterPage0 = rotated.Document!.GetPageSize(0);
+            var afterPage1 = rotated.Document!.GetPageSize(1);
+            Assert.Equal(origPage0.Width, afterPage0.Width, 1);
+            Assert.Equal(origPage1.Height, afterPage1.Width, 1);
+            Assert.Equal(origPage1.Width, afterPage1.Height, 1);
+
+            // Delete page 1 -> [Page One, Page Three]
+            var deleted = DeleteSync(engine, rotated.Document!, 1, delPath);
+            Assert.True(deleted.Success && deleted.Document is not null, deleted.ErrorMessage);
+            Assert.Equal(2, deleted.Document!.PageCount);
+            Assert.Equal(["Page One", "Page Three"], ReadTextsSync(engine, deleted.Document!).Select(t => t.Trim()));
+
+            // Deleting the last remaining page must fail cleanly.
+            var deletedToOne = DeleteSync(engine, deleted.Document!, 0, Path.Combine(dir, "one-left.pdf"));
+            Assert.True(deletedToOne.Success && deletedToOne.Document is not null);
+            Assert.Equal(1, deletedToOne.Document!.PageCount);
+            var refused = DeleteSync(engine, deletedToOne.Document!, 0, failDelPath);
+            Assert.False(refused.Success);
+
+            engine.CloseDocument(opened.Document!);
+            engine.CloseDocument(rotated.Document!);
+            engine.CloseDocument(deleted.Document!);
+            engine.CloseDocument(deletedToOne.Document!);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SidePanelThumbnailContextMenuExposesActionsAndDisablesDeleteOnSinglePage()
+    {
+        RunOnSta(() =>
+        {
+            var prevLang = Strings.Current;
+            try
+            {
+                Strings.Current = Languages.English;
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var panel = new SidePanel(engine) { Size = new Size(190, 500) };
+                panel.CreateControl();
+
+                var thumbType = typeof(SidePanel).GetNestedType("ThumbnailSlot", BindingFlags.NonPublic)!;
+                var thumbs = (IList)typeof(SidePanel)
+                    .GetField("_thumbnails", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(panel)!;
+                thumbs.Add(Activator.CreateInstance(thumbType, 0, 120)!);
+
+                using (var singleMenu = panel.BuildThumbnailContextMenu(0))
+                {
+                    var items = singleMenu.Items.OfType<ToolStripMenuItem>().ToList();
+                    Assert.Equal(3, items.Count);
+                    Assert.Equal(Strings.Get("PageRotateLeft"), items[0].Text);
+                    Assert.True(items[0].Enabled);
+                    Assert.Equal(Strings.Get("PageRotateRight"), items[1].Text);
+                    Assert.True(items[1].Enabled);
+                    Assert.Equal(Strings.Get("PageDelete"), items[2].Text);
+                    Assert.False(items[2].Enabled);
+                }
+
+                thumbs.Add(Activator.CreateInstance(thumbType, 1, 120)!);
+                var rotated = new List<(int Page, int Delta)>();
+                var deleted = new List<int>();
+                panel.PageRotateRequested += (_, args) => rotated.Add(args);
+                panel.PageDeleteRequested += (_, page) => deleted.Add(page);
+
+                using (var multiMenu = panel.BuildThumbnailContextMenu(1))
+                {
+                    var items = multiMenu.Items.OfType<ToolStripMenuItem>().ToList();
+                    Assert.True(items[2].Enabled);
+                    items[0].PerformClick();
+                    items[1].PerformClick();
+                    items[2].PerformClick();
+                }
+
+                Assert.Equal([(1, -1), (1, 1)], rotated);
+                Assert.Equal([1], deleted);
+            }
+            finally
+            {
+                Strings.Current = prevLang;
+            }
+        });
+    }
+
+    [Fact]
+    public void TabStripDragClampsInsideOccupiedBandAndSkipsSingleTab()
+    {
+        RunOnSta(() =>
+        {
+            using var strip = new TabStrip { Size = new Size(960, 32) };
+            strip.CreateControl();
+
+            // Single tab: drag must not start.
+            strip.SetTabs([new DocumentTabItem("a", "one.pdf", "C:\\one.pdf")], 0);
+            strip.BeginDragAndPaintForTest(0, 900);
+            Assert.False(strip.IsDraggingForTest);
+            strip.EndDragForTest();
+
+            // Two tabs: dragging right past the + button clamps strictly left of +.
+            strip.SetTabs([
+                new DocumentTabItem("a", "one.pdf", "C:\\one.pdf"),
+                new DocumentTabItem("b", "two.pdf", "C:\\two.pdf"),
+            ], 0);
+            strip.BeginDragAndPaintForTest(0, 920);
+            Assert.True(strip.IsDraggingForTest);
+            Assert.False(strip.DragGhostRectForTest.IsEmpty);
+            Assert.True(
+                strip.DragGhostRectForTest.Right <= strip.AddButtonRectForTest.Left,
+                $"Ghost right {strip.DragGhostRectForTest.Right} must stay <= + button left {strip.AddButtonRectForTest.Left}");
+            strip.EndDragForTest();
+        });
+    }
+
+    [Fact]
+    public void ThemedContextMenuRendersHeartAccentAndDangerAcrossAllThemes()
+    {
+        RunOnSta(() =>
+        {
+            var prevTheme = Theme.CurrentTheme;
+            try
+            {
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    using var menu = ThemedContextMenu.Create(
+                        new ContextMenuItem("Donate", () => { }, IconKind.Heart, heartAccent: true),
+                        ContextMenuItem.Separator(),
+                        new ContextMenuItem("Save As", () => { }, IconKind.Save) { InputGestureText = "Ctrl+S" },
+                        ContextMenuItem.Separator(),
+                        ContextMenuItem.DangerItem("Exit", () => { }, IconKind.Power));
+                    ThemedContextMenu.ApplyNonTrayMetrics(menu);
+                    var items = menu.Items.OfType<ToolStripMenuItem>().ToList();
+                    Assert.True(((ThemedContextMenu.MenuItemVisual)items[0].Tag!).HeartAccent);
+                    Assert.True(((ThemedContextMenu.MenuItemVisual)items[2].Tag!).Danger);
+                    Assert.Equal(IconKind.Power, ((ThemedContextMenu.MenuItemVisual)items[2].Tag!).Icon);
+                    using var bmp = new Bitmap(Math.Max(1, menu.Width), Math.Max(1, menu.Height));
+                    menu.DrawToBitmap(bmp, new Rectangle(0, 0, menu.Width, menu.Height));
+                    Assert.True(bmp.Width > 0 && bmp.Height > 0);
+                }
+            }
+            finally
+            {
+                Theme.Apply(prevTheme);
+            }
+        });
+    }
 }

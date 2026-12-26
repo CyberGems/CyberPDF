@@ -183,7 +183,50 @@ public sealed class PdfEngine : IDisposable
     {
         ArgumentNullException.ThrowIfNull(sourceDocument);
         ArgumentNullException.ThrowIfNull(completed);
-        return Enqueue(new ReorderPagesWorkItem(sourceDocument, fromIndex, toIndex, outputPath, completed, onError));
+        return Enqueue(new PageEditWorkItem(
+            () => PdfMerger.ReorderPages(sourceDocument, fromIndex, toIndex, outputPath),
+            completed,
+            onError));
+    }
+
+    /// <summary>
+    /// Rotates a single page by <paramref name="deltaQuarterTurns"/> into
+    /// <paramref name="outputPath"/> on the dedicated PDFium thread and returns
+    /// the reopened document.
+    /// </summary>
+    public bool RotatePage(
+        PdfDocument sourceDocument,
+        int pageIndex,
+        int deltaQuarterTurns,
+        string outputPath,
+        Action<PdfReorderResult> completed,
+        Action<Exception>? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceDocument);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new PageEditWorkItem(
+            () => PdfMerger.RotatePage(sourceDocument, pageIndex, deltaQuarterTurns, outputPath),
+            completed,
+            onError));
+    }
+
+    /// <summary>
+    /// Removes a single page into <paramref name="outputPath"/> on the
+    /// dedicated PDFium thread and returns the reopened document.
+    /// </summary>
+    public bool DeletePage(
+        PdfDocument sourceDocument,
+        int pageIndex,
+        string outputPath,
+        Action<PdfReorderResult> completed,
+        Action<Exception>? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceDocument);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new PageEditWorkItem(
+            () => PdfMerger.DeletePage(sourceDocument, pageIndex, outputPath),
+            completed,
+            onError));
     }
 
     /// <summary>
@@ -841,34 +884,25 @@ public sealed class PdfEngine : IDisposable
         }
     }
 
-    private sealed class ReorderPagesWorkItem : WorkItem
+    private sealed class PageEditWorkItem : WorkItem
     {
-        private readonly PdfDocument _sourceDocument;
-        private readonly int _fromIndex;
-        private readonly int _toIndex;
-        private readonly string _outputPath;
+        private readonly Func<PdfReorderResult> _operation;
         private readonly Action<PdfReorderResult> _completed;
         private readonly Action<Exception>? _onError;
 
-        public ReorderPagesWorkItem(
-            PdfDocument sourceDocument,
-            int fromIndex,
-            int toIndex,
-            string outputPath,
+        public PageEditWorkItem(
+            Func<PdfReorderResult> operation,
             Action<PdfReorderResult> completed,
             Action<Exception>? onError)
         {
-            _sourceDocument = sourceDocument;
-            _fromIndex = fromIndex;
-            _toIndex = toIndex;
-            _outputPath = outputPath;
+            _operation = operation;
             _completed = completed;
             _onError = onError;
         }
 
         public override void Run(PdfEngine engine)
         {
-            var result = PdfMerger.ReorderPages(_sourceDocument, _fromIndex, _toIndex, _outputPath);
+            var result = _operation();
             if (TrySettle())
             {
                 _completed(result);

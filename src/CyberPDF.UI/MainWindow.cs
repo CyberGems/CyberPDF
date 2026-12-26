@@ -1526,6 +1526,8 @@ public sealed partial class MainWindow : Form
         };
         _sidePanel.PageRequested += (_, page) => _viewer.ScrollToPage(page);
         _sidePanel.PageReorderRequested += (_, move) => ReorderActiveDocumentPages(move.FromPage, move.ToPage);
+        _sidePanel.PageRotateRequested += (_, args) => RotateActiveDocumentPage(args.PageIndex, args.DeltaQuarterTurns);
+        _sidePanel.PageDeleteRequested += (_, page) => DeleteActiveDocumentPage(page);
         _sidePanel.PersonalBookmarkDeleteRequested += (_, page) => RemovePersonalBookmark(page);
         _sidePanel.PersonalBookmarkRenameRequested += (_, args) => RenamePersonalBookmark(args.PageIndex, args.NewLabel);
         _sidePanel.ModeChanged += (_, _) =>
@@ -2031,6 +2033,7 @@ public sealed partial class MainWindow : Form
             }
         }
         _engine.CloseDocument(closing.Document);
+        DrainSessionHistoryTempFiles(closing, scheduleDelete: true);
         if (closing.TempFilePath is { } tempToDelete)
         {
             ScheduleTempFileDelete(tempToDelete);
@@ -3536,6 +3539,100 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    private const int MaxPageEditHistory = 25;
+
+    private static DocumentAnnotations CloneAnnotations(DocumentAnnotations source)
+        => new()
+        {
+            Highlights = source.Highlights
+                .Select(h => new TextHighlight
+                {
+                    Id = h.Id,
+                    PageIndex = h.PageIndex,
+                    Start = h.Start,
+                    Length = h.Length,
+                    Color = h.Color,
+                    Snippet = h.Snippet,
+                })
+                .ToList(),
+            Bookmarks = source.Bookmarks
+                .Select(b => new PersonalBookmark
+                {
+                    PageIndex = b.PageIndex,
+                    Label = b.Label,
+                    CreatedUtcTicks = b.CreatedUtcTicks,
+                })
+                .ToList(),
+        };
+
+    private static bool IsTempFileReferenced(DocumentSession session, string path)
+    {
+        if (session.TempFilePath is not null && string.Equals(session.TempFilePath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return session.UndoStack.Any(s => s.IsTempFile && string.Equals(s.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            || session.RedoStack.Any(s => s.IsTempFile && string.Equals(s.FilePath, path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void DeleteUnreferencedHistoryTemp(DocumentSession session, PageEditSnapshot snapshot, bool addPendingOnly = false)
+    {
+        if (!snapshot.IsTempFile || IsTempFileReferenced(session, snapshot.FilePath))
+        {
+            return;
+        }
+        if (addPendingOnly)
+        {
+            _pendingDeleteTempFiles.Add(snapshot.FilePath);
+        }
+        else
+        {
+            ScheduleTempFileDelete(snapshot.FilePath);
+        }
+    }
+
+    private void ClearSessionRedoStack(DocumentSession session)
+    {
+        var dropped = session.RedoStack.ToList();
+        session.RedoStack.Clear();
+        foreach (var entry in dropped)
+        {
+            DeleteUnreferencedHistoryTemp(session, entry);
+        }
+    }
+
+    private void DrainSessionHistoryTempFiles(DocumentSession session, bool scheduleDelete)
+    {
+        var dropped = session.UndoStack.Concat(session.RedoStack).ToList();
+        session.UndoStack.Clear();
+        session.RedoStack.Clear();
+        foreach (var entry in dropped)
+        {
+            DeleteUnreferencedHistoryTemp(session, entry, addPendingOnly: !scheduleDelete);
+        }
+    }
+
+    private void PushUndoSnapshot(DocumentSession session, PageEditSnapshot snapshot)
+    {
+        session.UndoStack.Add(snapshot);
+        if (session.UndoStack.Count > MaxPageEditHistory)
+        {
+            var oldest = session.UndoStack[0];
+            session.UndoStack.RemoveAt(0);
+            DeleteUnreferencedHistoryTemp(session, oldest);
+        }
+    }
+
+    private PageEditSnapshot CapturePageEditSnapshot(DocumentSession session, int targetPage)
+        => new(
+            FilePath: session.FilePath,
+            IsTempFile: session.TempFilePath is not null && string.Equals(session.TempFilePath, session.FilePath, StringComparison.OrdinalIgnoreCase),
+            HasUnsavedChanges: session.HasUnsavedChanges,
+            OriginalSavePath: session.OriginalSavePath,
+            DisplayTitle: session.DisplayTitle,
+            Annotations: CloneAnnotations(_currentAnnotations),
+            TargetPage: targetPage);
+
     private void ReorderActiveDocumentPages(int fromIndex, int toIndex)
     {
         if (_document is null || _showingStartTab || _reorderingPages)
@@ -3553,16 +3650,118 @@ public sealed partial class MainWindow : Form
 
         var session = _sessions[_activeSessionIndex];
         var oldDoc = session.Document;
+        var tempPath = CreatePageEditTempPath("reordered");
+        RunSessionPageEdit(
+            session,
+            oldDoc,
+            tempPath,
+            errorKey: "PageReorderError",
+            queue: (onDone, onErr) => _engine.ReorderPages(oldDoc, fromIndex, toIndex, tempPath, onDone, onErr),
+            applyAnnotations: () =>
+            {
+                foreach (var bookmark in _currentAnnotations.Bookmarks)
+                {
+                    bookmark.PageIndex = PdfPageOrder.MapPageIndex(bookmark.PageIndex, fromIndex, toIndex);
+                }
+                _currentAnnotations.Bookmarks.Sort((a, b) => a.PageIndex.CompareTo(b.PageIndex));
+                foreach (var highlight in _currentAnnotations.Highlights)
+                {
+                    highlight.PageIndex = PdfPageOrder.MapPageIndex(highlight.PageIndex, fromIndex, toIndex);
+                }
+            },
+            targetPage: _ => toIndex,
+            statusMessage: Strings.Format("PageReorderedStatus", fromIndex + 1, toIndex + 1));
+    }
+
+    private void RotateActiveDocumentPage(int pageIndex, int deltaQuarterTurns)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+        if ((uint)pageIndex >= (uint)_document.PageCount)
+        {
+            return;
+        }
+
+        var session = _sessions[_activeSessionIndex];
+        var oldDoc = session.Document;
+        var tempPath = CreatePageEditTempPath("rotated");
+        RunSessionPageEdit(
+            session,
+            oldDoc,
+            tempPath,
+            errorKey: "PageEditError",
+            queue: (onDone, onErr) => _engine.RotatePage(oldDoc, pageIndex, deltaQuarterTurns, tempPath, onDone, onErr),
+            applyAnnotations: null,
+            targetPage: _ => pageIndex,
+            statusMessage: Strings.Format("PageRotatedStatus", pageIndex + 1));
+    }
+
+    private void DeleteActiveDocumentPage(int pageIndex)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages || _document.PageCount <= 1)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+        if ((uint)pageIndex >= (uint)_document.PageCount)
+        {
+            return;
+        }
+
+        var session = _sessions[_activeSessionIndex];
+        var oldDoc = session.Document;
+        var tempPath = CreatePageEditTempPath("deleted");
+        RunSessionPageEdit(
+            session,
+            oldDoc,
+            tempPath,
+            errorKey: "PageEditError",
+            queue: (onDone, onErr) => _engine.DeletePage(oldDoc, pageIndex, tempPath, onDone, onErr),
+            applyAnnotations: () =>
+            {
+                _currentAnnotations.Bookmarks.RemoveAll(b => b.PageIndex == pageIndex);
+                foreach (var bookmark in _currentAnnotations.Bookmarks)
+                {
+                    bookmark.PageIndex = PdfPageOrder.MapPageIndexAfterDelete(bookmark.PageIndex, pageIndex);
+                }
+                _currentAnnotations.Highlights.RemoveAll(h => h.PageIndex == pageIndex);
+                foreach (var highlight in _currentAnnotations.Highlights)
+                {
+                    highlight.PageIndex = PdfPageOrder.MapPageIndexAfterDelete(highlight.PageIndex, pageIndex);
+                }
+            },
+            targetPage: newCount => Math.Clamp(pageIndex, 0, Math.Max(0, newCount - 1)),
+            statusMessage: Strings.Format("PageDeletedStatus", pageIndex + 1));
+    }
+
+    private static string CreatePageEditTempPath(string prefix)
+    {
         var tempDir = Path.Combine(Path.GetTempPath(), "CyberPDF");
         Directory.CreateDirectory(tempDir);
-        var tempPath = NormalizePath(Path.Combine(tempDir, $"reordered-{Guid.NewGuid():N}.pdf"));
+        return NormalizePath(Path.Combine(tempDir, $"{prefix}-{Guid.NewGuid():N}.pdf"));
+    }
 
+    private void RunSessionPageEdit(
+        DocumentSession session,
+        PdfDocument oldDoc,
+        string tempPath,
+        string errorKey,
+        Func<Action<PdfReorderResult>, Action<Exception>, bool> queue,
+        Action? applyAnnotations,
+        Func<int, int> targetPage,
+        string statusMessage)
+    {
         _reorderingPages = true;
-        var queued = _engine.ReorderPages(
-            oldDoc,
-            fromIndex,
-            toIndex,
-            tempPath,
+        var queued = queue(
             result =>
             {
                 if (IsDisposed)
@@ -3583,7 +3782,7 @@ public sealed partial class MainWindow : Form
                     if (!result.Success || result.Document is null || string.IsNullOrWhiteSpace(result.OutputPath))
                     {
                         TryDeleteFile(tempPath);
-                        MessageBox.Show(this, Strings.Get("PageReorderError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                         return;
                     }
@@ -3594,62 +3793,32 @@ public sealed partial class MainWindow : Form
                         return;
                     }
 
-                    var savedZoom = _viewer.Zoom;
-                    var savedRotation = _viewer.Rotation;
-                    var savedLayout = _viewer.LayoutMode;
-                    var savedDark = _viewer.DarkPageMode;
-                    var savedPanelScroll = _sidePanel.ScrollValue;
+                    var previousSnapshot = CapturePageEditSnapshot(
+                        session,
+                        Math.Clamp(_viewer.FirstVisiblePage, 0, Math.Max(0, oldDoc.PageCount - 1)));
+                    applyAnnotations?.Invoke();
 
-                    foreach (var bookmark in _currentAnnotations.Bookmarks)
-                    {
-                        bookmark.PageIndex = PdfPageOrder.MapPageIndex(bookmark.PageIndex, fromIndex, toIndex);
-                    }
-                    _currentAnnotations.Bookmarks.Sort((a, b) => a.PageIndex.CompareTo(b.PageIndex));
-                    foreach (var highlight in _currentAnnotations.Highlights)
-                    {
-                        highlight.PageIndex = PdfPageOrder.MapPageIndex(highlight.PageIndex, fromIndex, toIndex);
-                    }
+                    var nextOriginalSavePath = (!session.IsUnsavedMerge && session.OriginalSavePath is null)
+                        ? session.FilePath
+                        : session.OriginalSavePath;
+                    var nextDisplayTitle = (!session.IsUnsavedMerge && session.OriginalSavePath is null)
+                        ? Path.GetFileName(session.FilePath)
+                        : session.DisplayTitle;
 
-                    if (!session.IsUnsavedMerge && session.OriginalSavePath is null)
-                    {
-                        session.OriginalSavePath = session.FilePath;
-                        session.DisplayTitle = Path.GetFileName(session.FilePath);
-                    }
-                    var oldTemp = session.TempFilePath;
-                    session.Document = result.Document;
-                    session.FilePath = result.OutputPath;
-                    session.TempFilePath = result.OutputPath;
+                    PushUndoSnapshot(session, previousSnapshot);
+                    ClearSessionRedoStack(session);
+
+                    session.OriginalSavePath = nextOriginalSavePath;
+                    session.DisplayTitle = nextDisplayTitle;
                     session.HasUnsavedChanges = true;
-                    session.PendingAnnotations = _currentAnnotations;
-                    if (oldTemp is not null && !string.Equals(oldTemp, result.OutputPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        ScheduleTempFileDelete(oldTemp);
-                    }
-
-                    _document = result.Document;
-                    _documentPath = result.OutputPath;
-                    _viewer.SetDocument(_document, dropCache: true);
-                    _viewer.SetLayoutMode(savedLayout);
-                    _viewer.SetDarkPageMode(savedDark);
-                    _viewer.SetRotation(savedRotation);
-                    _viewer.SetZoom(savedZoom);
-                    _viewer.SetHighlights(_currentAnnotations.Highlights);
-                    _viewer.ScrollToPage(toIndex);
-
-                    _sidePanel.SetDocument(_document);
-                    _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
-                    _sidePanel.SetRotation(savedRotation);
-                    _sidePanel.SetDarkPageMode(savedDark);
-                    _sidePanel.ScrollValue = savedPanelScroll;
-                    _sidePanel.SetCurrentPage(toIndex);
-                    _sidePanel.EnsureAround(toIndex);
-
-                    _engine.CloseDocument(oldDoc);
-                    SaveCurrentSessionToMemory();
-                    SyncTabStrip();
-                    SyncScrollBar();
-                    UpdateCommandStates();
-                    UpdateStatus(Strings.Format("PageReorderedStatus", fromIndex + 1, toIndex + 1));
+                    session.TempFilePath = result.OutputPath;
+                    ApplySwappedDocument(
+                        session,
+                        oldDoc,
+                        result.Document,
+                        result.OutputPath,
+                        targetPage(result.Document.PageCount),
+                        statusMessage);
                 });
             },
             _ =>
@@ -3665,7 +3834,7 @@ public sealed partial class MainWindow : Form
                     TryDeleteFile(tempPath);
                     if (!IsDisposed)
                     {
-                        MessageBox.Show(this, Strings.Get("PageReorderError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                     }
                 });
@@ -3676,6 +3845,134 @@ public sealed partial class MainWindow : Form
             _reorderingPages = false;
             TryDeleteFile(tempPath);
         }
+    }
+
+    private void UndoPageEdit() => RestorePageEditFromStack(isRedo: false);
+
+    private void RedoPageEdit() => RestorePageEditFromStack(isRedo: true);
+
+    private void RestorePageEditFromStack(bool isRedo)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+
+        var session = _sessions[_activeSessionIndex];
+        var sourceStack = isRedo ? session.RedoStack : session.UndoStack;
+        var destStack = isRedo ? session.UndoStack : session.RedoStack;
+        if (sourceStack.Count == 0)
+        {
+            return;
+        }
+
+        var oldDoc = session.Document;
+        var target = sourceStack[^1];
+        if (!File.Exists(target.FilePath))
+        {
+            sourceStack.RemoveAt(sourceStack.Count - 1);
+            UpdateStatus(Strings.Get("PageEditError"));
+            return;
+        }
+
+        _reorderingPages = true;
+        _engine.OpenDocument(target.FilePath, null, openResult =>
+        {
+            if (IsDisposed)
+            {
+                openResult.Document?.Dispose();
+                return;
+            }
+            BeginInvoke(() =>
+            {
+                _reorderingPages = false;
+                if (IsDisposed)
+                {
+                    openResult.Document?.Dispose();
+                    return;
+                }
+                if (!openResult.Success || openResult.Document is null)
+                {
+                    MessageBox.Show(this, Strings.Get("PageEditError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    UpdateStatus();
+                    return;
+                }
+                if (!ReferenceEquals(_document, oldDoc) || !_sessions.Contains(session) || sourceStack.Count == 0)
+                {
+                    _engine.CloseDocument(openResult.Document);
+                    return;
+                }
+
+                sourceStack.RemoveAt(sourceStack.Count - 1);
+                var currentSnapshot = CapturePageEditSnapshot(
+                    session,
+                    Math.Clamp(_viewer.FirstVisiblePage, 0, Math.Max(0, oldDoc.PageCount - 1)));
+                destStack.Add(currentSnapshot);
+
+                session.HasUnsavedChanges = target.HasUnsavedChanges;
+                session.OriginalSavePath = target.OriginalSavePath;
+                session.DisplayTitle = target.DisplayTitle;
+                session.TempFilePath = target.IsTempFile ? target.FilePath : null;
+                _currentAnnotations = CloneAnnotations(target.Annotations);
+
+                var clampedPage = Math.Clamp(target.TargetPage, 0, Math.Max(0, openResult.Document.PageCount - 1));
+                ApplySwappedDocument(
+                    session,
+                    oldDoc,
+                    openResult.Document,
+                    target.FilePath,
+                    clampedPage,
+                    Strings.Get(isRedo ? "PageEditRedoneStatus" : "PageEditUndoneStatus"));
+            });
+        });
+    }
+
+    private void ApplySwappedDocument(
+        DocumentSession session,
+        PdfDocument oldDoc,
+        PdfDocument newDoc,
+        string newPath,
+        int targetPage,
+        string statusMessage)
+    {
+        var savedZoom = _viewer.Zoom;
+        var savedRotation = _viewer.Rotation;
+        var savedLayout = _viewer.LayoutMode;
+        var savedDark = _viewer.DarkPageMode;
+        var savedPanelScroll = _sidePanel.ScrollValue;
+
+        session.Document = newDoc;
+        session.FilePath = newPath;
+        session.PendingAnnotations = _currentAnnotations;
+
+        _document = newDoc;
+        _documentPath = newPath;
+        _viewer.SetDocument(_document, dropCache: true);
+        _viewer.SetLayoutMode(savedLayout);
+        _viewer.SetDarkPageMode(savedDark);
+        _viewer.SetRotation(savedRotation);
+        _viewer.SetZoom(savedZoom);
+        _viewer.SetHighlights(_currentAnnotations.Highlights);
+        _viewer.ScrollToPage(targetPage);
+
+        _sidePanel.SetDocument(_document);
+        _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
+        _sidePanel.SetRotation(savedRotation);
+        _sidePanel.SetDarkPageMode(savedDark);
+        _sidePanel.ScrollValue = savedPanelScroll;
+        _sidePanel.SetCurrentPage(targetPage);
+        _sidePanel.EnsureAround(targetPage);
+
+        _engine.CloseDocument(oldDoc);
+        SaveCurrentSessionToMemory();
+        SyncTabStrip();
+        SyncScrollBar();
+        UpdateCommandStates();
+        UpdateStatus(statusMessage);
     }
 
     private void SaveAsDocument()
@@ -3778,6 +4075,7 @@ public sealed partial class MainWindow : Form
                 session.OriginalSavePath = null;
                 session.PendingAnnotations = null;
                 session.TempFilePath = null;
+                DrainSessionHistoryTempFiles(session, scheduleDelete: true);
                 if (oldTemp is not null)
                 {
                     ScheduleTempFileDelete(oldTemp);
@@ -4049,26 +4347,25 @@ public sealed partial class MainWindow : Form
 
     /// <summary>
     /// Builds the consolidated titlebar More menu items: Donate first,
-    /// document actions, quick language/settings access, the suite-standard
-    /// Help submenu (SUITE-TRAY-HELP.md order), and Exit last.
+    /// document actions with shortcut hints, the suite-standard Help submenu
+    /// (SUITE-TRAY-HELP.md order), and Exit last.
     /// </summary>
     internal IReadOnlyList<ContextMenuItem> BuildMoreMenuItems()
     {
         var hasDoc = _document is not null;
         return
         [
-            new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart),
+            new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart, heartAccent: true),
             ContextMenuItem.Separator(),
-            new ContextMenuItem(Strings.Get("ReloadDocument"), ReloadDocument, IconKind.Reload, hasDoc),
-            new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc),
             new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, true),
-            new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc),
-            new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc),
-            new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc),
+            new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc) { InputGestureText = "Ctrl+S" },
+            new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc) { InputGestureText = "Ctrl+P" },
+            new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc) { InputGestureText = "Ctrl+D" },
+            new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc) { InputGestureText = "Ctrl+W" },
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
             ContextMenuItem.Separator(),
-            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), RequestExit, IconKind.Exit),
+            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), RequestExit, IconKind.Power),
         ];
     }
 
@@ -4796,6 +5093,14 @@ public sealed partial class MainWindow : Form
                 break;
             case Keys.F3:
                 _viewer.GoToNextMatch();
+                e.Handled = true;
+                break;
+            case Keys.Z when e.Control && e.Shift:
+                RedoPageEdit();
+                e.Handled = true;
+                break;
+            case Keys.Z when e.Control:
+                UndoPageEdit();
                 e.Handled = true;
                 break;
             case Keys.T when e.Control && e.Shift:
@@ -5801,6 +6106,7 @@ public sealed partial class MainWindow : Form
         foreach (var session in _sessions)
         {
             _engine.CloseDocument(session.Document);
+            DrainSessionHistoryTempFiles(session, scheduleDelete: false);
             if (session.TempFilePath is { } tempPath)
             {
                 _pendingDeleteTempFiles.Add(tempPath);
@@ -5949,6 +6255,15 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    private sealed record PageEditSnapshot(
+        string FilePath,
+        bool IsTempFile,
+        bool HasUnsavedChanges,
+        string? OriginalSavePath,
+        string? DisplayTitle,
+        DocumentAnnotations Annotations,
+        int TargetPage);
+
     private sealed class DocumentSession
     {
         public required PdfDocument Document { get; set; }
@@ -5990,5 +6305,9 @@ public sealed partial class MainWindow : Form
         public string? TempFilePath { get; set; }
 
         public DocumentAnnotations? PendingAnnotations { get; set; }
+
+        public List<PageEditSnapshot> UndoStack { get; } = new();
+
+        public List<PageEditSnapshot> RedoStack { get; } = new();
     }
 }
