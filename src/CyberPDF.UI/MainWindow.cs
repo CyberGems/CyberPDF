@@ -3299,7 +3299,7 @@ public sealed partial class MainWindow : Form
     }
 
     internal MergeDocumentsDialog CreateMergeDialogForProbe(IReadOnlyList<string> samplePaths)
-        => new(_engine, GetOpenRegularTabPaths(), samplePaths);
+        => new(_engine, GetOpenRegularTabPaths(), samplePaths, _settings.MergeOpenAfterSave);
 
     private List<string> GetOpenRegularTabPaths()
         => _sessions
@@ -3311,10 +3311,15 @@ public sealed partial class MainWindow : Form
     private async void ShowMergeDialog(IReadOnlyList<string>? initialPaths = null)
     {
         RestoreWindowForInteraction(settleImmediately: true);
-        using var dialog = new MergeDocumentsDialog(_engine, GetOpenRegularTabPaths(), initialPaths);
+        using var dialog = new MergeDocumentsDialog(_engine, GetOpenRegularTabPaths(), initialPaths, _settings.MergeOpenAfterSave);
         if (ModalBackdrop.ShowDialog(this, dialog) != DialogResult.OK)
         {
             return;
+        }
+        if (_settings.MergeOpenAfterSave != dialog.OpenMergedDocument)
+        {
+            _settings.MergeOpenAfterSave = dialog.OpenMergedDocument;
+            _store.Save(_settings);
         }
 
         var selected = dialog.SelectedSources;

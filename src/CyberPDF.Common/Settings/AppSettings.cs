@@ -176,6 +176,9 @@ public sealed class AppSettings
     public bool OnboardingCompleted { get; set; }
 
     public bool HasSeenTrayPinTip { get; set; }
+
+    /// <summary>Whether the Merge PDFs dialog opens the combined file after saving.</summary>
+    public bool MergeOpenAfterSave { get; set; } = true;
 }
 
 /// <summary>Allowed window close actions persisted in settings.</summary>
