@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Localization guard for CyberPDF.
 
@@ -11,7 +11,7 @@
       3. No catalog value is empty or whitespace.
       4. Placeholders ({0}, {1}, ...) appear in the same order in every catalog.
       5. CyberPDF.iss declares the same languages as the registry, each with a
-         [CustomMessages] block containing all five messages, and the language
+         [CustomMessages] block containing all six messages, and the language
          dialog is not suppressed.
 
     The language list is read from Languages.cs, never duplicated here, so the
@@ -502,7 +502,7 @@ foreach ($language in $languages) {
         Add-Failure 'Installer language mismatch'
     }
 
-    $required = @('AssocGroup', 'AssocPdf', 'AssocHint', 'DesktopShortcut', 'CloseBeforeUninstall')
+    $required = @('AssocGroup', 'AssocPdf', 'AssocHint', 'DesktopShortcut', 'CloseBeforeUninstall', 'ExplorerMergePdf')
     $available = @()
     if ($messages.ContainsKey($language.InnoName)) {
         $available = $messages[$language.InnoName]
@@ -528,7 +528,7 @@ foreach ($match in [regex]::Matches($installerScript, "CustomMessage\(\s*'([A-Za
     $messageReferences += $match.Groups[1].Value
 }
 $messageReferences = @($messageReferences | Sort-Object -Unique)
-foreach ($key in @('AssocGroup', 'AssocPdf', 'AssocHint', 'DesktopShortcut', 'CloseBeforeUninstall')) {
+foreach ($key in @('AssocGroup', 'AssocPdf', 'AssocHint', 'DesktopShortcut', 'CloseBeforeUninstall', 'ExplorerMergePdf')) {
     if ($messageReferences -notcontains $key) {
         Write-Detail "CyberPDF.iss translates '$key' but never shows it: no {cm:$key} and no CustomMessage('$key')."
         Add-Failure 'Unreferenced installer messages'

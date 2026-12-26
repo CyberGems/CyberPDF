@@ -23,6 +23,8 @@ public sealed class SingleInstance : IDisposable
     /// <summary>Mutex identity. Local to the session: one desktop user, one app.</summary>
     public const string MutexName = "CyberPDF_SingleInstance";
 
+    internal const string MergePayloadPrefix = "merge:";
+
     private const string ActivationMessageName = "CyberPDF_OpenDocument";
 
     /// <summary>WM_COPYDATA: the documented way to pass data to another process.</summary>
@@ -33,6 +35,7 @@ public sealed class SingleInstance : IDisposable
     private IntPtr _hwnd;
     private Action<string>? _onOpenRequested;
     private Action? _onActivationRequested;
+    private Action<IReadOnlyList<string>>? _onMergeRequested;
 
     public SingleInstance()
     {
@@ -63,14 +66,49 @@ public sealed class SingleInstance : IDisposable
     /// recognizes; a registered message would otherwise never reach any handler
     /// and a second launch would appear to do nothing.
     /// </remarks>
-    public void Listen(Control window, Action<string> onOpenRequested, Action? onActivationRequested = null)
+    public void Listen(
+        Control window,
+        Action<string> onOpenRequested,
+        Action? onActivationRequested = null,
+        Action<IReadOnlyList<string>>? onMergeRequested = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(onOpenRequested);
 
         _onOpenRequested = onOpenRequested;
         _onActivationRequested = onActivationRequested;
+        _onMergeRequested = onMergeRequested;
         _hwnd = window.Handle;
+    }
+
+    internal static string EncodeMergePayload(IReadOnlyList<string> paths)
+        => MergePayloadPrefix + string.Join('\n', paths.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    internal static bool TryDecodeMergePayload(string? payload, out IReadOnlyList<string> paths)
+    {
+        paths = [];
+        if (string.IsNullOrEmpty(payload) || !payload.StartsWith(MergePayloadPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var decoded = payload[MergePayloadPrefix.Length..]
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (decoded.Length == 0)
+        {
+            return false;
+        }
+        paths = decoded;
+        return true;
+    }
+
+    public static void SendMergeToRunningInstance(IReadOnlyList<string> filePaths)
+    {
+        if (filePaths is null || filePaths.Count == 0)
+        {
+            SendToRunningInstance(null);
+            return;
+        }
+        SendToRunningInstance(EncodeMergePayload(filePaths));
     }
 
     /// <summary>
@@ -268,10 +306,14 @@ public sealed class SingleInstance : IDisposable
 
         var bytes = new byte[length];
         Marshal.Copy(header.LpData + sizeof(int), bytes, 0, length);
-        var filePath = System.Text.Encoding.Unicode.GetString(bytes);
-        if (!string.IsNullOrWhiteSpace(filePath))
+        var payload = System.Text.Encoding.Unicode.GetString(bytes);
+        if (TryDecodeMergePayload(payload, out var mergePaths))
         {
-            _onOpenRequested?.Invoke(filePath);
+            _onMergeRequested?.Invoke(mergePaths);
+        }
+        else if (!string.IsNullOrWhiteSpace(payload))
+        {
+            _onOpenRequested?.Invoke(payload);
         }
         return true;
     }

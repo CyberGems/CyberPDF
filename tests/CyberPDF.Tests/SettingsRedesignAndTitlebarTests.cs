@@ -269,11 +269,12 @@ public sealed class SettingsRedesignAndTitlebarTests
                     Assert.Equal(Strings.Get("ExitApp"), items[^1].Text);
                     Assert.Contains(items, i => i.Text == Strings.Get("ReloadDocument"));
                     Assert.Contains(items, i => i.Text == Strings.Get("DocumentProperties"));
+                    Assert.Contains(items, i => i.Text == Strings.Get("MergeDocuments"));
                     Assert.Contains(items, i => i.Text == Strings.Get("SaveAs"));
                     Assert.Contains(items, i => i.Text == Strings.Get("Print"));
                     Assert.Contains(items, i => i.Text == Strings.Get("CloseDocument"));
-                    Assert.Contains(items, i => i.Text == Strings.Get("Language"));
-                    Assert.Contains(items, i => i.Text == Strings.Get("Settings") && i.InputGestureText == "Ctrl+,");
+                    Assert.DoesNotContain(items, i => i.Text == Strings.Get("Language"));
+                    Assert.DoesNotContain(items, i => i.Text == Strings.Get("Settings"));
                     var help = Assert.Single(items, i => i.Text == Strings.Get("TrayHelp"));
                     Assert.NotNull(help.Children);
                     Assert.Equal(window.BuildMoreHelpItems().Count, help.Children!.Count);

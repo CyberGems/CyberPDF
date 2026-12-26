@@ -120,6 +120,37 @@ public static class PdfAssociationService
             regApps?.SetValue(RegisteredAppName, CapabilitiesSubkey);
         }
 
+        RegisterExplorerMergeVerb(exePath);
+
+        SHChangeNotify(ShcneAssocChanged, ShcnfIdList, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>
+    /// Registers or refreshes the localized Windows Explorer right-click verb
+    /// (<c>Merge with CyberPDF</c>) under HKCU. Skips non-app hosts such as
+    /// <c>testhost.exe</c> so automated tests never touch the user's registry.
+    /// </summary>
+    public static void RegisterExplorerMergeVerb(string? executablePath = null)
+    {
+        var exePath = PdfAssociationHelper.NormalizeExecutablePath(executablePath ?? Environment.ProcessPath);
+        if (string.IsNullOrEmpty(exePath)
+            || !string.Equals(Path.GetFileName(exePath), "CyberPDF.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var label = Strings.Get("ExplorerMergePdf");
+        using (var verbKey = Registry.CurrentUser.CreateSubKey(PdfAssociationHelper.MergeShellSubkey))
+        {
+            verbKey?.SetValue(string.Empty, label);
+            verbKey?.SetValue("MUIVerb", label);
+            verbKey?.SetValue("Icon", PdfAssociationHelper.BuildDefaultIconValue(exePath));
+            verbKey?.SetValue("MultiSelectModel", "Player");
+
+            using var cmdKey = verbKey?.CreateSubKey("command");
+            cmdKey?.SetValue(string.Empty, PdfAssociationHelper.BuildMergeCommand(exePath));
+        }
+
         SHChangeNotify(ShcneAssocChanged, ShcnfIdList, IntPtr.Zero, IntPtr.Zero);
     }
 

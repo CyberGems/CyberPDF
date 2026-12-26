@@ -144,6 +144,32 @@ public sealed class PdfEngine : IDisposable
     }
 
     /// <summary>
+    /// Opens a PDF briefly on the PDFium thread to read its page count, then
+    /// disposes it immediately. Reports <c>(null, error)</c> when the file
+    /// cannot be opened (for example <see cref="PdfOpenError.PasswordRequired"/>).
+    /// </summary>
+    public bool ProbePageCount(string path, string? password, Action<int?, PdfOpenError> completed)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new ProbePageCountWorkItem(path, password, completed));
+    }
+
+    /// <summary>
+    /// Merges one or more PDF documents into <paramref name="outputPath"/> on
+    /// the dedicated PDFium thread.
+    /// </summary>
+    public bool MergeDocuments(
+        IReadOnlyList<PdfMergeSource> sources,
+        string outputPath,
+        Action<PdfMergeResult> completed,
+        Action<Exception>? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new MergeWorkItem(sources, outputPath, completed, onError));
+    }
+
+    /// <summary>
     /// Destroys the document on the PDFium thread, after every request already
     /// queued for it. Closing from the UI thread would race the renderer.
     /// </summary>
@@ -711,5 +737,90 @@ public sealed class PdfEngine : IDisposable
         public override void Fail(Exception error) => _document.Dispose();
 
         protected override void OnCanceled() => _document.Dispose();
+    }
+
+    private sealed class ProbePageCountWorkItem : WorkItem
+    {
+        private readonly string _path;
+        private readonly string? _password;
+        private readonly Action<int?, PdfOpenError> _completed;
+
+        public ProbePageCountWorkItem(string path, string? password, Action<int?, PdfOpenError> completed)
+        {
+            _path = path;
+            _password = password;
+            _completed = completed;
+        }
+
+        public override void Run(PdfEngine engine)
+        {
+            var result = PdfDocument.Open(_path, _password);
+            int? count = null;
+            var error = result.Error;
+            if (result.Success && result.Document is not null)
+            {
+                using (result.Document)
+                {
+                    count = result.Document.PageCount;
+                    error = PdfOpenError.None;
+                }
+            }
+            if (TrySettle())
+            {
+                _completed(count, error);
+            }
+        }
+
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                _completed(null, PdfOpenError.Unknown);
+            }
+        }
+    }
+
+    private sealed class MergeWorkItem : WorkItem
+    {
+        private readonly IReadOnlyList<PdfMergeSource> _sources;
+        private readonly string _outputPath;
+        private readonly Action<PdfMergeResult> _completed;
+        private readonly Action<Exception>? _onError;
+
+        public MergeWorkItem(
+            IReadOnlyList<PdfMergeSource> sources,
+            string outputPath,
+            Action<PdfMergeResult> completed,
+            Action<Exception>? onError)
+        {
+            _sources = sources;
+            _outputPath = outputPath;
+            _completed = completed;
+            _onError = onError;
+        }
+
+        public override void Run(PdfEngine engine)
+        {
+            var result = PdfMerger.Merge(_sources, _outputPath);
+            if (TrySettle())
+            {
+                _completed(result);
+            }
+        }
+
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                if (_onError is not null)
+                {
+                    _onError(error);
+                }
+                else
+                {
+                    _completed(PdfMergeResult.Fail(_outputPath, PdfOpenError.Unknown, error.Message));
+                }
+            }
+        }
     }
 }
