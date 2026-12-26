@@ -755,6 +755,7 @@ public sealed class MergeDocumentsDialog : Form
         _listCard.MouseMove += OnListMouseMove;
         _listCard.MouseLeave += (_, _) =>
         {
+            _toolTip.Dismiss();
             if (_hoveredRow != -1 || _hoveredAction != RowAction.None)
             {
                 _hoveredRow = -1;
@@ -1076,8 +1077,37 @@ public sealed class MergeDocumentsDialog : Form
             _hoveredRow = row;
             _hoveredAction = action;
             _listCard.Cursor = action != RowAction.None ? Cursors.Hand : Cursors.Default;
+            UpdateRowActionToolTip(row, action);
             _listCard.Invalidate();
         }
+    }
+
+    private void UpdateRowActionToolTip(int row, RowAction action)
+    {
+        if (row < 0 || row >= _items.Count || action == RowAction.None)
+        {
+            _toolTip.Dismiss();
+            return;
+        }
+        var w = _listCard.ClientSize.Width;
+        var rightPad = _listScroll.Visible ? _listScroll.Width + S(6) : S(8);
+        var rowH = S(ListRowHeight);
+        var rowY = S(4) - _scrollOffset + row * rowH;
+        var rowRect = new Rectangle(S(6), rowY + S(2), Math.Max(40, w - rightPad - S(6)), rowH - S(4));
+        var (up, down, remove) = GetRowActionRects(row, rowRect);
+        var (rect, key) = action switch
+        {
+            RowAction.Up => (up, "MergeMoveUp"),
+            RowAction.Down => (down, "MergeMoveDown"),
+            RowAction.Remove => (remove, "MergeRemoveFile"),
+            _ => (Rectangle.Empty, string.Empty),
+        };
+        if (key.Length == 0)
+        {
+            _toolTip.Dismiss();
+            return;
+        }
+        _toolTip.ScheduleRegion(_listCard, rect, Strings.Get(key));
     }
 
     private void OnListMouseClick(object? sender, MouseEventArgs e)
@@ -1091,6 +1121,7 @@ public sealed class MergeDocumentsDialog : Form
         {
             return;
         }
+        _toolTip.Dismiss();
         switch (action)
         {
             case RowAction.Up:
