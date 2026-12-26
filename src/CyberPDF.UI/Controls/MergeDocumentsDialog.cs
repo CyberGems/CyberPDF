@@ -13,15 +13,18 @@ namespace CyberPDF.UI.Controls;
 /// </summary>
 public sealed class MergeDocumentsDialog : Form
 {
-    private const int DesignWidth = 580;
-    private const int DesignHeight = 492;
+    private const int DesignWidth = 640;
+    private const int DesignHeight = 516;
     private const int CardRadius = 14;
     private const int HeaderHeight = 64;
     private const int FooterHeight = 58;
     private const int BodyPaddingX = 20;
     private const int BodyPaddingY = 14;
-    private const int ListRowHeight = 54;
+    private const int ListRowHeight = 58;
     private const int ListCardRadius = 10;
+    private const int RangePillWidth = 84;
+    private const int RangePillHeight = 24;
+    private const int GripOffsetWidth = 14;
 
     private readonly PdfEngine _engine;
     private readonly List<string> _openTabPaths;
@@ -39,6 +42,8 @@ public sealed class MergeDocumentsDialog : Form
     private readonly Label _summaryLabel = new();
     private readonly BufferedPanel _listCard = new();
     private readonly ThinScrollBar _listScroll = new();
+    private readonly BufferedPanel _rangeEditorHost = new();
+    private readonly UndoableTextBox _rangeEditor = new();
     private readonly Label _noteLabel = new();
     private readonly Label _openAfterLabel = new();
     private readonly SettingsDialog.SettingsToggleSwitch _openAfterToggle = new();
@@ -64,14 +69,21 @@ public sealed class MergeDocumentsDialog : Form
     private int _scrollOffset;
     private int _hoveredRow = -1;
     private RowAction _hoveredAction = RowAction.None;
+    private int _editingRangeRow = -1;
+    private bool _updatingRangeEditor;
+    private int _dragCandidateRow = -1;
+    private int _draggingRow = -1;
+    private int _dropInsertIndex = -1;
+    private Point _dragStartPoint;
 
-    private enum RowAction { None, Up, Down, Remove }
+    private enum RowAction { None, Grip, PageRange, Up, Down, Remove }
 
     private sealed class MergeItem
     {
         private bool _probed;
         public required string FilePath { get; init; }
         public int? PageCount { get; set; }
+        public string PageRange { get; set; } = string.Empty;
         public bool RequiresPassword { get; set; }
         public bool LoadFailed { get; set; }
         public bool Probed
@@ -79,6 +91,9 @@ public sealed class MergeDocumentsDialog : Form
             get => Volatile.Read(ref _probed);
             set => Volatile.Write(ref _probed, value);
         }
+
+        public PdfPageRangeParseResult ParseRange()
+            => PdfPageRangeParser.Parse(PageRange, PageCount);
     }
 
     public MergeDocumentsDialog(
@@ -139,7 +154,12 @@ public sealed class MergeDocumentsDialog : Form
 
     public IReadOnlyList<string> SelectedPaths => _items.Select(i => i.FilePath).ToArray();
 
+    public IReadOnlyList<PdfMergeSource> SelectedSources =>
+        _items.Select(i => new PdfMergeSource(i.FilePath, null, i.ParseRange().NormalizedRange)).ToArray();
+
     public bool OpenMergedDocument => _openAfterToggle.Checked;
+
+    internal UndoableTextBox ActiveRangeEditorForTest => _rangeEditor;
 
     protected override CreateParams CreateParams
     {
@@ -261,13 +281,37 @@ public sealed class MergeDocumentsDialog : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (_draggingRow >= 0 && keyData == Keys.Escape)
+        {
+            CancelRowDrag();
+            return true;
+        }
+        if (_editingRangeRow >= 0)
+        {
+            if (keyData == Keys.Escape || keyData == Keys.Enter)
+            {
+                EndEditPageRange();
+                return true;
+            }
+            if (keyData == Keys.Tab || keyData == (Keys.Tab | Keys.Shift))
+            {
+                var nextRow = _editingRangeRow + ((keyData & Keys.Shift) == Keys.Shift ? -1 : 1);
+                EndEditPageRange();
+                if (nextRow >= 0 && nextRow < _items.Count)
+                {
+                    EnsureRowVisible(nextRow);
+                    BeginEditPageRange(nextRow);
+                }
+                return true;
+            }
+        }
         if (keyData == Keys.Escape)
         {
             DialogResult = DialogResult.Cancel;
             Close();
             return true;
         }
-        if (keyData == Keys.Enter && ActiveControl is not ToolButton && ActiveControl is not SettingsDialog.SettingsToggleSwitch && _mergeButton.Enabled)
+        if (keyData == Keys.Enter && ActiveControl is not ToolButton && ActiveControl is not SettingsDialog.SettingsToggleSwitch && ActiveControl is not TextBox && _mergeButton.Enabled)
         {
             DialogResult = DialogResult.OK;
             Close();
@@ -295,10 +339,36 @@ public sealed class MergeDocumentsDialog : Form
 
     internal void MoveItemForTest(int index, int delta) => MoveItem(index, delta);
 
+    internal void ReorderItemForTest(int fromIndex, int toIndex) => ReorderItem(fromIndex, toIndex);
+
     internal void RemoveItemForTest(int index) => RemoveItem(index);
+
+    internal void SetPageRangeForTest(int index, string? range)
+    {
+        if (index < 0 || index >= _items.Count)
+        {
+            return;
+        }
+        _items[index].PageRange = range ?? string.Empty;
+        if (_editingRangeRow == index)
+        {
+            _updatingRangeEditor = true;
+            try
+            {
+                _rangeEditor.ResetHistory(_items[index].PageRange);
+            }
+            finally
+            {
+                _updatingRangeEditor = false;
+            }
+            _rangeEditorHost.Invalidate();
+        }
+        UpdateState();
+    }
 
     private void AddFiles(IEnumerable<string> paths)
     {
+        EndEditPageRange();
         var added = new List<MergeItem>();
         foreach (var raw in paths)
         {
@@ -357,7 +427,7 @@ public sealed class MergeDocumentsDialog : Form
                         {
                             if (!IsDisposed)
                             {
-                                UpdateSummary();
+                                UpdateState();
                                 _listCard.Invalidate();
                             }
                         });
@@ -372,14 +442,21 @@ public sealed class MergeDocumentsDialog : Form
 
     private void MoveItem(int index, int delta)
     {
-        var target = index + delta;
-        if (index < 0 || index >= _items.Count || target < 0 || target >= _items.Count || index == target)
+        ReorderItem(index, index + delta);
+    }
+
+    private void ReorderItem(int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= _items.Count || toIndex < 0 || toIndex >= _items.Count || fromIndex == toIndex)
         {
             return;
         }
-        var moving = _items[index];
-        _items.RemoveAt(index);
-        _items.Insert(target, moving);
+        EndEditPageRange();
+        var moving = _items[fromIndex];
+        _items.RemoveAt(fromIndex);
+        _items.Insert(toIndex, moving);
+        _hoveredRow = -1;
+        _hoveredAction = RowAction.None;
         UpdateState();
     }
 
@@ -389,6 +466,7 @@ public sealed class MergeDocumentsDialog : Form
         {
             return;
         }
+        EndEditPageRange();
         _items.RemoveAt(index);
         _hoveredRow = -1;
         _hoveredAction = RowAction.None;
@@ -400,7 +478,7 @@ public sealed class MergeDocumentsDialog : Form
         var hasUnaddedOpenTabs = _openTabPaths.Any(
             p => !_items.Any(i => string.Equals(i.FilePath, p, StringComparison.OrdinalIgnoreCase)));
         _addTabsButton.Enabled = hasUnaddedOpenTabs;
-        _mergeButton.Enabled = _items.Count >= 2;
+        _mergeButton.Enabled = _items.Count >= 2 && _items.All(i => i.ParseRange().IsValid);
         UpdateSummary();
         SyncScroll();
         _listCard.Invalidate();
@@ -413,10 +491,11 @@ public sealed class MergeDocumentsDialog : Form
             _summaryLabel.Text = string.Empty;
             return;
         }
-        var allProbed = _items.All(i => i.Probed && i.PageCount.HasValue);
-        if (allProbed)
+        var parsed = _items.Select(i => i.ParseRange()).ToList();
+        var allCountable = parsed.All(r => r.IsValid && r.SelectedPageCount.HasValue);
+        if (allCountable)
         {
-            var pages = _items.Sum(i => i.PageCount ?? 0);
+            var pages = parsed.Sum(r => r.SelectedPageCount ?? 0);
             _summaryLabel.Text = Strings.Format("MergeSummary", _items.Count, pages);
         }
         else
@@ -487,6 +566,7 @@ public sealed class MergeDocumentsDialog : Form
         _addFilesButton.Font = _controlFont;
         _addTabsButton.Font = _controlFont;
         _summaryLabel.Font = _noteFont;
+        _rangeEditor.Font = _rowPathFont;
         _noteLabel.Font = _noteFont;
         _openAfterLabel.Font = _rowTitleFont;
         _openAfterToggle.ScaleFactor = _scale;
@@ -747,15 +827,29 @@ public sealed class MergeDocumentsDialog : Form
             {
                 return;
             }
+            EndEditPageRange();
             var delta = e.Delta > 0 ? -S(ListRowHeight) : S(ListRowHeight);
             _scrollOffset += delta;
             SyncScroll();
             _listCard.Invalidate();
         };
+        _listCard.MouseDown += OnListMouseDown;
         _listCard.MouseMove += OnListMouseMove;
+        _listCard.MouseUp += OnListMouseUp;
+        _listCard.MouseCaptureChanged += (_, _) =>
+        {
+            if (!_listCard.Capture && _draggingRow >= 0)
+            {
+                FinishRowDrag(commit: false);
+            }
+        };
         _listCard.MouseLeave += (_, _) =>
         {
             _toolTip.Dismiss();
+            if (_draggingRow >= 0)
+            {
+                return;
+            }
             if (_hoveredRow != -1 || _hoveredAction != RowAction.None)
             {
                 _hoveredRow = -1;
@@ -771,10 +865,43 @@ public sealed class MergeDocumentsDialog : Form
         _listScroll.Visible = false;
         _listScroll.ValueChanged += (_, _) =>
         {
+            EndEditPageRange();
             _scrollOffset = _listScroll.Value;
             _listCard.Invalidate();
         };
         _listCard.Controls.Add(_listScroll);
+
+        _rangeEditorHost.Visible = false;
+        _rangeEditorHost.BackColor = Theme.SurfaceAlt;
+        _rangeEditorHost.Padding = new Padding(1);
+        _rangeEditorHost.Paint += (_, e) =>
+        {
+            ThemePainter.PrepareHighQuality(e.Graphics);
+            var valid = _editingRangeRow < 0 || _editingRangeRow >= _items.Count || _items[_editingRangeRow].ParseRange().IsValid;
+            var rect = new Rectangle(0, 0, Math.Max(1, _rangeEditorHost.Width - 1), Math.Max(1, _rangeEditorHost.Height - 1));
+            ThemePainter.FillRounded(e.Graphics, rect, S(6), valid ? Theme.SurfaceAlt : Theme.DangerHover);
+            ThemePainter.DrawRounded(e.Graphics, rect, S(6), valid ? Theme.Accent : Theme.DangerText, 1.25f);
+        };
+        _rangeEditor.BorderStyle = BorderStyle.None;
+        _rangeEditor.BackColor = Theme.SurfaceAlt;
+        _rangeEditor.ForeColor = Theme.Text;
+        _rangeEditor.CueText = Strings.Get("MergePageRangePlaceholder");
+        _rangeEditor.AccessibleName = Strings.Get("MergePageRangeHint");
+        _rangeEditor.TextChanged += (_, _) =>
+        {
+            if (_updatingRangeEditor || _editingRangeRow < 0 || _editingRangeRow >= _items.Count)
+            {
+                return;
+            }
+            _items[_editingRangeRow].PageRange = _rangeEditor.Text;
+            var valid = _items[_editingRangeRow].ParseRange().IsValid;
+            _rangeEditor.BackColor = valid ? Theme.SurfaceAlt : Theme.DangerHover;
+            UpdateState();
+            _rangeEditorHost.Invalidate();
+        };
+        _rangeEditor.Leave += (_, _) => EndEditPageRange();
+        _rangeEditorHost.Controls.Add(_rangeEditor);
+        _listCard.Controls.Add(_rangeEditorHost);
 
         _noteLabel.Text = Strings.Get("MergeLimitationNote");
         _noteLabel.ForeColor = Theme.TextMuted;
@@ -919,17 +1046,49 @@ public sealed class MergeDocumentsDialog : Form
                 }
 
                 var rowRect = new Rectangle(S(6), rowY + S(2), Math.Max(40, w - rightPad - S(6)), rowH - S(4));
-                if (i == _hoveredRow)
+                var isDragged = i == _draggingRow;
+                if (isDragged)
+                {
+                    ThemePainter.FillRounded(g, rowRect, S(8), Theme.Blend(Theme.Surface, Theme.SurfaceAlt, 0.55));
+                }
+                else if (i == _hoveredRow && _draggingRow < 0)
                 {
                     ThemePainter.FillRounded(g, rowRect, S(8), Theme.Hover);
                 }
 
                 var item = _items[i];
+                var rangeResult = item.ParseRange();
                 var (upRect, downRect, removeRect) = GetRowActionRects(i, rowRect);
+
+                // Subtle 6-dot vertical grip handle on the left.
+                var gripRect = GetGripRect(rowRect);
+                var gripColor = _items.Count >= 2 && (isDragged || (i == _hoveredRow && _hoveredAction == RowAction.Grip))
+                    ? Theme.Text
+                    : Theme.Blend(Theme.Surface, Theme.TextMuted, _items.Count >= 2 ? 0.55 : 0.25);
+                var dotSize = Math.Max(2, S(2));
+                var colGap = S(4);
+                var rowGap = S(4);
+                var dotsLeft = gripRect.X + (gripRect.Width - (dotSize * 2 + colGap)) / 2;
+                var dotsTop = gripRect.Y + (gripRect.Height - (dotSize * 3 + rowGap * 2)) / 2;
+                using (var dotBrush = new SolidBrush(gripColor))
+                {
+                    for (var dr = 0; dr < 3; dr++)
+                    {
+                        for (var dc = 0; dc < 2; dc++)
+                        {
+                            g.FillEllipse(
+                                dotBrush,
+                                dotsLeft + dc * (dotSize + colGap),
+                                dotsTop + dr * (dotSize + rowGap),
+                                dotSize,
+                                dotSize);
+                        }
+                    }
+                }
 
                 // Order number pill.
                 var numSize = S(24);
-                var numRect = new Rectangle(rowRect.X + S(10), rowRect.Y + (rowRect.Height - numSize) / 2, numSize, numSize);
+                var numRect = new Rectangle(rowRect.X + S(10) + S(GripOffsetWidth), rowRect.Y + (rowRect.Height - numSize) / 2, numSize, numSize);
                 ThemePainter.FillRounded(g, numRect, S(6), Theme.SurfaceAlt);
                 ThemePainter.DrawRounded(g, numRect, S(6), Theme.Border, 1f);
                 TextRenderer.DrawText(
@@ -937,22 +1096,25 @@ public sealed class MergeDocumentsDialog : Form
                     (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
                     _badgeFont ?? Font,
                     numRect,
-                    Theme.Text,
+                    isDragged ? Theme.TextMuted : Theme.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
-                // Page count badge or lock icon before row actions.
-                var badgeRight = upRect.Left - S(10);
-                var badgeLeft = badgeRight;
+                // Page count badge (or lock icon) before row actions.
+                var badgeRight = upRect.Left - S(8);
+                var rangeRight = badgeRight;
                 if (item.RequiresPassword)
                 {
                     var lockSize = S(14);
                     var lockRect = new Rectangle(badgeRight - lockSize, rowRect.Y + (rowRect.Height - lockSize) / 2, lockSize, lockSize);
                     Icons.Draw(g, IconKind.Lock, lockRect, Theme.TextMuted, 1.4f);
-                    badgeLeft = lockRect.Left - S(8);
+                    rangeRight = lockRect.Left - S(8);
                 }
-                else if (item.PageCount is int pages)
+                else if (item.PageCount is int totalPages)
                 {
-                    var pageText = Strings.Format("MergePagesShort", pages);
+                    var displayCount = rangeResult.IsValid && rangeResult.SelectedPageCount is int selectedCount
+                        ? selectedCount
+                        : totalPages;
+                    var pageText = Strings.Format("MergePagesShort", displayCount);
                     var textW = TextRenderer.MeasureText(g, pageText, _badgeFont ?? Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
                     var pillW = Math.Max(S(38), textW + S(12));
                     var pillH = S(20);
@@ -964,41 +1126,91 @@ public sealed class MergeDocumentsDialog : Form
                         pageText,
                         _badgeFont ?? Font,
                         pillRect,
-                        Theme.TextMuted,
+                        rangeResult.IsValid && !rangeResult.IsAllPages ? Theme.Accent : Theme.TextMuted,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                    badgeLeft = pillRect.Left - S(8);
+                    rangeRight = pillRect.Left - S(8);
+                }
+
+                // Inline clickable page-range pill.
+                var rangeRect = GetRangePillRect(rowRect, rangeRight);
+                if (i != _editingRangeRow)
+                {
+                    var isRangeHovered = i == _hoveredRow && _hoveredAction == RowAction.PageRange && _draggingRow < 0;
+                    var pillFill = !rangeResult.IsValid
+                        ? Theme.DangerHover
+                        : isRangeHovered
+                            ? Theme.Pressed
+                            : Theme.SurfaceAlt;
+                    var pillBorder = !rangeResult.IsValid
+                        ? Theme.DangerText
+                        : isRangeHovered
+                            ? Theme.Accent
+                            : !rangeResult.IsAllPages
+                                ? Theme.BorderStrong
+                                : Theme.Border;
+                    ThemePainter.FillRounded(g, rangeRect, S(6), pillFill);
+                    ThemePainter.DrawRounded(g, rangeRect, S(6), pillBorder, 1f);
+                    var rangeText = string.IsNullOrWhiteSpace(item.PageRange)
+                        ? Strings.Get("MergePageRangeAll")
+                        : item.PageRange.Trim();
+                    var rangeInk = !rangeResult.IsValid
+                        ? Theme.DangerText
+                        : string.IsNullOrWhiteSpace(item.PageRange)
+                            ? Theme.TextMuted
+                            : Theme.Text;
+                    TextRenderer.DrawText(
+                        g,
+                        rangeText,
+                        _rowPathFont ?? Font,
+                        Rectangle.Inflate(rangeRect, -S(6), 0),
+                        rangeInk,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 }
 
                 // Filename and folder path.
                 var textX = numRect.Right + S(12);
-                var textW2 = Math.Max(40, badgeLeft - textX);
+                var textW2 = Math.Max(40, rangeRect.Left - S(10) - textX);
                 var fileName = Path.GetFileName(item.FilePath);
                 var folder = Path.GetDirectoryName(item.FilePath) ?? string.Empty;
                 TextRenderer.DrawText(
                     g,
                     fileName,
                     _rowTitleFont ?? Font,
-                    new Rectangle(textX, rowRect.Y + S(6), textW2, S(20)),
-                    Theme.Text,
+                    new Rectangle(textX, rowRect.Y + S(8), textW2, S(20)),
+                    isDragged ? Theme.TextMuted : Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 TextRenderer.DrawText(
                     g,
                     folder,
                     _rowPathFont ?? Font,
-                    new Rectangle(textX, rowRect.Y + S(26), textW2, S(17)),
+                    new Rectangle(textX, rowRect.Y + S(29), textW2, S(17)),
                     Theme.TextMuted,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
                 // Row action buttons: Up, Down, Remove.
-                DrawActionButton(g, upRect, IconKind.ChevronUp, i > 0, i == _hoveredRow && _hoveredAction == RowAction.Up, danger: false);
-                DrawActionButton(g, downRect, IconKind.ChevronDown, i < _items.Count - 1, i == _hoveredRow && _hoveredAction == RowAction.Down, danger: false);
-                DrawActionButton(g, removeRect, IconKind.Close, true, i == _hoveredRow && _hoveredAction == RowAction.Remove, danger: true);
+                DrawActionButton(g, upRect, IconKind.ChevronUp, i > 0, i == _hoveredRow && _hoveredAction == RowAction.Up && _draggingRow < 0, danger: false);
+                DrawActionButton(g, downRect, IconKind.ChevronDown, i < _items.Count - 1, i == _hoveredRow && _hoveredAction == RowAction.Down && _draggingRow < 0, danger: false);
+                DrawActionButton(g, removeRect, IconKind.Close, true, i == _hoveredRow && _hoveredAction == RowAction.Remove && _draggingRow < 0, danger: true);
 
                 if (i < _items.Count - 1)
                 {
                     using var sep = new Pen(Theme.Border, 1f);
                     g.DrawLine(sep, rowRect.X + S(10), rowY + rowH - 1, rowRect.Right - S(6), rowY + rowH - 1);
                 }
+            }
+
+            if (_draggingRow >= 0 && _dropInsertIndex >= 0 &&
+                _dropInsertIndex != _draggingRow && _dropInsertIndex != _draggingRow + 1)
+            {
+                var lineY = startY + _dropInsertIndex * rowH;
+                var lineLeft = S(10);
+                var lineRight = Math.Max(lineLeft + 20, w - rightPad - S(8));
+                using var barPen = new Pen(Theme.Accent, Math.Max(2f, 2f * _scale));
+                g.DrawLine(barPen, lineLeft + S(3), lineY, lineRight - S(3), lineY);
+                var dotR = Math.Max(3, S(3));
+                using var dotBrush = new SolidBrush(Theme.Accent);
+                g.FillEllipse(dotBrush, lineLeft, lineY - dotR, dotR * 2, dotR * 2);
+                g.FillEllipse(dotBrush, lineRight - dotR * 2, lineY - dotR, dotR * 2, dotR * 2);
             }
             g.ResetClip();
         }
@@ -1040,14 +1252,121 @@ public sealed class MergeDocumentsDialog : Form
         return (up, down, remove);
     }
 
+    private Rectangle GetGripRect(Rectangle rowRect)
+        => new(rowRect.X + S(4), rowRect.Y + S(8), S(16), Math.Max(16, rowRect.Height - S(16)));
+
+    private Rectangle GetRangePillRect(Rectangle rowRect, int rightEdge)
+    {
+        var pillW = S(RangePillWidth);
+        var pillH = S(RangePillHeight);
+        return new Rectangle(rightEdge - pillW, rowRect.Y + (rowRect.Height - pillH) / 2, pillW, pillH);
+    }
+
+    private Rectangle GetRowRect(int rowIndex)
+    {
+        var w = _listCard.ClientSize.Width;
+        var rightPad = _listScroll.Visible ? _listScroll.Width + S(6) : S(8);
+        var rowH = S(ListRowHeight);
+        var rowY = S(4) - _scrollOffset + rowIndex * rowH;
+        return new Rectangle(S(6), rowY + S(2), Math.Max(40, w - rightPad - S(6)), rowH - S(4));
+    }
+
+    private Rectangle GetRowRangePillRect(int rowIndex)
+    {
+        var rowRect = GetRowRect(rowIndex);
+        var item = _items[rowIndex];
+        var (upRect, _, _) = GetRowActionRects(rowIndex, rowRect);
+        var badgeRight = upRect.Left - S(8);
+        var rangeRight = badgeRight;
+        if (item.RequiresPassword)
+        {
+            rangeRight = badgeRight - S(14) - S(8);
+        }
+        else if (item.PageCount is int totalPages)
+        {
+            var rangeResult = item.ParseRange();
+            var displayCount = rangeResult.IsValid && rangeResult.SelectedPageCount is int selectedCount
+                ? selectedCount
+                : totalPages;
+            var pageText = Strings.Format("MergePagesShort", displayCount);
+            var textW = TextRenderer.MeasureText(pageText, _badgeFont ?? Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            var pillW = Math.Max(S(38), textW + S(12));
+            rangeRight = badgeRight - pillW - S(8);
+        }
+        return GetRangePillRect(rowRect, rangeRight);
+    }
+
+    private void EnsureRowVisible(int rowIndex)
+    {
+        var rowH = S(ListRowHeight);
+        var rowTop = S(4) + rowIndex * rowH;
+        var rowBottom = rowTop + rowH;
+        if (rowTop < _scrollOffset)
+        {
+            _scrollOffset = rowTop;
+        }
+        else if (rowBottom > _scrollOffset + _listCard.ClientSize.Height)
+        {
+            _scrollOffset = rowBottom - _listCard.ClientSize.Height;
+        }
+        SyncScroll();
+        _listCard.Invalidate();
+    }
+
+    private void BeginEditPageRange(int rowIndex)
+    {
+        if (rowIndex < 0 || rowIndex >= _items.Count)
+        {
+            return;
+        }
+        _toolTip.Dismiss();
+        _editingRangeRow = rowIndex;
+        var pillRect = GetRowRangePillRect(rowIndex);
+        _rangeEditorHost.Bounds = pillRect;
+        var padX = S(6);
+        var textH = Math.Max(S(16), _rangeEditor.PreferredHeight);
+        _rangeEditor.Bounds = new Rectangle(
+            padX,
+            Math.Max(1, (pillRect.Height - textH) / 2),
+            Math.Max(20, pillRect.Width - padX * 2),
+            textH);
+        var item = _items[rowIndex];
+        var valid = item.ParseRange().IsValid;
+        _rangeEditor.BackColor = valid ? Theme.SurfaceAlt : Theme.DangerHover;
+        _updatingRangeEditor = true;
+        try
+        {
+            _rangeEditor.ResetHistory(item.PageRange);
+        }
+        finally
+        {
+            _updatingRangeEditor = false;
+        }
+        _rangeEditorHost.Visible = true;
+        _rangeEditorHost.BringToFront();
+        _rangeEditorHost.Invalidate();
+        _rangeEditor.Focus();
+        _rangeEditor.SelectAll();
+        _listCard.Invalidate();
+    }
+
+    private void EndEditPageRange()
+    {
+        if (_editingRangeRow < 0 && !_rangeEditorHost.Visible)
+        {
+            return;
+        }
+        _editingRangeRow = -1;
+        _rangeEditorHost.Visible = false;
+        UpdateState();
+    }
+
     private (int Row, RowAction Action) HitTestList(Point pt)
     {
         if (_items.Count == 0)
         {
             return (-1, RowAction.None);
         }
-        var w = _listCard.ClientSize.Width;
-        var rightPad = _listScroll.Visible ? _listScroll.Width + S(6) : S(8);
         var rowH = S(ListRowHeight);
         var startY = S(4) - _scrollOffset;
         var rowIndex = (pt.Y - startY) / rowH;
@@ -1056,8 +1375,7 @@ public sealed class MergeDocumentsDialog : Form
             return (-1, RowAction.None);
         }
 
-        var rowY = startY + rowIndex * rowH;
-        var rowRect = new Rectangle(S(6), rowY + S(2), Math.Max(40, w - rightPad - S(6)), rowH - S(4));
+        var rowRect = GetRowRect(rowIndex);
         if (!rowRect.Contains(pt))
         {
             return (-1, RowAction.None);
@@ -1066,21 +1384,115 @@ public sealed class MergeDocumentsDialog : Form
         if (up.Contains(pt) && rowIndex > 0) return (rowIndex, RowAction.Up);
         if (down.Contains(pt) && rowIndex < _items.Count - 1) return (rowIndex, RowAction.Down);
         if (remove.Contains(pt)) return (rowIndex, RowAction.Remove);
+        if (GetRowRangePillRect(rowIndex).Contains(pt)) return (rowIndex, RowAction.PageRange);
+        if (GetGripRect(rowRect).Contains(pt)) return (rowIndex, RowAction.Grip);
         return (rowIndex, RowAction.None);
+    }
+
+    private void OnListMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+        var (row, action) = HitTestList(e.Location);
+        if (row >= 0 && action is RowAction.Grip or RowAction.None && _items.Count >= 2)
+        {
+            _dragCandidateRow = row;
+            _dragStartPoint = e.Location;
+        }
+        else
+        {
+            _dragCandidateRow = -1;
+        }
     }
 
     private void OnListMouseMove(object? sender, MouseEventArgs e)
     {
+        if (_dragCandidateRow >= 0 && (e.Button & MouseButtons.Left) != 0 && _draggingRow < 0)
+        {
+            if (Math.Abs(e.Y - _dragStartPoint.Y) >= S(5))
+            {
+                _draggingRow = _dragCandidateRow;
+                _dropInsertIndex = _draggingRow;
+                EndEditPageRange();
+                _toolTip.Dismiss();
+                _listCard.Capture = true;
+                _listCard.Cursor = Cursors.SizeNS;
+                _listCard.Invalidate();
+            }
+            return;
+        }
+
+        if (_draggingRow >= 0)
+        {
+            var rowH = S(ListRowHeight);
+            var startY = S(4) - _scrollOffset;
+            if (e.Y < S(20) && _scrollOffset > 0)
+            {
+                _scrollOffset = Math.Max(0, _scrollOffset - S(8));
+                SyncScroll();
+            }
+            else if (e.Y > _listCard.ClientSize.Height - S(20) && _listScroll.Visible)
+            {
+                _scrollOffset += S(8);
+                SyncScroll();
+            }
+            _dropInsertIndex = Math.Clamp((e.Y - startY + rowH / 2) / rowH, 0, _items.Count);
+            _listCard.Invalidate();
+            return;
+        }
+
         var (row, action) = HitTestList(e.Location);
         if (row != _hoveredRow || action != _hoveredAction)
         {
             _hoveredRow = row;
             _hoveredAction = action;
-            _listCard.Cursor = action != RowAction.None ? Cursors.Hand : Cursors.Default;
+            _listCard.Cursor = action switch
+            {
+                RowAction.PageRange => Cursors.IBeam,
+                RowAction.Grip => _items.Count >= 2 ? Cursors.SizeAll : Cursors.Default,
+                RowAction.Up or RowAction.Down or RowAction.Remove => Cursors.Hand,
+                _ => Cursors.Default,
+            };
             UpdateRowActionToolTip(row, action);
             _listCard.Invalidate();
         }
     }
+
+    private void OnListMouseUp(object? sender, MouseEventArgs e)
+    {
+        _dragCandidateRow = -1;
+        if (_draggingRow >= 0)
+        {
+            FinishRowDrag(commit: e.Button == MouseButtons.Left);
+        }
+    }
+
+    private void FinishRowDrag(bool commit)
+    {
+        var from = _draggingRow;
+        var insertAt = _dropInsertIndex;
+        _dragCandidateRow = -1;
+        _draggingRow = -1;
+        _dropInsertIndex = -1;
+        if (_listCard.Capture)
+        {
+            _listCard.Capture = false;
+        }
+        _listCard.Cursor = Cursors.Default;
+        if (commit && from >= 0 && insertAt >= 0)
+        {
+            var target = insertAt > from ? insertAt - 1 : insertAt;
+            ReorderItem(from, target);
+        }
+        else
+        {
+            _listCard.Invalidate();
+        }
+    }
+
+    private void CancelRowDrag() => FinishRowDrag(commit: false);
 
     private void UpdateRowActionToolTip(int row, RowAction action)
     {
@@ -1089,17 +1501,19 @@ public sealed class MergeDocumentsDialog : Form
             _toolTip.Dismiss();
             return;
         }
-        var w = _listCard.ClientSize.Width;
-        var rightPad = _listScroll.Visible ? _listScroll.Width + S(6) : S(8);
-        var rowH = S(ListRowHeight);
-        var rowY = S(4) - _scrollOffset + row * rowH;
-        var rowRect = new Rectangle(S(6), rowY + S(2), Math.Max(40, w - rightPad - S(6)), rowH - S(4));
+        var rowRect = GetRowRect(row);
         var (up, down, remove) = GetRowActionRects(row, rowRect);
         var (rect, key) = action switch
         {
             RowAction.Up => (up, "MergeMoveUp"),
             RowAction.Down => (down, "MergeMoveDown"),
             RowAction.Remove => (remove, "MergeRemoveFile"),
+            RowAction.Grip => _items.Count >= 2
+                ? (GetGripRect(rowRect), "MergeDragHandleHint")
+                : (Rectangle.Empty, string.Empty),
+            RowAction.PageRange => (
+                GetRowRangePillRect(row),
+                _items[row].ParseRange().IsValid ? "MergePageRangeHint" : "MergePageRangeInvalid"),
             _ => (Rectangle.Empty, string.Empty),
         };
         if (key.Length == 0)
@@ -1119,6 +1533,7 @@ public sealed class MergeDocumentsDialog : Form
         var (row, action) = HitTestList(e.Location);
         if (row < 0)
         {
+            EndEditPageRange();
             return;
         }
         _toolTip.Dismiss();
@@ -1132,6 +1547,12 @@ public sealed class MergeDocumentsDialog : Form
                 break;
             case RowAction.Remove:
                 RemoveItem(row);
+                break;
+            case RowAction.PageRange:
+                BeginEditPageRange(row);
+                break;
+            default:
+                EndEditPageRange();
                 break;
         }
     }

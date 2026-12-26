@@ -3317,7 +3317,7 @@ public sealed partial class MainWindow : Form
             return;
         }
 
-        var selected = dialog.SelectedPaths;
+        var selected = dialog.SelectedSources;
         if (selected.Count < 2)
         {
             return;
@@ -3330,7 +3330,7 @@ public sealed partial class MainWindow : Form
             DefaultExt = "pdf",
             AddExtension = true,
             OverwritePrompt = true,
-            InitialDirectory = Path.GetDirectoryName(selected[0]),
+            InitialDirectory = Path.GetDirectoryName(selected[0].FilePath),
             FileName = Strings.Get("MergedFileName"),
         };
         if (saveDialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(saveDialog.FileName))
@@ -3372,7 +3372,7 @@ public sealed partial class MainWindow : Form
         var tempPath = NormalizePath(Path.Combine(tempDir, $"merged-{Guid.NewGuid():N}.pdf"));
 
         UpdateStatus(Strings.Get("MergeWorking"));
-        var result = await MergeWithPasswordLoopAsync(sourcePaths, tempPath);
+        var result = await MergeWithPasswordLoopAsync(sourcePaths.Select(p => new PdfMergeSource(p)).ToArray(), tempPath);
         if (IsDisposed)
         {
             TryDeleteFile(tempPath);
@@ -3398,13 +3398,13 @@ public sealed partial class MainWindow : Form
         OpenDocument(tempPath);
     }
 
-    private async Task<PdfMergeResult?> MergeWithPasswordLoopAsync(IReadOnlyList<string> sourcePaths, string outputPath)
+    private async Task<PdfMergeResult?> MergeWithPasswordLoopAsync(IReadOnlyList<PdfMergeSource> initialSources, string outputPath)
     {
         var passwords = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         while (true)
         {
-            var sources = sourcePaths
-                .Select(p => new PdfMergeSource(p, passwords.GetValueOrDefault(p)))
+            var sources = initialSources
+                .Select(s => s with { Password = passwords.GetValueOrDefault(s.FilePath) ?? s.Password })
                 .ToArray();
             var tcs = new TaskCompletionSource<PdfMergeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (!_engine.MergeDocuments(sources, outputPath, res => tcs.TrySetResult(res), ex => tcs.TrySetResult(PdfMergeResult.Fail(null, PdfOpenError.Unknown, ex.Message))))
@@ -3883,7 +3883,7 @@ public sealed partial class MainWindow : Form
         {
             try
             {
-                PdfAssociationService.RegisterExplorerMergeVerb();
+                PdfAssociationService.RegisterExplorerContextMenuVerbs();
             }
             catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
             {

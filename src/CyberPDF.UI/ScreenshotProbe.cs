@@ -404,6 +404,10 @@ internal static class ScreenshotProbe
             try
             {
                 using var dialog = window.CreateMergeDialogForProbe(samplePaths);
+                if (samplePaths.Count >= 2)
+                {
+                    dialog.SetPageRangeForTest(1, "1-3, 5");
+                }
                 dialog.StartPosition = FormStartPosition.Manual;
                 dialog.Location = window.Location;
                 dialog.Show(window);
