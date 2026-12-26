@@ -100,11 +100,11 @@ El motor pinta directamente en el mapa de bits que dibuja la ventana, las págin
 - Herramienta de selección de texto (`Alt+S`) compatible con selección multipágina y desplazamiento automático en bordes, copia y resaltados en cuatro colores (`Alt+L` o menú contextual de la página) guardados por documento en `%LOCALAPPDATA%\CyberPDF\annotations.json`
 - Marcadores personales por página (`Ctrl+B`) en el panel lateral sobre el índice, renombrables en línea y señalados con una cinta en las miniaturas
 - Enlaces internos clicables y enlaces web o de correo externos
-- Búsqueda flotante arriba a la derecha (`Ctrl+F`) con mayúsculas (`Aa`), palabra completa (`ab`), contador y navegación con `Enter` / `Shift+Enter` sin mover el diseño de la página
-- Panel lateral con miniaturas y marcadores (`F4`), borde redimensionable y estado recordado por documento
+- Búsqueda flotante centrada (`Ctrl+F`) con mayúsculas (`Aa`), palabra completa (`ab`), contador y navegación con `Enter` / `Shift+Enter` sin mover el diseño de la página
+- Panel lateral con miniaturas y marcadores (`F4`), tirador flotante en el borde, borde redimensionable y estado recordado por documento
 - Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar y clic en el zoom para ajustes rápidos
 - Guardar una copia (`Ctrl+S`), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
-- Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100% y rotación en pasos de 90 grados
+- Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100%, rotación en pasos de 90 grados y menú de desbordamiento (`»`) en ventanas estrechas
 - Tres temas con vistas previas en miniatura y 10 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro) que comparten una tarjeta en Ajustes y en la configuración rápida, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
 - Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la barra lateral (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
 - Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
