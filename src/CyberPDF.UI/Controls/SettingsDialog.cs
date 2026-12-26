@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms.Automation;
@@ -144,9 +143,10 @@ public sealed class SettingsDialog : Form
     private int _activeSection;
     private int _bodyScrollOffset;
     private bool _updatingBodyScroll;
-    private readonly SmoothScrollPhysics _bodySmooth = new(timeConstantMs: 45.0);
-    private readonly System.Windows.Forms.Timer _bodyScrollTimer = new() { Interval = 15 };
-    private long _lastBodyScrollTick;
+    private Bitmap? _bodyLayerCache;
+    private int _bodyCacheSection = -1;
+    private int _bodyCacheWidth;
+    private int _bodyCacheHeight;
     private bool _footerHovered;
     private bool _cloaked;
     private bool _hasActivatedOnce;
@@ -224,7 +224,6 @@ public sealed class SettingsDialog : Form
         RebuildFonts();
         RebuildLayout();
         _savePulseTimer.Tick += OnSavePulseTick;
-        _bodyScrollTimer.Tick += OnBodyScrollTick;
         SelectSection(0);
         ResumeLayout(false);
     }
@@ -490,6 +489,7 @@ public sealed class SettingsDialog : Form
         }
 
         Padding = new Padding(1);
+        InvalidateBodyCache();
         var sizeChanged = ClientSize.Width != width || ClientSize.Height != height;
         ClientSize = new Size(width, height);
 
@@ -796,6 +796,7 @@ public sealed class SettingsDialog : Form
         _bodyPanel.MouseWheel += BodyMouseWheel;
         _bodyPanel.SizeChanged += (_, _) =>
         {
+            InvalidateBodyCache();
             LayoutDynamicBodyControls();
             ApplySectionPositions();
             UpdateBodyScroll();
@@ -812,7 +813,7 @@ public sealed class SettingsDialog : Form
             {
                 return;
             }
-            SetBodyScrollOffset(_bodyScrollBar.Value, syncSmooth: true);
+            SetBodyScrollOffset(_bodyScrollBar.Value);
         };
 
         _bodyHost.Controls.Add(_bodyPanel);
@@ -1479,8 +1480,6 @@ public sealed class SettingsDialog : Form
             if (_bodyScrollOffset > maxOffset)
             {
                 _bodyScrollOffset = maxOffset;
-                _bodySmooth.Sync(_bodyScrollOffset);
-                _bodyScrollTimer.Stop();
                 ApplySectionPositions();
             }
             _bodyScrollBar.Value = _bodyScrollOffset;
@@ -1509,8 +1508,6 @@ public sealed class SettingsDialog : Form
         {
             _bodyScrollOffset = scaledBottom + pad - viewHeight;
         }
-        _bodySmooth.Sync(_bodyScrollOffset);
-        _bodyScrollTimer.Stop();
         UpdateBodyScroll();
         ApplySectionPositions(deferRedraw: _bodyPanel.IsHandleCreated);
         RedrawBodyImmediate();
@@ -1529,15 +1526,10 @@ public sealed class SettingsDialog : Form
         }
     }
 
-    private void SetBodyScrollOffset(int offset, bool syncSmooth)
+    private void SetBodyScrollOffset(int offset)
     {
         var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
         var clamped = Math.Clamp(offset, 0, maxOffset);
-        if (syncSmooth)
-        {
-            _bodySmooth.Sync(clamped);
-            _bodyScrollTimer.Stop();
-        }
         if (clamped == _bodyScrollOffset)
         {
             return;
@@ -1572,26 +1564,6 @@ public sealed class SettingsDialog : Form
         }
     }
 
-    private void OnBodyScrollTick(object? sender, EventArgs e)
-    {
-        if (IsDisposed || !_bodySmooth.IsActive || !_bodyScrollBar.Visible || _searchActive)
-        {
-            _bodyScrollTimer.Stop();
-            return;
-        }
-        var now = Stopwatch.GetTimestamp();
-        var elapsedMs = (now - _lastBodyScrollTick) * 1000.0 / Stopwatch.Frequency;
-        _lastBodyScrollTick = now;
-
-        var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
-        var next = _bodySmooth.Step(elapsedMs, 0, maxOffset);
-        SetBodyScrollOffset(next, syncSmooth: false);
-        if (!_bodySmooth.IsActive)
-        {
-            _bodyScrollTimer.Stop();
-        }
-    }
-
     private void BodyMouseWheel(object? sender, MouseEventArgs e)
     {
         if (e is HandledMouseEventArgs { Handled: true })
@@ -1606,22 +1578,109 @@ public sealed class SettingsDialog : Form
         {
             handled.Handled = true;
         }
-        var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
-        var impulse = SmoothScrollPhysics.WheelDeltaToPixels(e.Delta, S(56));
-        var next = _bodySmooth.AddImpulse(impulse, _bodyScrollOffset, 0, maxOffset, immediate: Math.Abs(e.Delta) < 40);
-        SetBodyScrollOffset(next, syncSmooth: false);
-        if (_bodySmooth.IsActive && IsHandleCreated && !IsDisposed && !_bodyScrollTimer.Enabled)
+        var deltaPx = (int)Math.Round(SmoothScrollPhysics.WheelDeltaToPixels(e.Delta, S(60)));
+        if (deltaPx == 0)
         {
-            _lastBodyScrollTick = Stopwatch.GetTimestamp();
-            _bodyScrollTimer.Start();
+            deltaPx = -Math.Sign(e.Delta);
         }
+        SetBodyScrollOffset(_bodyScrollOffset + deltaPx);
     }
 
     // --- Custom Painting ----------------------------------------------------
 
+    private void InvalidateBodyCache()
+    {
+        _bodyLayerCache?.Dispose();
+        _bodyLayerCache = null;
+        _bodyCacheSection = -1;
+        _bodyCacheWidth = 0;
+        _bodyCacheHeight = 0;
+    }
+
+    private Bitmap? EnsureBodyLayerCache()
+    {
+        var width = _bodyPanel.ClientSize.Width;
+        var contentHeight = Math.Max(
+            _bodyPanel.ClientSize.Height,
+            S(_sectionContentHeights[Math.Clamp(_activeSection, 0, SectionCount - 1)]));
+        if (width <= 0 || contentHeight <= 0)
+        {
+            return null;
+        }
+
+        if (_bodyLayerCache is not null
+            && _bodyCacheSection == _activeSection
+            && _bodyCacheWidth == width
+            && _bodyCacheHeight == contentHeight)
+        {
+            return _bodyLayerCache;
+        }
+
+        InvalidateBodyCache();
+        var bmp = new Bitmap(width, contentHeight, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Theme.Bg);
+            ThemePainter.PrepareHighQuality(g);
+
+            if (_activeSection == 1 && _themeCards.Count > 0 && _tintCards.Count > 0)
+            {
+                var cardRect = S(new Rectangle(_appearanceCardLeft, _appearanceCardTop, _appearanceCardWidth, _appearanceCardHeight));
+                PickerCardPainter.Paint(g, cardRect, cardRect.Top + S(_appearanceDividerY));
+            }
+
+            var radius = S(CardRadiusPx);
+            foreach (var card in _cards)
+            {
+                if (card.Section != _activeSection)
+                {
+                    continue;
+                }
+                var rect = S(card.LogicalBounds);
+                rect = new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 1));
+                ThemePainter.FillRounded(g, rect, radius, Theme.Surface);
+                ThemePainter.DrawRounded(g, rect, radius, Theme.Border, 1f);
+
+                using var pen = new Pen(Theme.Border, 1f);
+                foreach (var divOffset in card.DividerOffsets)
+                {
+                    var dy = rect.Top + S(divOffset);
+                    g.DrawLine(pen, rect.Left + S(16), dy, rect.Right - S(16), dy);
+                }
+            }
+
+            var badgeRadius = S(7);
+            var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+            foreach (var badge in _iconBadges)
+            {
+                if (badge.Section != _activeSection)
+                {
+                    continue;
+                }
+                var rect = S(badge.LogicalBounds);
+                ThemePainter.FillRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeFill);
+                ThemePainter.DrawRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeBorder, 1f);
+                var iconSize = Math.Max(12, S(15));
+                var iconRect = new Rectangle(
+                    rect.X + (rect.Width - iconSize) / 2,
+                    rect.Y + (rect.Height - iconSize) / 2,
+                    iconSize,
+                    iconSize);
+                Icons.Draw(g, badge.Icon, iconRect, iconInk, 1.45f);
+            }
+        }
+
+        _bodyLayerCache = bmp;
+        _bodyCacheSection = _activeSection;
+        _bodyCacheWidth = width;
+        _bodyCacheHeight = contentHeight;
+        return bmp;
+    }
+
     /// <summary>
-    /// Draws the shared appearance card behind the theme and tint controls plus
-    /// rounded cards, inner dividers, and row icon badges for the active section.
+    /// Blits the cached static card, divider, and icon badge vector layer for
+    /// the active section, then draws visible labels directly onto the buffered
+    /// screen DC so ClearType stays crisp across all themes.
     /// </summary>
     private void RenderBodyPanel(object? sender, PaintEventArgs e)
     {
@@ -1630,56 +1689,23 @@ public sealed class SettingsDialog : Form
             return;
         }
 
+        var cache = EnsureBodyLayerCache();
+        if (cache is null)
+        {
+            return;
+        }
+
         var g = e.Graphics;
-        ThemePainter.PrepareHighQuality(g);
         var scrollY = _bodyScrollOffset;
-
-        if (_activeSection == 1 && _themeCards.Count > 0 && _tintCards.Count > 0)
+        var prevMode = g.CompositingMode;
+        try
         {
-            var cardRect = S(new Rectangle(_appearanceCardLeft, _appearanceCardTop, _appearanceCardWidth, _appearanceCardHeight));
-            var shifted = new Rectangle(cardRect.X, cardRect.Y - scrollY, cardRect.Width, cardRect.Height);
-            PickerCardPainter.Paint(g, shifted, shifted.Top + S(_appearanceDividerY));
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.DrawImageUnscaled(cache, 0, -scrollY);
         }
-
-        var radius = S(CardRadiusPx);
-        foreach (var card in _cards)
+        finally
         {
-            if (card.Section != _activeSection)
-            {
-                continue;
-            }
-            var rect = S(card.LogicalBounds);
-            rect = new Rectangle(rect.X, rect.Y - scrollY, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 1));
-            ThemePainter.FillRounded(g, rect, radius, Theme.Surface);
-            ThemePainter.DrawRounded(g, rect, radius, Theme.Border, 1f);
-
-            using var pen = new Pen(Theme.Border, 1f);
-            foreach (var divOffset in card.DividerOffsets)
-            {
-                var dy = rect.Top + S(divOffset);
-                g.DrawLine(pen, rect.Left + S(16), dy, rect.Right - S(16), dy);
-            }
-        }
-
-        var badgeRadius = S(7);
-        var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
-        foreach (var badge in _iconBadges)
-        {
-            if (badge.Section != _activeSection)
-            {
-                continue;
-            }
-            var rect = S(badge.LogicalBounds);
-            rect = new Rectangle(rect.X, rect.Y - scrollY, rect.Width, rect.Height);
-            ThemePainter.FillRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeFill);
-            ThemePainter.DrawRounded(g, rect, badgeRadius, Theme.ModalAccentBadgeBorder, 1f);
-            var iconSize = Math.Max(12, S(15));
-            var iconRect = new Rectangle(
-                rect.X + (rect.Width - iconSize) / 2,
-                rect.Y + (rect.Height - iconSize) / 2,
-                iconSize,
-                iconSize);
-            Icons.Draw(g, badge.Icon, iconRect, iconInk, 1.45f);
+            g.CompositingMode = prevMode;
         }
 
         var bodyH = _bodyPanel.ClientSize.Height;
@@ -1850,8 +1876,7 @@ public sealed class SettingsDialog : Form
     {
         _activeSection = Math.Clamp(index, 0, SectionCount - 1);
         _bodyScrollOffset = 0;
-        _bodySmooth.Sync(0);
-        _bodyScrollTimer.Stop();
+        InvalidateBodyCache();
         ApplySectionVisibility();
         ApplySectionPositions();
         UpdateBodyScroll();
@@ -1956,8 +1981,7 @@ public sealed class SettingsDialog : Form
                 _bodyPanel.Visible = true;
                 _activeSection = Math.Clamp(_sectionBeforeSearch, 0, SectionCount - 1);
                 _bodyScrollOffset = _bodyScrollBeforeSearch;
-                _bodySmooth.Sync(_bodyScrollOffset);
-                _bodyScrollTimer.Stop();
+                InvalidateBodyCache();
                 ApplySectionVisibility();
                 ApplySectionPositions();
                 UpdateBodyScroll();
@@ -2353,6 +2377,7 @@ public sealed class SettingsDialog : Form
 
         LayoutDynamicBodyControls();
         ApplySectionPositions();
+        InvalidateBodyCache();
 
         _footerBar.AccessibleName = $"{Strings.Get("AppTitle")} · {Strings.Format("VersionLabel", AppVersion.Format())} · © CyberGems";
         _footerBar.Invalidate();
@@ -2401,8 +2426,7 @@ public sealed class SettingsDialog : Form
         {
             _savePulseTimer.Stop();
             _savePulseTimer.Dispose();
-            _bodyScrollTimer.Stop();
-            _bodyScrollTimer.Dispose();
+            InvalidateBodyCache();
             _toolTip.Dispose();
             foreach (var label in _paintedBodyLabels)
             {
