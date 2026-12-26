@@ -363,5 +363,6 @@
   "MergedDocumentTitle": "Documento unito",
   "MergeError": "Impossibile unire i file PDF selezionati.",
   "MergeCompletedStatus": "Uniti {0} file ({1} pagine) in {2}.",
-  "MergedReadyToSaveStatus": "Uniti {0} file ({1} pagine). Premi Ctrl+S per salvare."
+  "MergedReadyToSaveStatus": "Uniti {0} file ({1} pagine). Premi Ctrl+S per salvare.",
+  "TabUnsavedTag": "Non salvato"
 }

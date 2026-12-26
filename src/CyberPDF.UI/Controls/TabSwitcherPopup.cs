@@ -471,12 +471,21 @@ public sealed class TabSwitcherPopup : Form
             }
 
             using var pathFont = new Font("Segoe UI", 7.75f, FontStyle.Regular, GraphicsUnit.Point);
+            var subX = textX;
+            if (_tab.IsUnsaved)
+            {
+                var dotSize = Math.Max(5, (int)Math.Round(6 * scale));
+                var dotY = Height / 2 + (int)Math.Round(4 * scale);
+                using var dotBrush = new SolidBrush(Theme.Accent);
+                g.FillEllipse(dotBrush, subX, dotY, dotSize, dotSize);
+                subX += dotSize + (int)Math.Round(5 * scale);
+            }
             TextRenderer.DrawText(
                 g,
                 _tab.FullPath,
                 pathFont,
-                new Rectangle(textX, Height / 2, Width - textX - (int)Math.Round(40 * scale), Height / 2),
-                Theme.TextMuted,
+                new Rectangle(subX, Height / 2, Math.Max(1, Width - subX - (int)Math.Round(40 * scale)), Height / 2),
+                _tab.IsUnsaved ? Theme.Accent : Theme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
             _closeRect = new Rectangle(Width - (int)Math.Round(30 * scale), (Height - (int)Math.Round(24 * scale)) / 2, (int)Math.Round(24 * scale), (int)Math.Round(24 * scale));

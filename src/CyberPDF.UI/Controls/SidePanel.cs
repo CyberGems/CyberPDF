@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Layout;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Diagnostics;
 using CyberPDF.Core.Documents;
@@ -35,6 +37,10 @@ public sealed class SidePanel : Control
     private readonly Dictionary<int, Bitmap> _thumbCache = new();
     private readonly List<int> _thumbOrder = new();
     private readonly ThinScrollBar _scroll;
+    private readonly SmoothScrollPhysics _smooth = new(timeConstantMs: 50.0);
+    private readonly System.Windows.Forms.Timer _smoothTimer = new() { Interval = 15 };
+    private long _lastSmoothTick;
+    private bool _updatingScroll;
     private int _rotation;
     private bool _darkPageMode;
     private readonly UndoableTextBox _renameBox;
@@ -74,9 +80,15 @@ public sealed class SidePanel : Control
         _scroll = new ThinScrollBar { Width = 10, BackColor = Theme.Surface };
         _scroll.ValueChanged += (_, _) =>
         {
+            if (!_updatingScroll)
+            {
+                _smooth.Sync(_scroll.Value);
+                _smoothTimer.Stop();
+            }
             CancelRenamePersonalBookmark();
             Invalidate();
         };
+        _smoothTimer.Tick += OnSmoothScrollTick;
         Controls.Add(_scroll);
         LayoutScrollBar();
 
@@ -141,6 +153,8 @@ public sealed class SidePanel : Control
         }
         CancelRenamePersonalBookmark();
         _mode = mode == 0 ? 0 : 1;
+        _smooth.Sync(0);
+        _smoothTimer.Stop();
         _scroll.Value = 0;
         UpdateScrollBar();
         Invalidate();
@@ -156,6 +170,8 @@ public sealed class SidePanel : Control
         _personalBookmarkPages.Clear();
         ClearThumbnails();
         _currentPage = 0;
+        _smooth.Sync(0);
+        _smoothTimer.Stop();
         _scroll.Value = 0;
 
         if (document is null)
@@ -290,11 +306,11 @@ public sealed class SidePanel : Control
         var slotHeight = _thumbnails[pageIndex].Height + LabelHeight + ThumbMargin;
         if (top < _scroll.Value)
         {
-            _scroll.Value = Math.Max(0, top);
+            ApplyScrollValue(Math.Max(0, top), syncSmooth: true);
         }
         else if (top + slotHeight > _scroll.Value + visible)
         {
-            _scroll.Value = Math.Max(0, Math.Min(top, Math.Max(0, ContentHeight - visible)));
+            ApplyScrollValue(Math.Max(0, Math.Min(top, Math.Max(0, ContentHeight - visible))), syncSmooth: true);
         }
     }
 
@@ -495,14 +511,14 @@ public sealed class SidePanel : Control
         _scroll.LargeChange = visibleHeight;
         if (!needsScroll)
         {
-            _scroll.Value = 0;
+            ApplyScrollValue(0, syncSmooth: true);
         }
         else
         {
             var maxOffset = Math.Max(0, contentHeight - visibleHeight);
             if (_scroll.Value > maxOffset)
             {
-                _scroll.Value = maxOffset;
+                ApplyScrollValue(maxOffset, syncSmooth: true);
             }
         }
     }
@@ -1117,9 +1133,57 @@ public sealed class SidePanel : Control
 
     private bool IsOnSplitter(int x) => x >= Width - SplitterWidth;
 
+    private int MaxScrollOffset => !_scroll.Visible ? 0 : Math.Max(0, _scroll.Maximum - _scroll.LargeChange);
+
+    private void ApplyScrollValue(int offset, bool syncSmooth)
+    {
+        var clamped = Math.Clamp(offset, 0, MaxScrollOffset);
+        if (syncSmooth)
+        {
+            _smooth.Sync(clamped);
+            _smoothTimer.Stop();
+        }
+        if (clamped == _scroll.Value)
+        {
+            return;
+        }
+        _updatingScroll = true;
+        try
+        {
+            _scroll.Value = clamped;
+        }
+        finally
+        {
+            _updatingScroll = false;
+        }
+    }
+
+    private void OnSmoothScrollTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !_smooth.IsActive || !_scroll.Visible)
+        {
+            _smoothTimer.Stop();
+            return;
+        }
+        var now = Stopwatch.GetTimestamp();
+        var elapsedMs = (now - _lastSmoothTick) * 1000.0 / Stopwatch.Frequency;
+        _lastSmoothTick = now;
+
+        var next = _smooth.Step(elapsedMs, 0, MaxScrollOffset);
+        ApplyScrollValue(next, syncSmooth: false);
+        if (!_smooth.IsActive)
+        {
+            _smoothTimer.Stop();
+        }
+    }
+
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (e is HandledMouseEventArgs { Handled: true })
+        {
+            return;
+        }
         ScrollByWheel(e.Delta);
         if (e is HandledMouseEventArgs handled)
         {
@@ -1129,12 +1193,21 @@ public sealed class SidePanel : Control
 
     private void ScrollByWheel(int delta)
     {
-        var step = Math.Max(40, ClientSize.Height / 4);
-        _scroll.Value = Math.Clamp(
-            _scroll.Value - (int)(delta / 120f * step),
-            0,
-            Math.Max(0, _scroll.Maximum));
-        Invalidate();
+        if (!_scroll.Visible || delta == 0)
+        {
+            return;
+        }
+        var step = IsBookmarks
+            ? Math.Max(60.0, RowHeight * 2.5)
+            : Math.Max(60.0, ClientSize.Height / 4.0);
+        var impulse = SmoothScrollPhysics.WheelDeltaToPixels(delta, step);
+        var next = _smooth.AddImpulse(impulse, _scroll.Value, 0, MaxScrollOffset, immediate: Math.Abs(delta) < 40);
+        ApplyScrollValue(next, syncSmooth: false);
+        if (_smooth.IsActive && IsHandleCreated && !IsDisposed && !_smoothTimer.Enabled)
+        {
+            _lastSmoothTick = Stopwatch.GetTimestamp();
+            _smoothTimer.Start();
+        }
     }
 
     private int PageAt(Point location)
@@ -1161,6 +1234,8 @@ public sealed class SidePanel : Control
     {
         if (disposing)
         {
+            _smoothTimer.Stop();
+            _smoothTimer.Dispose();
             ClearThumbnails();
         }
         base.Dispose(disposing);

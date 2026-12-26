@@ -363,5 +363,6 @@
   "MergedDocumentTitle": "Documento combinado",
   "MergeError": "Não foi possível combinar os arquivos PDF selecionados.",
   "MergeCompletedStatus": "{0} arquivos ({1} páginas) combinados em {2}.",
-  "MergedReadyToSaveStatus": "{0} arquivos ({1} páginas) combinados. Pressione Ctrl+S para salvar."
+  "MergedReadyToSaveStatus": "{0} arquivos ({1} páginas) combinados. Pressione Ctrl+S para salvar.",
+  "TabUnsavedTag": "Não salvo"
 }
