@@ -33,7 +33,7 @@
   "SettingsNavAppearanceDesc": "Design, Akzentfarbe und Sprache der Oberfläche.",
   "SettingsNavPerformanceDesc": "Größe des Render-Caches beim Lesen großer Dokumente.",
   "SettingsNavSystemDesc": "CyberPDF als Standard-PDF-App festlegen.",
-  "AutosavePill": "Autospeichern",
+  "AutosavePill": "Gespeichert",
   "SettingsClose": "Schließen",
   "TitleRestoreSession": "Sitzung wiederherstellen",
   "TitleRememberPage": "Seitenposition merken",

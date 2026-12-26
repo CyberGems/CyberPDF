@@ -56,7 +56,10 @@ internal static class ScreenshotProbe
         string? aboutState = null,
         bool shortcutsDialog = false,
         int? settingsSection = null,
-        string? settingsQuery = null)
+        string? settingsQuery = null,
+        bool settingsSaved = false,
+        bool propertiesDialog = false,
+        bool passwordDialog = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -288,20 +291,22 @@ internal static class ScreenshotProbe
             return;
         }
 
-        if (settingsDialog || aboutDialog || closeDialog || shortcutsDialog)
+        if (settingsDialog || aboutDialog || closeDialog || shortcutsDialog || passwordDialog)
         {
             using Form modal = closeDialog
                 ? new Controls.CloseConfirmDialog()
                 : shortcutsDialog
                     ? new Controls.KeyboardShortcutsDialog()
-                    : settingsDialog
-                        ? new Controls.SettingsDialog(
-                            new Common.Settings.AppSettings(),
-                            _ => { },
-                            _ => { },
-                            _ => { },
-                            () => { })
-                        : new Controls.AboutDialog(autoCheckUpdates: false);
+                    : passwordDialog
+                        ? new Controls.PasswordDialog("Quarterly-Report.pdf", wrongPassword: true)
+                        : settingsDialog
+                            ? new Controls.SettingsDialog(
+                                new Common.Settings.AppSettings(),
+                                _ => { },
+                                _ => { },
+                                _ => { },
+                                () => { })
+                            : new Controls.AboutDialog(autoCheckUpdates: false);
             modal.StartPosition = FormStartPosition.Manual;
             modal.Location = window.Location;
             modal.Show(window);
@@ -319,6 +324,10 @@ internal static class ScreenshotProbe
                 {
                     settings.SetSearchQueryForTest(settingsQuery);
                 }
+                if (settingsSaved)
+                {
+                    settings.TriggerSavedForTest(holdPeakForProbe: true);
+                }
             }
             await Task.Delay(150);
             Application.DoEvents();
@@ -333,6 +342,33 @@ internal static class ScreenshotProbe
             }
             modalBitmap.Save(path, ImageFormat.Png);
             modal.Close();
+            return;
+        }
+
+        if (propertiesDialog)
+        {
+            var propsDialog = await window.CreatePropertiesDialogForProbeAsync();
+            if (propsDialog is not null)
+            {
+                using (propsDialog)
+                {
+                    propsDialog.StartPosition = FormStartPosition.Manual;
+                    propsDialog.Location = window.Location;
+                    propsDialog.Show(window);
+                    await Task.Delay(150);
+                    Application.DoEvents();
+                    var modalSize = propsDialog.ClientSize;
+                    using var modalBitmap = new Bitmap(Math.Max(1, modalSize.Width), Math.Max(1, modalSize.Height), PixelFormat.Format32bppArgb);
+                    propsDialog.DrawToBitmap(modalBitmap, new Rectangle(0, 0, modalBitmap.Width, modalBitmap.Height));
+                    var outDir = Path.GetDirectoryName(Path.GetFullPath(path));
+                    if (!string.IsNullOrEmpty(outDir))
+                    {
+                        Directory.CreateDirectory(outDir);
+                    }
+                    modalBitmap.Save(path, ImageFormat.Png);
+                    propsDialog.Close();
+                }
+            }
             return;
         }
 

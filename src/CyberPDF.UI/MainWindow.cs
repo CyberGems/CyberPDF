@@ -2928,10 +2928,42 @@ public sealed partial class MainWindow : Form
                         return;
                     }
                     using var dialog = new DocumentPropertiesDialog(doc, metadata, path);
-                    ModalBackdrop.ShowDialog(this, dialog);
+                    ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);
                 });
             },
             error => Core.Diagnostics.AppLog.Warn($"Metadata read failed: {error.Message}"));
+    }
+
+    internal Task<DocumentPropertiesDialog?> CreatePropertiesDialogForProbeAsync()
+    {
+        if (_document is null)
+        {
+            return Task.FromResult<DocumentPropertiesDialog?>(null);
+        }
+        var doc = _document;
+        var path = _documentPath;
+        var tcs = new TaskCompletionSource<DocumentPropertiesDialog?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.GetMetadata(
+            doc,
+            metadata =>
+            {
+                if (IsDisposed || doc != _document)
+                {
+                    tcs.TrySetResult(null);
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || doc != _document)
+                    {
+                        tcs.TrySetResult(null);
+                        return;
+                    }
+                    tcs.TrySetResult(new DocumentPropertiesDialog(doc, metadata, path));
+                });
+            },
+            _ => tcs.TrySetResult(null));
+        return tcs.Task;
     }
 
     private void ShowSettingsDialog()

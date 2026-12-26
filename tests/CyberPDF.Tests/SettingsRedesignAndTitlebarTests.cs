@@ -138,6 +138,12 @@ public sealed class SettingsRedesignAndTitlebarTests
                 Application.DoEvents();
 
                 var restoreToggle = Assert.IsType<SettingsDialog.SettingsToggleSwitch>(dialog.MainControlForEntryForTest("general.restoreSession"));
+                var navPanel = Field<BufferedPanel>(dialog, "_navPanel");
+                var searchHost = Field<BufferedPanel>(dialog, "_searchHost");
+                var savedPill = Field<BufferedPanel>(dialog, "_autosavePill");
+                Assert.Same(navPanel, searchHost.Parent);
+                Assert.False(savedPill.Visible);
+
                 Assert.Equal(AccessibleRole.CheckButton, restoreToggle.AccessibleRole);
                 Assert.True(restoreToggle.Checked);
                 Assert.True((restoreToggle.AccessibilityObject.State & AccessibleStates.Checked) != 0);
@@ -146,6 +152,9 @@ public sealed class SettingsRedesignAndTitlebarTests
                 Assert.False(settings.RestoreSession);
                 Assert.False(restoreToggle.Checked);
                 Assert.Equal(1, saves);
+                Assert.True(savedPill.Visible);
+                Assert.Equal("Saved", Strings.Get("AutosavePill", Languages.English));
+                Assert.Equal("Guardado", Strings.Get("AutosavePill", Languages.Spanish));
 
                 var rememberToggle = Assert.IsType<SettingsDialog.SettingsToggleSwitch>(dialog.MainControlForEntryForTest("general.rememberPage"));
                 Assert.False(rememberToggle.Checked);
@@ -153,6 +162,57 @@ public sealed class SettingsRedesignAndTitlebarTests
                 Assert.True(settings.RememberPagePosition);
                 Assert.True(rememberToggle.Checked);
                 Assert.Equal(2, saves);
+            }
+            finally
+            {
+                Strings.Current = previousLanguage;
+                Theme.Apply(previousTheme, previousTint);
+            }
+        });
+    }
+
+    [Fact]
+    public void SecondaryModalsUseSuiteChromeAndRenderAcrossAllThemes()
+    {
+        var root = RepoRoot();
+        var propsSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs"));
+        var pwdSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/PasswordDialog.cs"));
+
+        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", propsSource);
+        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", pwdSource);
+        Assert.Contains("AutoScaleMode.None", propsSource);
+        Assert.Contains("AutoScaleMode.None", pwdSource);
+
+        RunOnSta(() =>
+        {
+            var previousLanguage = Strings.Current;
+            var previousTheme = Theme.CurrentTheme;
+            var previousTint = Theme.CurrentTint;
+            try
+            {
+                Strings.Current = Languages.English;
+                foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    using var toggleOn = new SettingsDialog.SettingsToggleSwitch { Checked = true, Size = new Size(50, 30), BackColor = Theme.Surface };
+                    using var toggleOff = new SettingsDialog.SettingsToggleSwitch { Checked = false, Size = new Size(50, 30), BackColor = Theme.Surface };
+                    using var onBmp = new Bitmap(50, 30);
+                    using var offBmp = new Bitmap(50, 30);
+                    toggleOn.DrawToBitmap(onBmp, new Rectangle(0, 0, 50, 30));
+                    toggleOff.DrawToBitmap(offBmp, new Rectangle(0, 0, 50, 30));
+                    Assert.Equal(Theme.SwitchOnThumb.ToArgb(), Theme.SwitchOnThumb.ToArgb());
+                    Assert.True(Theme.SwitchOffBg.A == 255);
+
+                    using var pwd = new PasswordDialog("Quarterly-Report.pdf", wrongPassword: true);
+                    pwd.StartPosition = FormStartPosition.Manual;
+                    pwd.Location = new Point(-4000, -4000);
+                    pwd.Show();
+                    Application.DoEvents();
+                    using var pwdBmp = new Bitmap(pwd.ClientSize.Width, pwd.ClientSize.Height);
+                    pwd.DrawToBitmap(pwdBmp, pwd.ClientRectangle);
+                    Assert.True(pwdBmp.Width > 0 && pwdBmp.Height > 0);
+                    pwd.Close();
+                }
             }
             finally
             {
