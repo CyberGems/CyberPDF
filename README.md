@@ -101,7 +101,7 @@ The engine paints straight into the bitmap the window draws, pages render in hor
 - Personal page bookmarks (`Ctrl+B`) shown in the side panel above the outline, renameable inline and marked with a ribbon on thumbnails
 - Clickable internal links and external web or mail links
 - Centered floating search (`Ctrl+F`) with match case (`Aa`), whole word (`ab`), counter and `Enter` / `Shift+Enter` navigation without shifting the page layout
-- Side panel with thumbnails and bookmarks (`F4`), drag-and-drop thumbnail reordering (marks the tab unsaved until saved with `Ctrl+S`), floating edge handle, resizable border and state remembered per document
+- Side panel with thumbnails and bookmarks (`F4`), drag-and-drop thumbnail reordering, right-click page actions (rotate left, rotate right, delete page) with per-session Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`), unsaved tab dot until saved with `Ctrl+S`, floating edge handle, resizable border and state remembered per document
 - Interactive status bar: previous and next page, click the page counter (`Ctrl+G`) to jump, click the zoom percentage for presets
 - Save a copy (`Ctrl+S`), merge two or more PDFs with optional per-file page ranges (for example `1-3, 5`) and drag-and-drop row reordering (toolbar, More menu, or grouped Explorer right-click entries `Open with CyberPDF` and `Merge with CyberPDF`, under **Show more options** on Windows 11; Explorer merges open straight to the thumbnails side panel, closing unsaved merged or reordered tabs asks to save or discard, and outlines and local highlights are not carried over on merge), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
 - Zoom from 10% to 800%, fit width, fit page, 100% reset, rotation in 90 degree steps and a responsive toolbar overflow menu (`»`) on narrow windows
@@ -253,6 +253,8 @@ Found a wording issue or a better translation? Open a pull request against one l
 | `Ctrl+D` | Document properties |
 | `F4` | Thumbnails and bookmarks |
 | `F5` | Reload document |
+| `Ctrl+Z` | Undo page edit |
+| `Ctrl+Shift+Z` | Redo page edit |
 | `F3` | Next match |
 | `Shift+F3` | Previous match |
 | `Ctrl+C` | Copy the selection |

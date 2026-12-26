@@ -85,6 +85,47 @@ public static class PdfPageOrder
         return oldIndex;
     }
 
+    public static int[] BuildWithoutPage(int pageCount, int removeIndex)
+    {
+        if (pageCount <= 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageCount), "A document must keep at least one page.");
+        }
+        if ((uint)removeIndex >= (uint)pageCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(removeIndex), "Page index must be within the document's page count.");
+        }
+
+        var result = new int[pageCount - 1];
+        var write = 0;
+        for (var i = 0; i < pageCount; i++)
+        {
+            if (i == removeIndex)
+            {
+                continue;
+            }
+            result[write++] = i;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Maps a page index after removing <paramref name="removedIndex"/>.
+    /// Returns <c>-1</c> when the entry belonged to the removed page.
+    /// </summary>
+    public static int MapPageIndexAfterDelete(int oldIndex, int removedIndex)
+    {
+        if (oldIndex < 0)
+        {
+            return oldIndex;
+        }
+        if (oldIndex == removedIndex)
+        {
+            return -1;
+        }
+        return oldIndex > removedIndex ? oldIndex - 1 : oldIndex;
+    }
+
     private static void AppendRun(List<string> parts, int startZeroBased, int endZeroBased)
     {
         var start = startZeroBased + 1;

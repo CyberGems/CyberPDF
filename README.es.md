@@ -101,7 +101,7 @@ El motor pinta directamente en el mapa de bits que dibuja la ventana, las págin
 - Marcadores personales por página (`Ctrl+B`) en el panel lateral sobre el índice, renombrables en línea y señalados con una cinta en las miniaturas
 - Enlaces internos clicables y enlaces web o de correo externos
 - Búsqueda flotante centrada (`Ctrl+F`) con mayúsculas (`Aa`), palabra completa (`ab`), contador y navegación con `Enter` / `Shift+Enter` sin mover el diseño de la página
-- Panel lateral con miniaturas y marcadores (`F4`), reordenación de páginas arrastrando miniaturas (marca la pestaña como sin guardar hasta guardarla con `Ctrl+S`), tirador flotante en el borde, borde redimensionable y estado recordado por documento
+- Panel lateral con miniaturas y marcadores (`F4`), reordenación de páginas arrastrando miniaturas, menú contextual por página (girar a la izquierda, girar a la derecha y eliminar página) con deshacer/rehacer por sesión (`Ctrl+Z` / `Ctrl+Shift+Z`), punto de sin guardar hasta guardar con `Ctrl+S`, tirador flotante en el borde, borde redimensionable y estado recordado por documento
 - Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar y clic en el zoom para ajustes rápidos
 - Guardar una copia (`Ctrl+S`), combinar dos o más PDF con rangos de páginas opcionales por archivo (por ejemplo `1-3, 5`) y reordenación mediante arrastrar y soltar (barra de herramientas, menú Más o acciones agrupadas de clic derecho en el Explorador `Abrir con CyberPDF` y `Combinar con CyberPDF`, dentro de **Mostrar más opciones** en Windows 11; al combinar desde el Explorador se abre el panel lateral en miniaturas, cerrar pestañas sin guardar pide confirmar si guardar o descartar, y el índice y los resaltados locales no se transfieren al combinar), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
 - Zoom de 10% a 800%, ajustar al ancho, ajustar página completa, volver al 100%, rotación en pasos de 90 grados y menú de desbordamiento (`»`) en ventanas estrechas
@@ -253,6 +253,8 @@ CyberPDF.exe --shot salida.png documento.pdf
 | `Ctrl+D` | Propiedades del documento |
 | `F4` | Miniaturas y marcadores |
 | `F5` | Recargar documento |
+| `Ctrl+Z` | Deshacer cambio de página |
+| `Ctrl+Shift+Z` | Rehacer cambio de página |
 | `F3` | Siguiente coincidencia |
 | `Shift+F3` | Coincidencia anterior |
 | `Ctrl+C` | Copiar la selección |

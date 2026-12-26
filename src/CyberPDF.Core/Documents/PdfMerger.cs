@@ -230,6 +230,169 @@ internal static class PdfMerger
         }
     }
 
+    internal static PdfReorderResult RotatePage(PdfDocument sourceDocument, int pageIndex, int deltaQuarterTurns, string outputPath)
+    {
+        if (sourceDocument is null || sourceDocument.IsDisposed)
+        {
+            return PdfReorderResult.Fail("Source document is no longer available.");
+        }
+        if ((uint)pageIndex >= (uint)sourceDocument.PageCount)
+        {
+            return PdfReorderResult.Fail("Page index is out of range.");
+        }
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            return PdfReorderResult.Fail("Output path is empty.");
+        }
+
+        string fullOutputPath;
+        try
+        {
+            fullOutputPath = Path.GetFullPath(outputPath);
+            var destDir = Path.GetDirectoryName(fullOutputPath);
+            if (!string.IsNullOrEmpty(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return PdfReorderResult.Fail(ex.Message);
+        }
+
+        try
+        {
+            PdfiumLibrary.EnsureInitialized();
+            var destRaw = PdfiumNative.FPDF_CreateNewDocument();
+            using var destDoc = new SafePdfDocument(destRaw);
+            if (destDoc.IsInvalid)
+            {
+                return PdfReorderResult.Fail("Could not create destination PDF document.");
+            }
+
+            _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
+            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, null, 0) == 0)
+            {
+                return PdfReorderResult.Fail("PDFium failed to import document pages.");
+            }
+
+            var page = PdfiumNative.FPDF_LoadPage(destRaw, pageIndex);
+            if (page == 0)
+            {
+                return PdfReorderResult.Fail("PDFium failed to load target page.");
+            }
+            try
+            {
+                var currentRotation = PdfiumNative.FPDFPage_GetRotation(page);
+                var nextRotation = ((currentRotation + deltaQuarterTurns) % 4 + 4) % 4;
+                PdfiumNative.FPDFPage_SetRotation(page, nextRotation);
+            }
+            finally
+            {
+                PdfiumNative.FPDF_ClosePage(page);
+            }
+
+            var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
+            if (!saved)
+            {
+                return PdfReorderResult.Fail(saveError ?? "PDFium failed to write rotated document.");
+            }
+
+            var openResult = PdfDocument.Open(fullOutputPath);
+            if (!openResult.Success || openResult.Document is null)
+            {
+                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                return PdfReorderResult.Fail("Failed to reopen rotated document.");
+            }
+
+            return PdfReorderResult.Ok(fullOutputPath, openResult.Document);
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            return PdfReorderResult.Fail(ex.Message);
+        }
+    }
+
+    internal static PdfReorderResult DeletePage(PdfDocument sourceDocument, int pageIndex, string outputPath)
+    {
+        if (sourceDocument is null || sourceDocument.IsDisposed)
+        {
+            return PdfReorderResult.Fail("Source document is no longer available.");
+        }
+        if (sourceDocument.PageCount <= 1)
+        {
+            return PdfReorderResult.Fail("A document must keep at least one page.");
+        }
+        if ((uint)pageIndex >= (uint)sourceDocument.PageCount)
+        {
+            return PdfReorderResult.Fail("Page index is out of range.");
+        }
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            return PdfReorderResult.Fail("Output path is empty.");
+        }
+
+        string fullOutputPath;
+        try
+        {
+            fullOutputPath = Path.GetFullPath(outputPath);
+            var destDir = Path.GetDirectoryName(fullOutputPath);
+            if (!string.IsNullOrEmpty(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return PdfReorderResult.Fail(ex.Message);
+        }
+
+        try
+        {
+            var keepOrder = PdfPageOrder.BuildWithoutPage(sourceDocument.PageCount, pageIndex);
+            var range = PdfPageOrder.ToPdfiumPageRange(keepOrder);
+            if (range.Length == 0)
+            {
+                return PdfReorderResult.Fail("Document must keep at least one page.");
+            }
+
+            PdfiumLibrary.EnsureInitialized();
+            var destRaw = PdfiumNative.FPDF_CreateNewDocument();
+            using var destDoc = new SafePdfDocument(destRaw);
+            if (destDoc.IsInvalid)
+            {
+                return PdfReorderResult.Fail("Could not create destination PDF document.");
+            }
+
+            _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
+            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0) == 0)
+            {
+                return PdfReorderResult.Fail("PDFium failed to import remaining pages.");
+            }
+
+            var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
+            if (!saved)
+            {
+                return PdfReorderResult.Fail(saveError ?? "PDFium failed to write document.");
+            }
+
+            var openResult = PdfDocument.Open(fullOutputPath);
+            if (!openResult.Success || openResult.Document is null)
+            {
+                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                return PdfReorderResult.Fail("Failed to reopen modified document.");
+            }
+
+            return PdfReorderResult.Ok(fullOutputPath, openResult.Document);
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            return PdfReorderResult.Fail(ex.Message);
+        }
+    }
+
     private static (bool Success, string? ErrorMessage) SaveDocumentToFile(nint docHandle, string fullOutputPath)
     {
         var destDir = Path.GetDirectoryName(fullOutputPath);
