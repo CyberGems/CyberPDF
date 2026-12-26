@@ -8,6 +8,7 @@ namespace CyberPDF.Common.Shell;
 public static class PdfAssociationHelper
 {
     public const string ProgId = "CyberPDF.Document";
+    public const string MergeShellSubkey = @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge";
 
     public static string NormalizeExecutablePath(string? path)
     {
@@ -29,6 +30,9 @@ public static class PdfAssociationHelper
 
     public static string BuildOpenCommand(string executablePath)
         => $"\"{NormalizeExecutablePath(executablePath)}\" \"%1\"";
+
+    public static string BuildMergeCommand(string executablePath)
+        => $"\"{NormalizeExecutablePath(executablePath)}\" --merge \"%1\"";
 
     public static string BuildDefaultIconValue(string executablePath)
         => $"\"{NormalizeExecutablePath(executablePath)}\",0";

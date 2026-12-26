@@ -103,7 +103,7 @@ The engine paints straight into the bitmap the window draws, pages render in hor
 - Centered floating search (`Ctrl+F`) with match case (`Aa`), whole word (`ab`), counter and `Enter` / `Shift+Enter` navigation without shifting the page layout
 - Side panel with thumbnails and bookmarks (`F4`), floating edge handle, resizable border and state remembered per document
 - Interactive status bar: previous and next page, click the page counter (`Ctrl+G`) to jump, click the zoom percentage for presets
-- Save a copy (`Ctrl+S`), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
+- Save a copy (`Ctrl+S`), merge two or more PDFs (toolbar, More menu, or Explorer right-click `Merge with CyberPDF`, under **Show more options** on Windows 11; outlines and local highlights are not carried over), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
 - Zoom from 10% to 800%, fit width, fit page, 100% reset, rotation in 90 degree steps and a responsive toolbar overflow menu (`»`) on narrow windows
 - Three themes with miniature window previews and 10 accent tints (including Silver, kept active across Default, Gray and Light) sharing one card in Settings and the quick setup, live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
 - Settings with four sections, instant apply, and a sidebar search field (`Ctrl+F`) that matches labels, descriptions, sections and options, groups results by section and jumps to the real control

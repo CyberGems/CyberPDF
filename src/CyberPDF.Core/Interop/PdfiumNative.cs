@@ -170,6 +170,37 @@ internal static partial class PdfiumNative
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial uint FPDF_GetMetaText(nint document, string tag, nint buffer, uint buflen);
 
+    // FPDF_SaveAsCopy flags.
+    internal const uint SaveNoIncremental = 2;
+
+    // --- Save & merge -------------------------------------------------------
+
+    [LibraryImport(Library)]
+    internal static partial nint FPDF_CreateNewDocument();
+
+    [LibraryImport(Library)]
+    internal static partial int FPDF_ImportPages(
+        nint destDoc,
+        nint srcDoc,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? pageRange,
+        int index);
+
+    [LibraryImport(Library)]
+    internal static partial int FPDF_CopyViewerPreferences(nint destDoc, nint srcDoc);
+
+    [LibraryImport(Library)]
+    internal static partial int FPDF_SaveAsCopy(nint document, ref FpdfFileWrite fileWrite, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FpdfFileWrite
+    {
+        public int Version;
+        public nint WriteBlock;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int FpdfWriteBlockCallback(nint pThis, nint pData, uint size);
+
     /// <summary>PDFium's own size struct: two consecutive floats.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct FsSizeF

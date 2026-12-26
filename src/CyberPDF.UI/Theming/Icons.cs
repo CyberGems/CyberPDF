@@ -624,6 +624,7 @@ public static class Icons
             case IconKind.BookmarkFilled:
             case IconKind.Search:
             case IconKind.Save:
+            case IconKind.Merge:
             case IconKind.Print:
             case IconKind.Settings:
             case IconKind.ThemeDefault:
@@ -929,6 +930,13 @@ public static class Icons
             case IconKind.Search:
                 g.DrawEllipse(pen, 3f, 3f, 14.5f, 14.5f);
                 g.DrawLine(pen, 15.6f, 15.6f, 21f, 21f);
+                break;
+
+            case IconKind.Merge:
+                g.DrawLines(pen, [new PointF(8f, 6f), new PointF(12f, 2.5f), new PointF(16f, 6f)]);
+                g.DrawLine(pen, 12f, 2.5f, 12f, 12.5f);
+                g.DrawLine(pen, 12f, 12.5f, 6f, 19.5f);
+                g.DrawLine(pen, 12f, 12.5f, 18f, 19.5f);
                 break;
 
             case IconKind.Save:
@@ -1548,4 +1556,5 @@ public enum IconKind
     TrayMinimize,
     Power,
     Save,
+    Merge,
 }

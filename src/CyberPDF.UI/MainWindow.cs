@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _highlightButton = new();
     private readonly ToolButton _bookmarkButton = new();
     private readonly ToolButton _searchButton = new();
+    private readonly ToolButton _mergeButton = new();
     private readonly ToolButton _saveAsButton = new();
     private readonly ToolButton _printButton = new();
     private readonly ToolButton _settingsButton = new();
@@ -212,6 +213,11 @@ public sealed partial class MainWindow : Form
         {
             _boundsSaveTimer.Stop();
             PersistWindowBounds();
+        };
+        _explorerMergeTimer.Tick += (_, _) =>
+        {
+            _explorerMergeTimer.Stop();
+            FlushExplorerMergeQueue();
         };
 
         Size = new Size(1100, 820);
@@ -428,6 +434,8 @@ public sealed partial class MainWindow : Form
         ConfigureButton(_bookmarkButton, IconKind.Bookmark, null, ToggleCurrentPageBookmark);
         _bookmarkButton.AccessibleName = Strings.Get("ToggleBookmark");
         ConfigureButton(_searchButton, IconKind.Search, null, OpenSearch);
+        ConfigureButton(_mergeButton, IconKind.Merge, null, () => ShowMergeDialog());
+        _mergeButton.AccessibleName = Strings.Get("MergeDocuments");
         ConfigureButton(_saveAsButton, IconKind.Save, null, SaveAsDocument);
         _saveAsButton.AccessibleName = Strings.Get("SaveAs");
         ConfigureButton(_printButton, IconKind.Print, null, PrintDocument);
@@ -472,6 +480,7 @@ public sealed partial class MainWindow : Form
         { InputGestureText = "Ctrl+B" });
         AddToolbarSeparator();
         AddToolbarButton(_searchButton, () => new ContextMenuItem(Strings.Get("Search"), OpenSearch, _searchButton.IsActive ? IconKind.Check : IconKind.Search, _searchButton.Enabled) { InputGestureText = "Ctrl+F" });
+        AddToolbarButton(_mergeButton, () => new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, _mergeButton.Enabled));
         AddToolbarButton(_saveAsButton, () => new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, _saveAsButton.Enabled) { InputGestureText = "Ctrl+S" });
         AddToolbarButton(_printButton, () => new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, _printButton.Enabled) { InputGestureText = "Ctrl+P" });
 
@@ -1376,6 +1385,7 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_pageLabel, () => Strings.Get("GoToPage"), () => "Ctrl+G");
         _toolTip.Attach(_zoomLabel, () => Strings.Get("ZoomLevel"), null);
         _toolTip.Attach(_searchButton, () => Strings.Get("Search"), () => "Ctrl+F");
+        _toolTip.Attach(_mergeButton, () => Strings.Get("MergeDocuments"), null);
         _toolTip.Attach(_saveAsButton, () => Strings.Get("SaveAs"), () => "Ctrl+S");
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
         _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => SettingsShortcut);
@@ -1651,6 +1661,7 @@ public sealed partial class MainWindow : Form
         }
 
         path = NormalizePath(path);
+        var isPendingUnsavedMerge = _pendingUnsavedMergeMeta.Remove(path, out var mergeMeta);
         PdfDocument? previousToClose = null;
 
         if (replaceActive && _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count)
@@ -1677,6 +1688,10 @@ public sealed partial class MainWindow : Form
                 FilePath = path,
                 LayoutMode = _viewer.LayoutMode,
                 DarkPageMode = _viewer.DarkPageMode,
+                IsUnsavedMerge = isPendingUnsavedMerge,
+                DisplayTitle = isPendingUnsavedMerge ? Strings.Get("MergedDocumentTitle") : null,
+                TempFilePath = isPendingUnsavedMerge ? path : null,
+                SuggestedSaveDirectory = isPendingUnsavedMerge ? mergeMeta.SuggestedDir : null,
             };
             if (insertAt >= 0)
             {
@@ -1709,14 +1724,28 @@ public sealed partial class MainWindow : Form
             _engine.CloseDocument(previousToClose);
         }
 
-        Text = $"{Path.GetFileName(path)} — {Strings.Get("AppTitle")}";
+        var activeDisplayName = isPendingUnsavedMerge
+            ? Strings.Get("MergedDocumentTitle")
+            : Path.GetFileName(path);
+        Text = $"{activeDisplayName} — {Strings.Get("AppTitle")}";
         InvalidateTitleBar();
-        RememberRecent(path);
-        _welcomeView.SetRecentFiles(_settings.RecentFiles);
-        ApplyStoredViewState(path);
-        LoadDocumentAnnotations(path);
+        if (!isPendingUnsavedMerge)
+        {
+            RememberRecent(path);
+            _welcomeView.SetRecentFiles(_settings.RecentFiles);
+            ApplyStoredViewState(path);
+            LoadDocumentAnnotations(path);
+        }
+        else
+        {
+            _rotation = 0;
+            _viewer.SetRotation(0);
+            _viewer.ScrollTo(0);
+            ClearDocumentAnnotations();
+        }
 
-        var stored = _settings.RememberPagePosition
+        var stored = !isPendingUnsavedMerge
+                     && _settings.RememberPagePosition
                      && _settings.ViewStates.TryGetValue(path, out var state)
             ? state
             : null;
@@ -1738,9 +1767,17 @@ public sealed partial class MainWindow : Form
         SyncTabStrip();
         SyncScrollBar();
         UpdateCommandStates();
-        UpdateStatus();
+        if (isPendingUnsavedMerge)
+        {
+            UpdateStatus(Strings.Format("MergedReadyToSaveStatus", mergeMeta.SourceCount, mergeMeta.TotalPages));
+        }
+        else
+        {
+            UpdateStatus();
+        }
         _viewer.Focus();
         PersistSession();
+        FlushPendingTempDeletes();
     }
 
     private void SaveCurrentSessionToMemory()
@@ -1781,10 +1818,11 @@ public sealed partial class MainWindow : Form
         }
         else
         {
-            _settings.SessionDocuments = _sessions.Select(s => s.FilePath).ToList();
+            _settings.SessionDocuments = _sessions.Where(s => !s.IsUnsavedMerge).Select(s => s.FilePath).ToList();
             _settings.SessionActiveDocument = !_showingStartTab
                 && _activeSessionIndex >= 0
                 && _activeSessionIndex < _sessions.Count
+                && !_sessions[_activeSessionIndex].IsUnsavedMerge
                     ? _sessions[_activeSessionIndex].FilePath
                     : null;
         }
@@ -1865,8 +1903,15 @@ public sealed partial class MainWindow : Form
             _sidePanel.Visible = false;
         }
 
-        Text = $"{Path.GetFileName(target.FilePath)} — {Strings.Get("AppTitle")}";
-        LoadDocumentAnnotations(target.FilePath);
+        Text = $"{target.DisplayTitle ?? Path.GetFileName(target.FilePath)} — {Strings.Get("AppTitle")}";
+        if (target.IsUnsavedMerge)
+        {
+            ClearDocumentAnnotations();
+        }
+        else
+        {
+            LoadDocumentAnnotations(target.FilePath);
+        }
         SyncTabStrip();
         SyncScrollBar();
         UpdateCommandStates();
@@ -1941,12 +1986,19 @@ public sealed partial class MainWindow : Form
 
         var closing = _sessions[index];
         _sessions.RemoveAt(index);
-        _closedPaths.Insert(0, closing.FilePath);
-        while (_closedPaths.Count > 10)
+        if (!closing.IsUnsavedMerge)
         {
-            _closedPaths.RemoveAt(_closedPaths.Count - 1);
+            _closedPaths.Insert(0, closing.FilePath);
+            while (_closedPaths.Count > 10)
+            {
+                _closedPaths.RemoveAt(_closedPaths.Count - 1);
+            }
         }
         _engine.CloseDocument(closing.Document);
+        if (closing.TempFilePath is { } tempToDelete)
+        {
+            ScheduleTempFileDelete(tempToDelete);
+        }
 
         if (_sessions.Count == 0)
         {
@@ -1989,7 +2041,10 @@ public sealed partial class MainWindow : Form
     private void SyncTabStrip()
     {
         var items = _sessions
-            .Select(s => new DocumentTabItem(s.FilePath, Path.GetFileName(s.FilePath), s.FilePath))
+            .Select(s => new DocumentTabItem(
+                s.FilePath,
+                s.DisplayTitle ?? Path.GetFileName(s.FilePath),
+                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath))
             .ToList();
         var activeIdx = _activeSessionIndex;
         if (_showingStartTab)
@@ -2018,7 +2073,10 @@ public sealed partial class MainWindow : Form
         }
 
         var items = _sessions
-            .Select(s => new DocumentTabItem(s.FilePath, Path.GetFileName(s.FilePath), s.FilePath))
+            .Select(s => new DocumentTabItem(
+                s.FilePath,
+                s.DisplayTitle ?? Path.GetFileName(s.FilePath),
+                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath))
             .ToList();
         var activeIdx = _activeSessionIndex;
 
@@ -2873,6 +2931,20 @@ public sealed partial class MainWindow : Form
     /// Shows the page context menu. A reader expects Copy and Select all here,
     /// plus highlight actions when text is selected or hovered over a highlight.
     /// </summary>
+    private ThemedContextMenu? _activePageMenu;
+
+    internal ThemedContextMenu? ActivePageMenuForTest => _activePageMenu;
+
+    internal void ShowPageContextMenuForTest()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+        var center = _viewer.PointToScreen(new Point(_viewer.ClientSize.Width / 2, _viewer.ClientSize.Height / 3));
+        ShowPageContextMenu(center, new Point(_viewer.ClientSize.Width / 2, _viewer.ClientSize.Height / 3));
+    }
+
     private void ShowPageContextMenu(Point screenLocation, Point viewerLocation)
     {
         if (_document is null || _showingStartTab)
@@ -2916,7 +2988,16 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Info)
         ]));
 
-        ThemedContextMenu.Create(items.ToArray()).Show(screenLocation);
+        var menu = ThemedContextMenu.Create(items.ToArray());
+        _activePageMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activePageMenu, menu))
+            {
+                _activePageMenu = null;
+            }
+        };
+        menu.ShowClamped(screenLocation);
     }
 
     private void ViewerMouseUpForContextMenu(object? sender, MouseEventArgs e)
@@ -3164,6 +3245,232 @@ public sealed partial class MainWindow : Form
         await PdfPrintService.PrintAsync(this, _engine, _document, _documentPath, _viewer.Rotation);
     }
 
+    private readonly List<string> _pendingExplorerMergePaths = new();
+    private readonly Dictionary<string, (string SuggestedDir, int SourceCount, int TotalPages)> _pendingUnsavedMergeMeta = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _pendingDeleteTempFiles = new();
+    private readonly System.Windows.Forms.Timer _explorerMergeTimer = new() { Interval = 350 };
+
+    public void QueueExplorerMergeFiles(IReadOnlyList<string> paths)
+    {
+        if (paths is null || paths.Count == 0)
+        {
+            return;
+        }
+        foreach (var raw in paths)
+        {
+            if (string.IsNullOrWhiteSpace(raw) || !File.Exists(raw))
+            {
+                continue;
+            }
+            var full = NormalizePath(raw);
+            if (!full.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!_pendingExplorerMergePaths.Any(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase)))
+            {
+                _pendingExplorerMergePaths.Add(full);
+            }
+        }
+        if (_pendingExplorerMergePaths.Count == 0)
+        {
+            return;
+        }
+        _explorerMergeTimer.Stop();
+        _explorerMergeTimer.Start();
+    }
+
+    private void FlushExplorerMergeQueue()
+    {
+        if (_pendingExplorerMergePaths.Count == 0 || IsDisposed)
+        {
+            return;
+        }
+        var batch = _pendingExplorerMergePaths.ToArray();
+        _pendingExplorerMergePaths.Clear();
+        if (batch.Length == 1)
+        {
+            ShowMergeDialog(initialPaths: batch);
+        }
+        else
+        {
+            _ = MergeExplorerFilesIntoTabAsync(batch);
+        }
+    }
+
+    internal MergeDocumentsDialog CreateMergeDialogForProbe(IReadOnlyList<string> samplePaths)
+        => new(_engine, GetOpenRegularTabPaths(), samplePaths);
+
+    private List<string> GetOpenRegularTabPaths()
+        => _sessions
+            .Where(s => !s.IsUnsavedMerge && File.Exists(s.FilePath))
+            .Select(s => s.FilePath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private async void ShowMergeDialog(IReadOnlyList<string>? initialPaths = null)
+    {
+        RestoreWindowForInteraction(settleImmediately: true);
+        using var dialog = new MergeDocumentsDialog(_engine, GetOpenRegularTabPaths(), initialPaths);
+        if (ModalBackdrop.ShowDialog(this, dialog) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var selected = dialog.SelectedPaths;
+        if (selected.Count < 2)
+        {
+            return;
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = Strings.Get("MergeSaveTitle"),
+            Filter = Strings.Get("PdfFilter"),
+            DefaultExt = "pdf",
+            AddExtension = true,
+            OverwritePrompt = true,
+            InitialDirectory = Path.GetDirectoryName(selected[0]),
+            FileName = Strings.Get("MergedFileName"),
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(saveDialog.FileName))
+        {
+            return;
+        }
+
+        UpdateStatus(Strings.Get("MergeWorking"));
+        var result = await MergeWithPasswordLoopAsync(selected, saveDialog.FileName);
+        if (IsDisposed)
+        {
+            return;
+        }
+        if (result is null)
+        {
+            UpdateStatus();
+            return;
+        }
+        if (!result.Success)
+        {
+            MessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UpdateStatus();
+            return;
+        }
+
+        var savedPath = result.OutputPath ?? saveDialog.FileName;
+        UpdateStatus(Strings.Format("MergeCompletedStatus", selected.Count, result.TotalPages, Path.GetFileName(savedPath)));
+        if (dialog.OpenMergedDocument)
+        {
+            OpenDocument(savedPath, forceReload: true);
+        }
+    }
+
+    private async Task MergeExplorerFilesIntoTabAsync(string[] sourcePaths)
+    {
+        RestoreWindowForInteraction(settleImmediately: false);
+        var tempDir = Path.Combine(Path.GetTempPath(), "CyberPDF");
+        Directory.CreateDirectory(tempDir);
+        var tempPath = NormalizePath(Path.Combine(tempDir, $"merged-{Guid.NewGuid():N}.pdf"));
+
+        UpdateStatus(Strings.Get("MergeWorking"));
+        var result = await MergeWithPasswordLoopAsync(sourcePaths, tempPath);
+        if (IsDisposed)
+        {
+            TryDeleteFile(tempPath);
+            return;
+        }
+        if (result is null)
+        {
+            TryDeleteFile(tempPath);
+            UpdateStatus();
+            return;
+        }
+        if (!result.Success)
+        {
+            TryDeleteFile(tempPath);
+            MessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UpdateStatus();
+            return;
+        }
+
+        var suggestedDir = Path.GetDirectoryName(sourcePaths[0])
+            ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        _pendingUnsavedMergeMeta[tempPath] = (suggestedDir, sourcePaths.Length, result.TotalPages);
+        OpenDocument(tempPath);
+    }
+
+    private async Task<PdfMergeResult?> MergeWithPasswordLoopAsync(IReadOnlyList<string> sourcePaths, string outputPath)
+    {
+        var passwords = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        while (true)
+        {
+            var sources = sourcePaths
+                .Select(p => new PdfMergeSource(p, passwords.GetValueOrDefault(p)))
+                .ToArray();
+            var tcs = new TaskCompletionSource<PdfMergeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_engine.MergeDocuments(sources, outputPath, res => tcs.TrySetResult(res), ex => tcs.TrySetResult(PdfMergeResult.Fail(null, PdfOpenError.Unknown, ex.Message))))
+            {
+                return PdfMergeResult.Fail(null, PdfOpenError.Unknown);
+            }
+
+            var result = await tcs.Task;
+            if (IsDisposed)
+            {
+                return null;
+            }
+            if (!result.Success
+                && result.OpenError is PdfOpenError.PasswordRequired or PdfOpenError.WrongPassword
+                && !string.IsNullOrWhiteSpace(result.FailedFilePath))
+            {
+                using var pwdDialog = new PasswordDialog(
+                    Path.GetFileName(result.FailedFilePath),
+                    wrongPassword: result.OpenError == PdfOpenError.WrongPassword);
+                if (ModalBackdrop.ShowDialog(this, pwdDialog) != DialogResult.OK)
+                {
+                    return null;
+                }
+                passwords[result.FailedFilePath] = pwdDialog.Password;
+                continue;
+            }
+            return result;
+        }
+    }
+
+    private void ScheduleTempFileDelete(string path)
+    {
+        if (!string.IsNullOrWhiteSpace(path) && !_pendingDeleteTempFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
+        {
+            _pendingDeleteTempFiles.Add(path);
+        }
+        BeginInvoke(new Action(FlushPendingTempDeletes));
+    }
+
+    private void FlushPendingTempDeletes()
+    {
+        for (var i = _pendingDeleteTempFiles.Count - 1; i >= 0; i--)
+        {
+            if (TryDeleteFile(_pendingDeleteTempFiles[i]))
+            {
+                _pendingDeleteTempFiles.RemoveAt(i);
+            }
+        }
+    }
+
+    private static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private void SaveAsDocument()
     {
         if (_document is null || _showingStartTab || string.IsNullOrWhiteSpace(_documentPath))
@@ -3171,15 +3478,24 @@ public sealed partial class MainWindow : Form
             return;
         }
 
+        var activeSession = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+            ? _sessions[_activeSessionIndex]
+            : null;
+        var isUnsavedMerge = activeSession?.IsUnsavedMerge == true;
+
         using var dialog = new SaveFileDialog
         {
-            Title = Strings.Get("SaveAsTitle"),
+            Title = Strings.Get(isUnsavedMerge ? "MergeSaveTitle" : "SaveAsTitle"),
             Filter = Strings.Get("PdfFilter"),
             DefaultExt = "pdf",
             AddExtension = true,
             OverwritePrompt = true,
-            InitialDirectory = Path.GetDirectoryName(_documentPath),
-            FileName = Path.GetFileName(_documentPath),
+            InitialDirectory = isUnsavedMerge
+                ? (activeSession!.SuggestedSaveDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+                : Path.GetDirectoryName(_documentPath),
+            FileName = isUnsavedMerge
+                ? Strings.Get("MergedFileName")
+                : Path.GetFileName(_documentPath),
         };
         if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
         {
@@ -3190,6 +3506,21 @@ public sealed partial class MainWindow : Form
         {
             if (!DocumentSaver.SaveCopy(_documentPath, dialog.FileName))
             {
+                return;
+            }
+
+            if (isUnsavedMerge && activeSession is not null)
+            {
+                var oldTemp = activeSession.TempFilePath;
+                activeSession.IsUnsavedMerge = false;
+                activeSession.DisplayTitle = null;
+                activeSession.TempFilePath = null;
+                if (oldTemp is not null)
+                {
+                    ScheduleTempFileDelete(oldTemp);
+                }
+                OpenDocument(dialog.FileName, forceReload: true);
+                UpdateStatus(Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName)));
                 return;
             }
 
@@ -3472,15 +3803,10 @@ public sealed partial class MainWindow : Form
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("ReloadDocument"), ReloadDocument, IconKind.Reload, hasDoc),
             new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc),
+            new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, true),
             new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc),
             new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc),
             new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc),
-            ContextMenuItem.Separator(),
-            BuildLanguageMenu(),
-            new ContextMenuItem(Strings.Get("Settings"), ShowSettingsDialog, IconKind.Settings)
-            {
-                InputGestureText = SettingsShortcut,
-            },
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
             ContextMenuItem.Separator(),
@@ -3544,24 +3870,6 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    /// <summary>
-    /// Language submenu built from the registry, so the six entries and their
-    /// native names come from one list instead of six hand-written items.
-    /// </summary>
-    private ContextMenuItem BuildLanguageMenu()
-    {
-        var items = new List<ContextMenuItem>(Languages.All.Count);
-        foreach (var language in Languages.All)
-        {
-            var target = language;
-            items.Add(new ContextMenuItem(
-                target.NativeName,
-                () => ApplyLanguage(target),
-                target.Equals(Strings.Current) ? IconKind.Check : IconKind.None));
-        }
-        return new ContextMenuItem(Strings.Get("Language"), null, IconKind.None, children: items);
-    }
-
     private void ApplyLanguage(Lang lang)
     {
         if (Strings.Current.Equals(lang))
@@ -3571,6 +3879,17 @@ public sealed partial class MainWindow : Form
         Strings.Current = lang;
         _settings.Language = lang.Code;
         _store.Save(_settings);
+        if (!_suppressPersistenceOnClose)
+        {
+            try
+            {
+                PdfAssociationService.RegisterExplorerMergeVerb();
+            }
+            catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
+            {
+                Core.Diagnostics.AppLog.Warn($"Explorer merge verb update failed: {ex.Message}");
+            }
+        }
         RefreshLocalization();
     }
 
@@ -3594,6 +3913,7 @@ public sealed partial class MainWindow : Form
         _matchCaseButton.AccessibleName = Strings.Get("MatchCase");
         _wholeWordButton.AccessibleName = Strings.Get("WholeWord");
         _saveAsButton.AccessibleName = Strings.Get("SaveAs");
+        _mergeButton.AccessibleName = Strings.Get("MergeDocuments");
         _printButton.AccessibleName = Strings.Get("Print");
         _settingsButton.AccessibleName = Strings.Get("Settings");
         _viewModeButton.AccessibleName = Strings.Get("ViewMode");
@@ -3879,6 +4199,10 @@ public sealed partial class MainWindow : Form
 
     private void RememberRecent(string path)
     {
+        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsavedMerge)
+        {
+            return;
+        }
         path = NormalizePath(path);
         _settings.RecentFiles.RemoveAll(p => string.Equals(NormalizePath(p), path, StringComparison.OrdinalIgnoreCase));
         _settings.RecentFiles.Insert(0, path);
@@ -3892,6 +4216,10 @@ public sealed partial class MainWindow : Form
     private void SaveViewState()
     {
         if (_documentPath is null || !_settings.RememberPagePosition)
+        {
+            return;
+        }
+        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsavedMerge)
         {
             return;
         }
@@ -4017,7 +4345,10 @@ public sealed partial class MainWindow : Form
             return;
         }
         _titleLabel.ForeColor = Theme.Text;
-        _titleLabel.Text = Path.GetFileName(_documentPath);
+        var activeDisplay = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+            ? (_sessions[_activeSessionIndex].DisplayTitle ?? Path.GetFileName(_documentPath))
+            : Path.GetFileName(_documentPath);
+        _titleLabel.Text = activeDisplay;
         PositionTitleLabel();
     }
 
@@ -5183,11 +5514,18 @@ public sealed partial class MainWindow : Form
         foreach (var session in _sessions)
         {
             _engine.CloseDocument(session.Document);
+            if (session.TempFilePath is { } tempPath)
+            {
+                _pendingDeleteTempFiles.Add(tempPath);
+            }
         }
         _sessions.Clear();
         _document = null;
         _boundsSaveTimer.Stop();
         _boundsSaveTimer.Dispose();
+        _explorerMergeTimer.Stop();
+        _explorerMergeTimer.Dispose();
+        FlushPendingTempDeletes();
         _toolTip?.Dispose();
         DisposeUpdateState();
         _trayController?.Dispose();
@@ -5349,5 +5687,13 @@ public sealed partial class MainWindow : Form
         public PageLayoutMode LayoutMode { get; set; } = PageLayoutMode.Continuous;
 
         public bool DarkPageMode { get; set; }
+
+        public bool IsUnsavedMerge { get; set; }
+
+        public string? DisplayTitle { get; set; }
+
+        public string? SuggestedSaveDirectory { get; set; }
+
+        public string? TempFilePath { get; set; }
     }
 }

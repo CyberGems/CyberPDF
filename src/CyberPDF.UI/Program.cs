@@ -23,11 +23,20 @@ internal static class Program
         // One process per session. A second launch (a double-clicked document)
         // forwards the file to the running window instead of starting a copy.
         using var singleInstance = new SingleInstance();
-        var requestedFile = args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a));
+        var isMergeLaunch = args.Any(a => a.Equals("--merge", StringComparison.OrdinalIgnoreCase));
+        var requestedFiles = args.Where(a => !a.StartsWith('-') && File.Exists(a)).ToList();
+        var requestedFile = requestedFiles.FirstOrDefault();
 
         if (!singleInstance.IsFirstInstance)
         {
-            SingleInstance.SendToRunningInstance(requestedFile);
+            if (isMergeLaunch && requestedFiles.Count > 0)
+            {
+                SingleInstance.SendMergeToRunningInstance(requestedFiles);
+            }
+            else
+            {
+                SingleInstance.SendToRunningInstance(requestedFile);
+            }
             // A reader must never leave a headless process behind: without an
             // explicit exit the WinForms runtime keeps running with no window.
             Environment.Exit(0);
@@ -74,11 +83,24 @@ internal static class Program
             Console.Error.WriteLine($"PROBE flag={window.TrayMenuProbeRequested} args=[{string.Join(", ", args)}]");
             window.SuppressPersistenceOnClose();
         }
+        if (!isAutomatedProbe)
+        {
+            try
+            {
+                PdfAssociationService.RegisterExplorerMergeVerb();
+            }
+            catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"Explorer merge verb registration skipped: {ex.Message}");
+            }
+        }
         var initial = diag
             ? DiagnosticsProbe.TargetFile(args)
             : shotPath is not null
                 ? ScreenshotProbe.TargetFile(args)
-                : requestedFile;
+                : isMergeLaunch
+                    ? null
+                    : requestedFile;
 
         if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
         {
@@ -103,7 +125,11 @@ internal static class Program
             // Restored tabs open first so a file passed on the command line is
             // opened last and wins activation.
             window.RestoreSavedSession();
-            if (initial is not null)
+            if (isMergeLaunch && requestedFiles.Count > 0 && !isAutomatedProbe)
+            {
+                window.QueueExplorerMergeFiles(requestedFiles);
+            }
+            else if (initial is not null)
             {
                 window.OpenDocument(initial);
             }
@@ -122,6 +148,12 @@ internal static class Program
                 () =>
                 {
                     window.RestoreFromSecondLaunch();
+                    window.Activate();
+                },
+                paths =>
+                {
+                    window.RestoreFromSecondLaunch();
+                    window.QueueExplorerMergeFiles(paths);
                     window.Activate();
                 });
 
@@ -162,6 +194,8 @@ internal static class Program
                     : null;
             var toolbarOverflow = args.Any(a => a.Equals("--toolbar-overflow", StringComparison.OrdinalIgnoreCase));
             var moreMenu = args.Any(a => a.Equals("--more-menu", StringComparison.OrdinalIgnoreCase));
+            var pageMenu = args.Any(a => a.Equals("--page-menu", StringComparison.OrdinalIgnoreCase));
+            var mergeDialog = args.Any(a => a.Equals("--merge-dialog", StringComparison.OrdinalIgnoreCase));
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -193,7 +227,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog);
                 window.Close();
             };
         }
