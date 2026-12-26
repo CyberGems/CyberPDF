@@ -168,11 +168,116 @@ public sealed class PdfMergeTests
     }
 
     [Fact]
-    public void PdfAssociationHelperBuildsExplorerMergeCommandAndSubkey()
+    public void PdfPageRangeParserValidatesAndNormalizesRanges()
+    {
+        var all = PdfPageRangeParser.Parse(null, 6);
+        Assert.True(all.IsValid);
+        Assert.True(all.IsAllPages);
+        Assert.Null(all.NormalizedRange);
+        Assert.Equal(6, all.SelectedPageCount);
+
+        var blank = PdfPageRangeParser.Parse("   ", 4);
+        Assert.True(blank.IsValid);
+        Assert.True(blank.IsAllPages);
+        Assert.Equal(4, blank.SelectedPageCount);
+
+        var combo = PdfPageRangeParser.Parse(" 1 - 3 , 5 , 2-2 ", 6);
+        Assert.True(combo.IsValid);
+        Assert.False(combo.IsAllPages);
+        Assert.Equal("1-3,5,2", combo.NormalizedRange);
+        Assert.Equal(5, combo.SelectedPageCount);
+
+        var unknownMax = PdfPageRangeParser.Parse("1-2, 5");
+        Assert.True(unknownMax.IsValid);
+        Assert.Equal("1-2,5", unknownMax.NormalizedRange);
+        Assert.Equal(3, unknownMax.SelectedPageCount);
+
+        var outOfRange = PdfPageRangeParser.Parse("1-7", 6);
+        Assert.False(outOfRange.IsValid);
+        Assert.Equal(PdfPageRangeError.OutOfRange, outOfRange.Error);
+
+        var singleOutOfRange = PdfPageRangeParser.Parse("9", 6);
+        Assert.False(singleOutOfRange.IsValid);
+        Assert.Equal(PdfPageRangeError.OutOfRange, singleOutOfRange.Error);
+
+        foreach (var bad in new[] { "0", "-1", "3-1", "1,,3", "1,", ",2", "1-2-3", "abc", "1-" })
+        {
+            var invalid = PdfPageRangeParser.Parse(bad, 6);
+            Assert.False(invalid.IsValid, $"Expected '{bad}' to be invalid.");
+            Assert.Equal(PdfPageRangeError.Syntax, invalid.Error);
+        }
+    }
+
+    [Fact]
+    public async Task PdfEngineMergesDocumentsWithPerFilePageRangesAndRejectsInvalidRange()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-merge-ranges-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var first = Path.Combine(tempDir, "four.pdf");
+            WriteMinimalMultiPagePdf(first, ["one", "two", "three", "four"], 595, 842);
+            var second = Path.Combine(tempDir, "two.pdf");
+            WriteMinimalMultiPagePdf(second, ["alpha", "beta"], 300, 200);
+            var output = Path.Combine(tempDir, "ranged.pdf");
+
+            using var engine = new PdfEngine(8 * 1024 * 1024);
+            var tcs = new TaskCompletionSource<PdfMergeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Assert.True(engine.MergeDocuments(
+                [new PdfMergeSource(first, PageRange: "1-2, 4"), new PdfMergeSource(second, PageRange: "2")],
+                output,
+                tcs.SetResult));
+            var result = await tcs.Task;
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Equal(4, result.TotalPages);
+            Assert.True(File.Exists(output));
+
+            var reopenedTcs = new TaskCompletionSource<PdfOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.OpenDocument(output, null, reopenedTcs.SetResult);
+            var reopened = await reopenedTcs.Task;
+            Assert.True(reopened.Success);
+            Assert.NotNull(reopened.Document);
+            Assert.Equal(4, reopened.Document!.PageCount);
+            Assert.Equal(595f, reopened.Document.GetPageSize(2).Width, 1f);
+            Assert.Equal(300f, reopened.Document.GetPageSize(3).Width, 1f);
+            Assert.Equal(200f, reopened.Document.GetPageSize(3).Height, 1f);
+            engine.CloseDocument(reopened.Document);
+
+            var badOutput = Path.Combine(tempDir, "bad-ranged.pdf");
+            var badTcs = new TaskCompletionSource<PdfMergeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.MergeDocuments([new PdfMergeSource(first, PageRange: "1-9")], badOutput, badTcs.SetResult);
+            var badResult = await badTcs.Task;
+            Assert.False(badResult.Success);
+            Assert.Equal(first, badResult.FailedFilePath);
+            Assert.Equal(PdfOpenError.InvalidFormat, badResult.OpenError);
+            Assert.False(File.Exists(badOutput));
+            Assert.Empty(Directory.GetFiles(tempDir, "*.tmp"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void PdfAssociationHelperBuildsExplorerOpenAndMergeCommandsAndSubkeys()
     {
         Assert.Equal(
             @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge",
+            PdfAssociationHelper.LegacyMergeShellSubkey);
+        Assert.Equal(
+            @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open",
+            PdfAssociationHelper.OpenShellSubkey);
+        Assert.Equal(
+            @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge",
             PdfAssociationHelper.MergeShellSubkey);
+        Assert.True(string.CompareOrdinal(PdfAssociationHelper.OpenShellSubkey, PdfAssociationHelper.MergeShellSubkey) < 0);
+        Assert.Equal(0x20, PdfAssociationHelper.CommandFlagSeparatorBefore);
+        Assert.Equal(0x40, PdfAssociationHelper.CommandFlagSeparatorAfter);
+        Assert.Equal(
+            "\"C:\\Apps\\CyberPDF.exe\" \"%1\"",
+            PdfAssociationHelper.BuildOpenCommand(@"C:\Apps\CyberPDF.exe"));
         Assert.Equal(
             "\"C:\\Apps\\CyberPDF.exe\" --merge \"%1\"",
             PdfAssociationHelper.BuildMergeCommand(@"C:\Apps\CyberPDF.exe"));
@@ -206,6 +311,7 @@ public sealed class PdfMergeTests
                             .GetField("_mergeButton", BindingFlags.Instance | BindingFlags.NonPublic)!
                             .GetValue(dialog)!;
                         Assert.False(mergeButton.Enabled);
+                        Assert.IsType<UndoableTextBox>(dialog.ActiveRangeEditorForTest);
 
                         dialog.AddFilesForTest([b]);
                         Assert.True(mergeButton.Enabled);
@@ -213,6 +319,20 @@ public sealed class PdfMergeTests
 
                         dialog.MoveItemForTest(1, -1);
                         Assert.Equal([b, a], dialog.SelectedPaths);
+
+                        dialog.ReorderItemForTest(0, 1);
+                        Assert.Equal([a, b], dialog.SelectedPaths);
+
+                        dialog.SetPageRangeForTest(0, "1");
+                        Assert.True(mergeButton.Enabled);
+                        Assert.Equal("1", dialog.SelectedSources[0].PageRange);
+
+                        dialog.SetPageRangeForTest(0, "3-1");
+                        Assert.False(mergeButton.Enabled);
+
+                        dialog.SetPageRangeForTest(0, string.Empty);
+                        Assert.True(mergeButton.Enabled);
+                        Assert.Null(dialog.SelectedSources[0].PageRange);
 
                         dialog.StartPosition = FormStartPosition.Manual;
                         dialog.Location = new Point(-4000, -4000);
@@ -224,7 +344,7 @@ public sealed class PdfMergeTests
 
                         dialog.RemoveItemForTest(0);
                         Assert.False(mergeButton.Enabled);
-                        Assert.Equal([a], dialog.SelectedPaths);
+                        Assert.Equal([b], dialog.SelectedPaths);
                         dialog.Close();
                     }
                 }

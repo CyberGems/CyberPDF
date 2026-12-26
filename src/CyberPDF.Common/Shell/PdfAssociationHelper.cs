@@ -8,7 +8,11 @@ namespace CyberPDF.Common.Shell;
 public static class PdfAssociationHelper
 {
     public const string ProgId = "CyberPDF.Document";
-    public const string MergeShellSubkey = @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge";
+    public const string LegacyMergeShellSubkey = @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge";
+    public const string OpenShellSubkey = @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open";
+    public const string MergeShellSubkey = @"Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge";
+    public const int CommandFlagSeparatorBefore = 0x20;
+    public const int CommandFlagSeparatorAfter = 0x40;
 
     public static string NormalizeExecutablePath(string? path)
     {

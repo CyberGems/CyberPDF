@@ -4,8 +4,8 @@ using CyberPDF.Core.Interop;
 
 namespace CyberPDF.Core.Documents;
 
-/// <summary>One input PDF file and its optional password for a merge operation.</summary>
-public sealed record PdfMergeSource(string FilePath, string? Password = null);
+/// <summary>One input PDF file, optional password, and optional 1-based page range for a merge operation.</summary>
+public sealed record PdfMergeSource(string FilePath, string? Password = null, string? PageRange = null);
 
 /// <summary>Result of merging one or more PDF files into a single output file.</summary>
 public sealed record PdfMergeResult(
@@ -90,13 +90,22 @@ internal static class PdfMerger
 
                 using (openResult.Document)
                 {
+                    var parsedRange = PdfPageRangeParser.Parse(source.PageRange, openResult.Document.PageCount);
+                    if (!parsedRange.IsValid)
+                    {
+                        return PdfMergeResult.Fail(
+                            source.FilePath,
+                            PdfOpenError.InvalidFormat,
+                            $"Invalid page range '{source.PageRange}' for '{Path.GetFileName(source.FilePath)}'.");
+                    }
+
                     var insertAt = PdfiumNative.FPDF_GetPageCount(destRaw);
                     if (insertAt == 0)
                     {
                         _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, openResult.Document.Handle);
                     }
 
-                    var imported = PdfiumNative.FPDF_ImportPages(destRaw, openResult.Document.Handle, null, insertAt);
+                    var imported = PdfiumNative.FPDF_ImportPages(destRaw, openResult.Document.Handle, parsedRange.NormalizedRange, insertAt);
                     if (imported == 0)
                     {
                         return PdfMergeResult.Fail(

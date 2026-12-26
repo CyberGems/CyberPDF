@@ -33,6 +33,13 @@ internal static class Program
             {
                 SingleInstance.SendMergeToRunningInstance(requestedFiles);
             }
+            else if (requestedFiles.Count > 1)
+            {
+                foreach (var file in requestedFiles)
+                {
+                    SingleInstance.SendToRunningInstance(file);
+                }
+            }
             else
             {
                 SingleInstance.SendToRunningInstance(requestedFile);
@@ -87,7 +94,7 @@ internal static class Program
         {
             try
             {
-                PdfAssociationService.RegisterExplorerMergeVerb();
+                PdfAssociationService.RegisterExplorerContextMenuVerbs();
             }
             catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
             {
@@ -128,6 +135,13 @@ internal static class Program
             if (isMergeLaunch && requestedFiles.Count > 0 && !isAutomatedProbe)
             {
                 window.QueueExplorerMergeFiles(requestedFiles);
+            }
+            else if (!isMergeLaunch && shotPath is null && !diag && requestedFiles.Count > 1)
+            {
+                foreach (var file in requestedFiles)
+                {
+                    window.OpenDocument(file);
+                }
             }
             else if (initial is not null)
             {

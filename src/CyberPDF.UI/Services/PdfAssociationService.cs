@@ -120,17 +120,18 @@ public static class PdfAssociationService
             regApps?.SetValue(RegisteredAppName, CapabilitiesSubkey);
         }
 
-        RegisterExplorerMergeVerb(exePath);
+        RegisterExplorerContextMenuVerbs(exePath);
 
         SHChangeNotify(ShcneAssocChanged, ShcnfIdList, IntPtr.Zero, IntPtr.Zero);
     }
 
     /// <summary>
-    /// Registers or refreshes the localized Windows Explorer right-click verb
-    /// (<c>Merge with CyberPDF</c>) under HKCU. Skips non-app hosts such as
+    /// Registers or refreshes the grouped localized Windows Explorer context
+    /// menu verbs (<c>Open with CyberPDF</c> and <c>Merge with CyberPDF</c>)
+    /// under HKCU with separator markers. Skips non-app hosts such as
     /// <c>testhost.exe</c> so automated tests never touch the user's registry.
     /// </summary>
-    public static void RegisterExplorerMergeVerb(string? executablePath = null)
+    public static void RegisterExplorerContextMenuVerbs(string? executablePath = null)
     {
         var exePath = PdfAssociationHelper.NormalizeExecutablePath(executablePath ?? Environment.ProcessPath);
         if (string.IsNullOrEmpty(exePath)
@@ -139,15 +140,36 @@ public static class PdfAssociationService
             return;
         }
 
-        var label = Strings.Get("ExplorerMergePdf");
-        using (var verbKey = Registry.CurrentUser.CreateSubKey(PdfAssociationHelper.MergeShellSubkey))
-        {
-            verbKey?.SetValue(string.Empty, label);
-            verbKey?.SetValue("MUIVerb", label);
-            verbKey?.SetValue("Icon", PdfAssociationHelper.BuildDefaultIconValue(exePath));
-            verbKey?.SetValue("MultiSelectModel", "Player");
+        // Remove the legacy single-verb key so Explorer never shows duplicates.
+        Registry.CurrentUser.DeleteSubKeyTree(PdfAssociationHelper.LegacyMergeShellSubkey, throwOnMissingSubKey: false);
 
-            using var cmdKey = verbKey?.CreateSubKey("command");
+        var iconValue = PdfAssociationHelper.BuildDefaultIconValue(exePath);
+
+        var openLabel = Strings.Get("ExplorerOpenPdf");
+        using (var openKey = Registry.CurrentUser.CreateSubKey(PdfAssociationHelper.OpenShellSubkey))
+        {
+            openKey?.SetValue(string.Empty, openLabel);
+            openKey?.SetValue("MUIVerb", openLabel);
+            openKey?.SetValue("Icon", iconValue);
+            openKey?.SetValue("MultiSelectModel", "Player");
+            openKey?.SetValue("SeparatorBefore", string.Empty, RegistryValueKind.String);
+            openKey?.SetValue("CommandFlags", PdfAssociationHelper.CommandFlagSeparatorBefore, RegistryValueKind.DWord);
+
+            using var cmdKey = openKey?.CreateSubKey("command");
+            cmdKey?.SetValue(string.Empty, PdfAssociationHelper.BuildOpenCommand(exePath));
+        }
+
+        var mergeLabel = Strings.Get("ExplorerMergePdf");
+        using (var mergeKey = Registry.CurrentUser.CreateSubKey(PdfAssociationHelper.MergeShellSubkey))
+        {
+            mergeKey?.SetValue(string.Empty, mergeLabel);
+            mergeKey?.SetValue("MUIVerb", mergeLabel);
+            mergeKey?.SetValue("Icon", iconValue);
+            mergeKey?.SetValue("MultiSelectModel", "Player");
+            mergeKey?.SetValue("SeparatorAfter", string.Empty, RegistryValueKind.String);
+            mergeKey?.SetValue("CommandFlags", PdfAssociationHelper.CommandFlagSeparatorAfter, RegistryValueKind.DWord);
+
+            using var cmdKey = mergeKey?.CreateSubKey("command");
             cmdKey?.SetValue(string.Empty, PdfAssociationHelper.BuildMergeCommand(exePath));
         }
 

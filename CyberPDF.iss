@@ -66,6 +66,7 @@ english.AssocPdf=Set CyberPDF as the default PDF reader
 english.AssocHint=.pdf files will be registered to CyberPDF. If another reader is currently pinned, Windows Default Apps opens at the end so you can confirm in one click.
 english.DesktopShortcut=Create a desktop shortcut
 english.CloseBeforeUninstall=CyberPDF is still running. Close it and click Retry.
+english.ExplorerOpenPdf=Open with CyberPDF
 english.ExplorerMergePdf=Merge with CyberPDF
 
 spanish.AssocGroup=Lector predeterminado y asociación de archivos:
@@ -73,6 +74,7 @@ spanish.AssocPdf=Establecer CyberPDF como lector de PDF predeterminado
 spanish.AssocHint=Los archivos .pdf se asociarán a CyberPDF. Si Windows tiene fijado otro lector, se abrirá Aplicaciones predeterminadas al finalizar para confirmarlo en un clic.
 spanish.DesktopShortcut=Crear un acceso directo en el escritorio
 spanish.CloseBeforeUninstall=CyberPDF sigue abierto. Ciérralo y haz clic en Reintentar.
+spanish.ExplorerOpenPdf=Abrir con CyberPDF
 spanish.ExplorerMergePdf=Combinar con CyberPDF
 
 german.AssocGroup=Standard-Reader und Dateizuordnung:
@@ -80,6 +82,7 @@ german.AssocPdf=CyberPDF als Standard-PDF-Reader festlegen
 german.AssocHint=.pdf-Dateien werden CyberPDF zugeordnet. Ist bereits ein anderer Reader festgelegt, öffnet sich am Ende die Windows-Standardapps, damit du es mit einem Klick bestätigen kannst.
 german.DesktopShortcut=Verknüpfung auf dem Desktop erstellen
 german.CloseBeforeUninstall=CyberPDF läuft noch. Schließe es und klicke auf Wiederholen.
+german.ExplorerOpenPdf=Mit CyberPDF öffnen
 german.ExplorerMergePdf=Mit CyberPDF zusammenführen
 
 french.AssocGroup=Lecteur par défaut et association de fichiers :
@@ -87,6 +90,7 @@ french.AssocPdf=Définir CyberPDF comme lecteur PDF par défaut
 french.AssocHint=Les fichiers .pdf seront associés à CyberPDF. Si un autre lecteur est épinglé, les applications par défaut de Windows s'ouvrent à la fin pour vous laisser confirmer en un clic.
 french.DesktopShortcut=Créer un raccourci sur le bureau
 french.CloseBeforeUninstall=CyberPDF est toujours en cours d'exécution. Fermez-le puis cliquez sur Réessayer.
+french.ExplorerOpenPdf=Ouvrir avec CyberPDF
 french.ExplorerMergePdf=Fusionner avec CyberPDF
 
 italian.AssocGroup=Lettore predefinito e associazione file:
@@ -94,6 +98,7 @@ italian.AssocPdf=Imposta CyberPDF come lettore PDF predefinito
 italian.AssocHint=I file .pdf verranno associati a CyberPDF. Se un altro lettore è già impostato, al termine si apriranno le app predefinite di Windows per confermare con un clic.
 italian.DesktopShortcut=Crea un collegamento sul desktop
 italian.CloseBeforeUninstall=CyberPDF è ancora in esecuzione. Chiudilo e fai clic su Riprova.
+italian.ExplorerOpenPdf=Apri con CyberPDF
 italian.ExplorerMergePdf=Unisci con CyberPDF
 
 brazilianportuguese.AssocGroup=Leitor padrão e associação de arquivos:
@@ -101,6 +106,7 @@ brazilianportuguese.AssocPdf=Definir o CyberPDF como leitor de PDF padrão
 brazilianportuguese.AssocHint=Os arquivos .pdf serão associados ao CyberPDF. Se outro leitor estiver fixado no momento, os Aplicativos padrão do Windows serão abertos ao final para você confirmar com um clique.
 brazilianportuguese.DesktopShortcut=Criar um atalho na área de trabalho
 brazilianportuguese.CloseBeforeUninstall=O CyberPDF ainda está em execução. Feche-o e clique em Tentar novamente.
+brazilianportuguese.ExplorerOpenPdf=Abrir com o CyberPDF
 brazilianportuguese.ExplorerMergePdf=Combinar com CyberPDF
 
 [Tasks]
@@ -146,11 +152,21 @@ Root: HKCU; Subkey: "Software\CyberGems\CyberPDF\Capabilities"; ValueType: strin
 Root: HKCU; Subkey: "Software\CyberGems\CyberPDF\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{#AppDescription}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\CyberGems\CyberPDF\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "CyberPDF.Document"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\CyberGems\CyberPDF\Capabilities"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge"; ValueType: string; ValueData: "{cm:ExplorerMergePdf}"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ExplorerMergePdf}"
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge\command"; ValueType: string; ValueData: """{app}\{#AppExeName}"" --merge ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.Merge"; Flags: dontcreatekey deletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: string; ValueData: "{cm:ExplorerOpenPdf}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ExplorerOpenPdf}"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: string; ValueName: "SeparatorBefore"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open"; ValueType: dword; ValueName: "CommandFlags"; ValueData: "32"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.01.Open\command"; ValueType: string; ValueData: """{app}\{#AppExeName}"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: string; ValueData: "{cm:ExplorerMergePdf}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ExplorerMergePdf}"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: string; ValueName: "SeparatorAfter"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge"; ValueType: dword; ValueName: "CommandFlags"; ValueData: "64"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\CyberPDF.02.Merge\command"; ValueType: string; ValueData: """{app}\{#AppExeName}"" --merge ""%1"""
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
