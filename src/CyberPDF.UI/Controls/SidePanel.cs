@@ -60,6 +60,12 @@ public sealed class SidePanel : Control
     private int _hoverBookmark = -1;
     private bool _hoverBookmarkDelete;
     private int _hoverTab = -1;
+    private int _dragCandidatePage = -1;
+    private int _draggingPage = -1;
+    private int _dropInsertIndex = -1;
+    private Point _dragStartPoint;
+    private int _dragPointerY;
+    private readonly System.Windows.Forms.Timer _dragAutoScrollTimer = new() { Interval = 24 };
 
     public SidePanel(PdfEngine engine)
     {
@@ -89,6 +95,7 @@ public sealed class SidePanel : Control
             Invalidate();
         };
         _smoothTimer.Tick += OnSmoothScrollTick;
+        _dragAutoScrollTimer.Tick += OnDragAutoScrollTick;
         Controls.Add(_scroll);
         LayoutScrollBar();
 
@@ -139,6 +146,17 @@ public sealed class SidePanel : Control
     /// <summary>Raised when the user renames a personal bookmark inline.</summary>
     public event EventHandler<(int PageIndex, string NewLabel)>? PersonalBookmarkRenameRequested;
 
+    /// <summary>Raised when the user drags a thumbnail to reorder pages in the document.</summary>
+    public event EventHandler<(int FromPage, int ToPage)>? PageReorderRequested;
+
+    internal bool IsDraggingPage => _draggingPage >= 0;
+
+    internal int ScrollValue
+    {
+        get => _scroll.Value;
+        set => ApplyScrollValue(value, syncSmooth: true);
+    }
+
     public int Mode => _mode;
 
     public int BookmarkCount => _bookmarks.Count + _personalBookmarks.Count;
@@ -152,6 +170,7 @@ public sealed class SidePanel : Control
             return;
         }
         CancelRenamePersonalBookmark();
+        FinishPageDrag(commit: false);
         _mode = mode == 0 ? 0 : 1;
         _smooth.Sync(0);
         _smoothTimer.Stop();
@@ -164,6 +183,7 @@ public sealed class SidePanel : Control
     public void SetDocument(PdfDocument? document)
     {
         CancelRenamePersonalBookmark();
+        FinishPageDrag(commit: false);
         _document = document;
         _bookmarks.Clear();
         _personalBookmarks.Clear();
@@ -712,11 +732,17 @@ public sealed class SidePanel : Control
             }
 
             var selected = slot.PageIndex == _currentPage;
-            var hovered = slot.PageIndex == _hoverIndex && !selected;
-            var frameColor = selected ? Theme.Accent : hovered ? Theme.BorderStrong : Theme.Border;
-            using (var pen = new Pen(frameColor, selected ? 2f : 1f))
+            var isDragged = slot.PageIndex == _draggingPage;
+            var hovered = slot.PageIndex == _hoverIndex && !selected && _draggingPage < 0;
+            var frameColor = isDragged || selected ? Theme.Accent : hovered ? Theme.BorderStrong : Theme.Border;
+            using (var pen = new Pen(frameColor, isDragged || selected ? 2f : 1f))
             {
                 g.DrawRectangle(pen, paper);
+            }
+            if (isDragged)
+            {
+                using var veil = new SolidBrush(Color.FromArgb(95, Theme.Surface));
+                g.FillRectangle(veil, paper);
             }
 
             if (_personalBookmarkPages.Contains(slot.PageIndex))
@@ -731,6 +757,22 @@ public sealed class SidePanel : Control
                 font,
                 selected ? Theme.Text : Theme.TextMuted,
                 new Rectangle(left, rowTop + slot.Height, ThumbWidth, LabelHeight));
+        }
+
+        if (_draggingPage >= 0 && _dropInsertIndex >= 0
+            && _dropInsertIndex != _draggingPage && _dropInsertIndex != _draggingPage + 1)
+        {
+            var barY = Math.Clamp(InsertBarY(_dropInsertIndex), TabHeight + 2, Math.Max(TabHeight + 2, Height - 4));
+            var barLeft = Math.Max(6, (Width - SplitterWidth - ScrollReserve - ThumbWidth) / 2 - 4);
+            var barRight = Math.Min(Width - SplitterWidth - ScrollReserve - 6, barLeft + ThumbWidth + 8);
+            if (barRight > barLeft + 12)
+            {
+                using var barPen = new Pen(Theme.Accent, 2f);
+                g.DrawLine(barPen, barLeft + 3, barY, barRight - 3, barY);
+                using var dotBrush = new SolidBrush(Theme.Accent);
+                g.FillEllipse(dotBrush, barLeft, barY - 3, 6, 6);
+                g.FillEllipse(dotBrush, barRight - 6, barY - 3, 6, 6);
+            }
         }
     }
 
@@ -1002,9 +1044,17 @@ public sealed class SidePanel : Control
         var page = PageAt(e.Location);
         if (page >= 0)
         {
-            _currentPage = page;
-            Invalidate();
-            PageRequested?.Invoke(this, page);
+            if (_thumbnails.Count >= 2)
+            {
+                _dragCandidatePage = page;
+                _dragStartPoint = e.Location;
+            }
+            else
+            {
+                _currentPage = page;
+                Invalidate();
+                PageRequested?.Invoke(this, page);
+            }
         }
     }
 
@@ -1039,6 +1089,33 @@ public sealed class SidePanel : Control
         {
             var now = PointToScreen(new Point(e.X, 0)).X;
             ResizeRequested?.Invoke(this, _resizeStartWidth + (now - _resizeStartX));
+            return;
+        }
+
+        if (_dragCandidatePage >= 0 && (e.Button & MouseButtons.Left) != 0 && _draggingPage < 0)
+        {
+            if (Math.Abs(e.Y - _dragStartPoint.Y) >= 6 || Math.Abs(e.X - _dragStartPoint.X) >= 6)
+            {
+                _draggingPage = _dragCandidatePage;
+                _dragPointerY = e.Y;
+                _dropInsertIndex = ComputeDropInsertIndex(e.Y);
+                Capture = true;
+                Cursor = Cursors.SizeNS;
+                _dragAutoScrollTimer.Start();
+                Invalidate();
+            }
+            return;
+        }
+
+        if (_draggingPage >= 0)
+        {
+            _dragPointerY = e.Y;
+            var nextInsert = ComputeDropInsertIndex(e.Y);
+            if (nextInsert != _dropInsertIndex)
+            {
+                _dropInsertIndex = nextInsert;
+                Invalidate();
+            }
             return;
         }
 
@@ -1116,7 +1193,134 @@ public sealed class SidePanel : Control
             Capture = false;
             Cursor = Cursors.Default;
             ResizeCompleted?.Invoke(this, EventArgs.Empty);
+            return;
         }
+
+        if (_draggingPage >= 0)
+        {
+            FinishPageDrag(commit: e.Button == MouseButtons.Left);
+            return;
+        }
+
+        if (_dragCandidatePage >= 0 && e.Button == MouseButtons.Left)
+        {
+            var clickedPage = _dragCandidatePage;
+            _dragCandidatePage = -1;
+            var hitPage = PageAt(e.Location);
+            if (hitPage == clickedPage)
+            {
+                _currentPage = clickedPage;
+                Invalidate();
+                PageRequested?.Invoke(this, clickedPage);
+            }
+        }
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture && _draggingPage >= 0)
+        {
+            FinishPageDrag(commit: false);
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (_draggingPage >= 0 && e.KeyCode == Keys.Escape)
+        {
+            FinishPageDrag(commit: false);
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    private void OnDragAutoScrollTick(object? sender, EventArgs e)
+    {
+        if (_draggingPage < 0 || !_scroll.Visible || IsDisposed)
+        {
+            _dragAutoScrollTimer.Stop();
+            return;
+        }
+
+        const int edgeZone = 28;
+        var delta = 0;
+        if (_dragPointerY < TabHeight + edgeZone)
+        {
+            delta = -10;
+        }
+        else if (_dragPointerY > Height - edgeZone)
+        {
+            delta = 10;
+        }
+
+        if (delta == 0)
+        {
+            return;
+        }
+
+        var prev = _scroll.Value;
+        ApplyScrollValue(prev + delta, syncSmooth: true);
+        if (_scroll.Value != prev)
+        {
+            _dropInsertIndex = ComputeDropInsertIndex(_dragPointerY);
+            Invalidate();
+        }
+    }
+
+    private void FinishPageDrag(bool commit)
+    {
+        var from = _draggingPage;
+        var insertAt = _dropInsertIndex;
+        _dragCandidatePage = -1;
+        _draggingPage = -1;
+        _dropInsertIndex = -1;
+        _dragAutoScrollTimer.Stop();
+        if (Capture)
+        {
+            Capture = false;
+        }
+        if (Cursor == Cursors.SizeNS)
+        {
+            Cursor = Cursors.Default;
+        }
+        Invalidate();
+
+        if (commit && from >= 0 && insertAt >= 0 && insertAt <= _thumbnails.Count)
+        {
+            var target = insertAt > from ? insertAt - 1 : insertAt;
+            if (target != from && target >= 0 && target < _thumbnails.Count)
+            {
+                PageReorderRequested?.Invoke(this, (from, target));
+            }
+        }
+    }
+
+    private int ComputeDropInsertIndex(int pointerY)
+    {
+        var top = TabHeight - _scroll.Value;
+        for (var i = 0; i < _thumbnails.Count; i++)
+        {
+            var rowHeight = _thumbnails[i].Height + LabelHeight + ThumbMargin;
+            var midY = top + rowHeight / 2;
+            if (pointerY < midY)
+            {
+                return i;
+            }
+            top += rowHeight;
+        }
+        return _thumbnails.Count;
+    }
+
+    private int InsertBarY(int insertIndex)
+    {
+        var top = TabHeight - _scroll.Value;
+        for (var i = 0; i < insertIndex && i < _thumbnails.Count; i++)
+        {
+            top += _thumbnails[i].Height + LabelHeight + ThumbMargin;
+        }
+        return top + ThumbMargin / 2;
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -1217,7 +1421,7 @@ public sealed class SidePanel : Control
         {
             var rowTop = top + ThumbMargin;
             var rowHeight = slot.Height + LabelHeight + ThumbMargin;
-            if (location.Y >= rowTop && location.Y <= rowTop + slot.Height)
+            if (location.Y >= rowTop && location.Y <= rowTop + slot.Height + LabelHeight)
             {
                 return slot.PageIndex;
             }
@@ -1236,6 +1440,8 @@ public sealed class SidePanel : Control
         {
             _smoothTimer.Stop();
             _smoothTimer.Dispose();
+            _dragAutoScrollTimer.Stop();
+            _dragAutoScrollTimer.Dispose();
             ClearThumbnails();
         }
         base.Dispose(disposing);

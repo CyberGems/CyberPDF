@@ -364,5 +364,13 @@
   "MergeError": "Impossibile unire i file PDF selezionati.",
   "MergeCompletedStatus": "Uniti {0} file ({1} pagine) in {2}.",
   "MergedReadyToSaveStatus": "Uniti {0} file ({1} pagine). Premi Ctrl+S per salvare.",
-  "TabUnsavedTag": "Non salvato"
+  "TabUnsavedTag": "Non salvato",
+  "UnsavedCloseTitle": "Modifiche non salvate",
+  "UnsavedCloseSingleDesc": "«{0}» non è ancora stato salvato. Salvare prima di chiudere?",
+  "UnsavedCloseManyDesc": "{0} schede contengono modifiche non salvate. Salvare prima di chiudere?",
+  "UnsavedSaveButton": "Salva...",
+  "UnsavedDiscardButton": "Scarta",
+  "UnsavedDiscardAllButton": "Scarta tutto",
+  "PageReorderedStatus": "Pagina {0} spostata in posizione {1}. Premi Ctrl+S per salvare.",
+  "PageReorderError": "Impossibile riordinare le pagine di questo PDF."
 }

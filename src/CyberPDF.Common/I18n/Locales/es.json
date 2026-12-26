@@ -364,5 +364,13 @@
   "MergeError": "No se pudieron combinar los archivos PDF seleccionados.",
   "MergeCompletedStatus": "Se combinaron {0} archivos ({1} páginas) en {2}.",
   "MergedReadyToSaveStatus": "Se combinaron {0} archivos ({1} páginas). Pulsa Ctrl+S para guardar.",
-  "TabUnsavedTag": "Sin guardar"
+  "TabUnsavedTag": "Sin guardar",
+  "UnsavedCloseTitle": "Cambios sin guardar",
+  "UnsavedCloseSingleDesc": "«{0}» aún no se ha guardado. ¿Quieres guardarlo antes de cerrar?",
+  "UnsavedCloseManyDesc": "Hay {0} pestañas con cambios sin guardar. ¿Quieres guardarlas antes de cerrar?",
+  "UnsavedSaveButton": "Guardar...",
+  "UnsavedDiscardButton": "Descartar",
+  "UnsavedDiscardAllButton": "Descartar todo",
+  "PageReorderedStatus": "Se movió la página {0} a la posición {1}. Pulsa Ctrl+S para guardar.",
+  "PageReorderError": "No se pudieron reordenar las páginas de este PDF."
 }
