@@ -16,6 +16,13 @@ public static class Icons
             return;
         }
 
+        // Premium toolbar and chrome icons are authored on a Lucide-grade
+        // 24x24 optical viewbox with rounded joins and balanced stroke weight.
+        if (TryDrawLucide24(g, kind, bounds, color, stroke))
+        {
+            return;
+        }
+
         using var pen = new Pen(color, stroke)
         {
             StartCap = LineCap.Round,
@@ -591,6 +598,448 @@ public static class Icons
         }
 
         g.Restore(state);
+    }
+
+    private static bool TryDrawLucide24(Graphics g, IconKind kind, Rectangle bounds, Color color, float stroke)
+    {
+        switch (kind)
+        {
+            case IconKind.Open:
+            case IconKind.SidePanel:
+            case IconKind.ZoomIn:
+            case IconKind.ZoomOut:
+            case IconKind.FitWidth:
+            case IconKind.FitPage:
+            case IconKind.SinglePage:
+            case IconKind.ContinuousPage:
+            case IconKind.TwoPages:
+            case IconKind.InvertColors:
+            case IconKind.RotateLeft:
+            case IconKind.RotateRight:
+            case IconKind.Hand:
+            case IconKind.TextCursor:
+            case IconKind.Copy:
+            case IconKind.Highlight:
+            case IconKind.Bookmark:
+            case IconKind.BookmarkFilled:
+            case IconKind.Search:
+            case IconKind.Save:
+            case IconKind.Print:
+            case IconKind.Settings:
+            case IconKind.ThemeDefault:
+            case IconKind.ThemeGray:
+            case IconKind.ThemeLight:
+                break;
+            default:
+                return false;
+        }
+
+        var stroke24 = Math.Max(1.35f, stroke * 1.28f);
+        using var pen = new Pen(color, stroke24)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round,
+        };
+        using var thinPen = new Pen(color, Math.Max(1.1f, stroke24 * 0.85f))
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round,
+        };
+        using var brush = new SolidBrush(color);
+
+        var state = g.Save();
+        g.TranslateTransform(bounds.X, bounds.Y);
+        g.ScaleTransform(bounds.Width / 24f, bounds.Height / 24f);
+
+        switch (kind)
+        {
+            case IconKind.Open:
+            {
+                // Lucide folder-open: rounded back tab with open tilted flap.
+                using var path = new GraphicsPath();
+                path.AddArc(2.5f, 4.5f, 4f, 4f, 180f, 90f);
+                path.AddLine(4.5f, 4.5f, 8.6f, 4.5f);
+                path.AddBezier(9.5f, 4.5f, 10f, 4.8f, 10.6f, 5.5f, 11.4f, 6.6f);
+                path.AddLine(11.4f, 6.6f, 18.2f, 6.6f);
+                path.AddArc(16.2f, 6.6f, 3.8f, 3.8f, 270f, 90f);
+                path.AddLine(20f, 8.5f, 20f, 10.6f);
+                g.DrawPath(pen, path);
+
+                using var flap = new GraphicsPath();
+                flap.AddLine(2.5f, 18.0f, 2.5f, 6.5f);
+                g.DrawPath(pen, flap);
+
+                using var front = new GraphicsPath();
+                front.AddBezier(2.6f, 18.4f, 2.8f, 19.3f, 3.6f, 19.6f, 4.6f, 19.6f);
+                front.AddLine(4.6f, 19.6f, 17.8f, 19.6f);
+                front.AddBezier(18.8f, 19.6f, 19.6f, 19.0f, 19.9f, 18.1f, 21.5f, 12.6f);
+                front.AddBezier(21.8f, 11.5f, 21.1f, 10.6f, 20.0f, 10.6f, 19.0f, 10.6f);
+                front.AddLine(19.0f, 10.6f, 6.8f, 10.6f);
+                front.AddBezier(5.7f, 10.6f, 4.9f, 11.2f, 4.6f, 12.1f, 2.6f, 18.4f);
+                front.CloseFigure();
+                g.DrawPath(pen, front);
+                break;
+            }
+
+            case IconKind.SidePanel:
+            {
+                DrawRoundedRect(g, pen, 3f, 3.5f, 18f, 17f, 2.8f);
+                g.DrawLine(pen, 9.2f, 3.5f, 9.2f, 20.5f);
+                g.DrawLine(thinPen, 5.4f, 8.2f, 7.0f, 8.2f);
+                g.DrawLine(thinPen, 5.4f, 11.8f, 7.0f, 11.8f);
+                g.DrawLine(thinPen, 5.4f, 15.4f, 7.0f, 15.4f);
+                break;
+            }
+
+            case IconKind.ZoomIn:
+                g.DrawEllipse(pen, 3f, 3f, 14f, 14f);
+                g.DrawLine(pen, 15.1f, 15.1f, 21f, 21f);
+                g.DrawLine(pen, 7f, 10f, 13f, 10f);
+                g.DrawLine(pen, 10f, 7f, 10f, 13f);
+                break;
+
+            case IconKind.ZoomOut:
+                g.DrawEllipse(pen, 3f, 3f, 14f, 14f);
+                g.DrawLine(pen, 15.1f, 15.1f, 21f, 21f);
+                g.DrawLine(pen, 7f, 10f, 13f, 10f);
+                break;
+
+            case IconKind.FitWidth:
+                g.DrawLine(pen, 3f, 5f, 3f, 19f);
+                g.DrawLine(pen, 21f, 5f, 21f, 19f);
+                g.DrawLine(pen, 6.8f, 12f, 17.2f, 12f);
+                g.DrawLines(pen, [new PointF(9.6f, 9.2f), new PointF(6.8f, 12f), new PointF(9.6f, 14.8f)]);
+                g.DrawLines(pen, [new PointF(14.4f, 9.2f), new PointF(17.2f, 12f), new PointF(14.4f, 14.8f)]);
+                break;
+
+            case IconKind.FitPage:
+            {
+                // Rounded corner brackets framing a centered mini page.
+                DrawCornerBracket(g, pen, 3f, 7.6f, 3f, 3f, 7.6f, 3f);
+                DrawCornerBracket(g, pen, 16.4f, 3f, 21f, 3f, 21f, 7.6f);
+                DrawCornerBracket(g, pen, 3f, 16.4f, 3f, 21f, 7.6f, 21f);
+                DrawCornerBracket(g, pen, 16.4f, 21f, 21f, 21f, 21f, 16.4f);
+                DrawRoundedRect(g, pen, 8.2f, 6.4f, 7.6f, 11.2f, 1.6f);
+                break;
+            }
+
+            case IconKind.SinglePage:
+                DrawRoundedRect(g, pen, 5f, 2.5f, 14f, 19f, 2.4f);
+                g.DrawLine(thinPen, 8.6f, 8.0f, 15.4f, 8.0f);
+                g.DrawLine(thinPen, 8.6f, 12.0f, 15.4f, 12.0f);
+                g.DrawLine(thinPen, 8.6f, 16.0f, 12.8f, 16.0f);
+                break;
+
+            case IconKind.ContinuousPage:
+                DrawRoundedRect(g, pen, 5.5f, 2.4f, 13f, 8.2f, 2.0f);
+                g.DrawLine(thinPen, 9.0f, 6.5f, 15.0f, 6.5f);
+                DrawRoundedRect(g, pen, 5.5f, 13.4f, 13f, 8.2f, 2.0f);
+                g.DrawLine(thinPen, 9.0f, 17.5f, 15.0f, 17.5f);
+                break;
+
+            case IconKind.TwoPages:
+                DrawRoundedRect(g, pen, 2.4f, 4.0f, 8.2f, 16.0f, 2.0f);
+                g.DrawLine(thinPen, 4.8f, 9.0f, 8.2f, 9.0f);
+                g.DrawLine(thinPen, 4.8f, 13.0f, 8.2f, 13.0f);
+                DrawRoundedRect(g, pen, 13.4f, 4.0f, 8.2f, 16.0f, 2.0f);
+                g.DrawLine(thinPen, 15.8f, 9.0f, 19.2f, 9.0f);
+                g.DrawLine(thinPen, 15.8f, 13.0f, 19.2f, 13.0f);
+                break;
+
+            case IconKind.InvertColors:
+            {
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                using var half = new GraphicsPath();
+                half.AddArc(3.9f, 3.9f, 16.2f, 16.2f, -90f, 180f);
+                half.CloseFigure();
+                g.FillPath(brush, half);
+                break;
+            }
+
+            case IconKind.RotateLeft:
+                g.DrawArc(pen, 4f, 4f, 16f, 16f, -148f, -270f);
+                g.DrawLines(pen, [new PointF(3.2f, 4.8f), new PointF(4.4f, 9.2f), new PointF(8.8f, 8.0f)]);
+                break;
+
+            case IconKind.RotateRight:
+                g.DrawArc(pen, 4f, 4f, 16f, 16f, -32f, 270f);
+                g.DrawLines(pen, [new PointF(20.8f, 4.8f), new PointF(19.6f, 9.2f), new PointF(15.2f, 8.0f)]);
+                break;
+
+            case IconKind.Hand:
+            {
+                // Smooth Lucide hand: four rounded capsule fingers, curved thumb, and palm.
+                using var hand = new GraphicsPath();
+                // Left wrist & thumb
+                hand.AddBezier(7.8f, 15.4f, 6.2f, 13.8f, 4.9f, 12.2f, 3.6f, 10.6f);
+                hand.AddBezier(2.8f, 9.6f, 3.6f, 8.2f, 5.2f, 8.6f, 6.2f, 9.8f);
+                hand.AddLine(6.2f, 9.8f, 7.6f, 11.4f);
+                // Index finger
+                hand.AddLine(7.6f, 11.4f, 7.6f, 5.2f);
+                hand.AddArc(7.6f, 3.6f, 3.0f, 3.0f, 180f, 180f);
+                hand.AddLine(10.6f, 5.2f, 10.6f, 10.4f);
+                // Middle finger
+                hand.AddLine(10.6f, 10.4f, 10.6f, 3.9f);
+                hand.AddArc(10.6f, 2.3f, 3.0f, 3.0f, 180f, 180f);
+                hand.AddLine(13.6f, 3.9f, 13.6f, 10.4f);
+                // Ring finger
+                hand.AddLine(13.6f, 10.4f, 13.6f, 5.0f);
+                hand.AddArc(13.6f, 3.4f, 3.0f, 3.0f, 180f, 180f);
+                hand.AddLine(16.6f, 5.0f, 16.6f, 11.0f);
+                // Pinky finger
+                hand.AddLine(16.6f, 11.0f, 16.6f, 7.6f);
+                hand.AddArc(16.6f, 6.1f, 2.8f, 2.8f, 180f, 180f);
+                hand.AddLine(19.4f, 7.6f, 19.4f, 14.5f);
+                // Rounded palm base
+                hand.AddBezier(19.4f, 14.5f, 19.4f, 19.8f, 12.2f, 21.8f, 8.6f, 18.8f);
+                hand.AddLine(8.6f, 18.8f, 7.8f, 15.4f);
+                g.DrawPath(pen, hand);
+                break;
+            }
+
+            case IconKind.TextCursor:
+            {
+                // Sleek Lucide text-cursor I-beam with graceful curved serifs.
+                using var left = new GraphicsPath();
+                left.AddBezier(8.2f, 4.0f, 10.4f, 4.0f, 12.0f, 5.2f, 12.0f, 7.2f);
+                left.AddLine(12.0f, 7.2f, 12.0f, 16.8f);
+                left.AddBezier(12.0f, 18.8f, 10.4f, 20.0f, 8.2f, 20.0f, 8.2f, 20.0f);
+                g.DrawPath(pen, left);
+
+                using var right = new GraphicsPath();
+                right.AddBezier(15.8f, 4.0f, 13.6f, 4.0f, 12.0f, 5.2f, 12.0f, 7.2f);
+                g.DrawPath(pen, right);
+
+                using var rightBottom = new GraphicsPath();
+                rightBottom.AddBezier(12.0f, 16.8f, 12.0f, 18.8f, 13.6f, 20.0f, 15.8f, 20.0f);
+                g.DrawPath(pen, rightBottom);
+
+                g.DrawLine(pen, 9.2f, 12.0f, 14.8f, 12.0f);
+                break;
+            }
+
+            case IconKind.Copy:
+            {
+                DrawRoundedRect(g, pen, 8.5f, 8.5f, 12.5f, 12.5f, 2.4f);
+                using var rear = new GraphicsPath();
+                rear.AddLine(6.2f, 15.5f, 5.4f, 15.5f);
+                rear.AddArc(3f, 10.7f, 4.8f, 4.8f, 90f, 90f);
+                rear.AddLine(3f, 13.1f, 3f, 5.4f);
+                rear.AddArc(3f, 3f, 4.8f, 4.8f, 180f, 90f);
+                rear.AddLine(5.4f, 3f, 13.1f, 3f);
+                rear.AddArc(10.7f, 3f, 4.8f, 4.8f, 270f, 90f);
+                rear.AddLine(15.5f, 5.4f, 15.5f, 6.2f);
+                g.DrawPath(pen, rear);
+                break;
+            }
+
+            case IconKind.Highlight:
+            {
+                // Sleek angled highlighter body + beveled chisel tip.
+                using var body = new GraphicsPath();
+                body.AddBezier(14.5f, 3.3f, 15.6f, 2.3f, 17.0f, 2.3f, 18.0f, 3.3f);
+                body.AddLine(18.0f, 3.3f, 20.7f, 6.0f);
+                body.AddBezier(20.7f, 6.0f, 21.7f, 7.0f, 21.7f, 8.4f, 20.7f, 9.5f);
+                body.AddLine(20.7f, 9.5f, 12.2f, 18.0f);
+                body.AddLine(12.2f, 18.0f, 6.0f, 11.8f);
+                body.CloseFigure();
+                g.DrawPath(pen, body);
+
+                using var tip = new GraphicsPath();
+                tip.AddLine(6.8f, 12.6f, 4.2f, 15.2f);
+                tip.AddLine(4.2f, 15.2f, 3.0f, 20.8f);
+                tip.AddLine(3.0f, 20.8f, 8.8f, 19.6f);
+                tip.AddLine(8.8f, 19.6f, 11.4f, 17.0f);
+                g.DrawPath(pen, tip);
+
+                g.DrawLine(thinPen, 12.2f, 6.2f, 17.8f, 11.8f);
+                break;
+            }
+
+            case IconKind.Bookmark:
+            case IconKind.BookmarkFilled:
+            {
+                using var bm = new GraphicsPath();
+                bm.AddArc(5.2f, 3.0f, 4.4f, 4.4f, 180f, 90f);
+                bm.AddLine(7.4f, 3.0f, 16.6f, 3.0f);
+                bm.AddArc(14.4f, 3.0f, 4.4f, 4.4f, 270f, 90f);
+                bm.AddLine(18.8f, 5.2f, 18.8f, 20.4f);
+                bm.AddBezier(18.8f, 21.0f, 18.2f, 21.2f, 17.7f, 20.9f, 17.3f, 20.6f);
+                bm.AddLine(17.3f, 20.6f, 12.0f, 16.5f);
+                bm.AddLine(12.0f, 16.5f, 6.7f, 20.6f);
+                bm.AddBezier(6.3f, 20.9f, 5.8f, 21.2f, 5.2f, 21.0f, 5.2f, 20.4f);
+                bm.CloseFigure();
+                if (kind == IconKind.BookmarkFilled)
+                {
+                    g.FillPath(brush, bm);
+                }
+                else
+                {
+                    g.DrawPath(pen, bm);
+                }
+                break;
+            }
+
+            case IconKind.Search:
+                g.DrawEllipse(pen, 3f, 3f, 14.5f, 14.5f);
+                g.DrawLine(pen, 15.6f, 15.6f, 21f, 21f);
+                break;
+
+            case IconKind.Save:
+            {
+                using var frame = new GraphicsPath();
+                frame.AddArc(3f, 3f, 4.4f, 4.4f, 180f, 90f);
+                frame.AddLine(5.2f, 3f, 15.8f, 3f);
+                frame.AddBezier(16.4f, 3f, 16.9f, 3.2f, 17.3f, 3.5f, 20.5f, 6.7f);
+                frame.AddBezier(20.8f, 7.1f, 21f, 7.6f, 21f, 8.2f, 21f, 18.8f);
+                frame.AddArc(16.6f, 16.6f, 4.4f, 4.4f, 0f, 90f);
+                frame.AddLine(18.8f, 21f, 5.2f, 21f);
+                frame.AddArc(3f, 16.6f, 4.4f, 4.4f, 90f, 90f);
+                frame.CloseFigure();
+                g.DrawPath(pen, frame);
+
+                // Recessed top shutter (open on top edge).
+                using var shutter = new GraphicsPath();
+                shutter.AddLine(7.4f, 3.2f, 7.4f, 7.0f);
+                shutter.AddArc(7.4f, 5.8f, 2.4f, 2.4f, 180f, -90f);
+                shutter.AddLine(8.6f, 8.2f, 14.2f, 8.2f);
+                shutter.AddArc(13.0f, 5.8f, 2.4f, 2.4f, 90f, -90f);
+                shutter.AddLine(15.4f, 7.0f, 15.4f, 3.2f);
+                g.DrawPath(thinPen, shutter);
+
+                // Recessed bottom label (open on bottom edge).
+                using var label = new GraphicsPath();
+                label.AddLine(6.8f, 20.8f, 6.8f, 14.6f);
+                label.AddArc(6.8f, 13.4f, 2.4f, 2.4f, 180f, 90f);
+                label.AddLine(8.0f, 13.4f, 16.0f, 13.4f);
+                label.AddArc(14.8f, 13.4f, 2.4f, 2.4f, 270f, 90f);
+                label.AddLine(17.2f, 14.6f, 17.2f, 20.8f);
+                g.DrawPath(thinPen, label);
+                break;
+            }
+
+            case IconKind.Print:
+            {
+                // Clean Lucide printer with zero overlapping borders.
+                using var feed = new GraphicsPath();
+                feed.AddLine(6.6f, 8.8f, 6.6f, 4.4f);
+                feed.AddArc(6.6f, 2.8f, 3.2f, 3.2f, 180f, 90f);
+                feed.AddLine(8.2f, 2.8f, 15.8f, 2.8f);
+                feed.AddArc(14.2f, 2.8f, 3.2f, 3.2f, 270f, 90f);
+                feed.AddLine(17.4f, 4.4f, 17.4f, 8.8f);
+                g.DrawPath(pen, feed);
+
+                using var body = new GraphicsPath();
+                body.AddLine(6.4f, 17.8f, 5.2f, 17.8f);
+                body.AddArc(2.8f, 13.0f, 4.8f, 4.8f, 90f, 90f);
+                body.AddLine(2.8f, 15.4f, 2.8f, 11.2f);
+                body.AddArc(2.8f, 8.8f, 4.8f, 4.8f, 180f, 90f);
+                body.AddLine(5.2f, 8.8f, 18.8f, 8.8f);
+                body.AddArc(16.4f, 8.8f, 4.8f, 4.8f, 270f, 90f);
+                body.AddLine(21.2f, 11.2f, 21.2f, 15.4f);
+                body.AddArc(16.4f, 13.0f, 4.8f, 4.8f, 0f, 90f);
+                body.AddLine(18.8f, 17.8f, 17.6f, 17.8f);
+                g.DrawPath(pen, body);
+
+                DrawRoundedRect(g, pen, 6.6f, 14.0f, 10.8f, 7.2f, 1.6f);
+                g.FillEllipse(brush, 16.6f, 11.0f, 1.9f, 1.9f);
+                break;
+            }
+
+            case IconKind.Settings:
+            {
+                // Clean 8-tooth Lucide-inspired gear.
+                g.DrawEllipse(pen, 8.9f, 8.9f, 6.2f, 6.2f);
+                using var gear = new GraphicsPath();
+                const int teeth = 8;
+                const float cx = 12f;
+                const float cy = 12f;
+                const float rOuter = 9.8f;
+                const float rInner = 7.2f;
+                var pts = new List<PointF>(teeth * 4);
+                for (var i = 0; i < teeth; i++)
+                {
+                    var baseAngle = i * (2.0 * Math.PI / teeth);
+                    var a0 = baseAngle - 0.14;
+                    var a1 = baseAngle + 0.14;
+                    var a2 = baseAngle + (Math.PI / teeth) - 0.18;
+                    var a3 = baseAngle + (Math.PI / teeth) + 0.18;
+                    pts.Add(new PointF(cx + (float)Math.Cos(a0) * rOuter, cy + (float)Math.Sin(a0) * rOuter));
+                    pts.Add(new PointF(cx + (float)Math.Cos(a1) * rOuter, cy + (float)Math.Sin(a1) * rOuter));
+                    pts.Add(new PointF(cx + (float)Math.Cos(a2) * rInner, cy + (float)Math.Sin(a2) * rInner));
+                    pts.Add(new PointF(cx + (float)Math.Cos(a3) * rInner, cy + (float)Math.Sin(a3) * rInner));
+                }
+                gear.AddClosedCurve(pts.ToArray(), 0.22f);
+                g.DrawPath(pen, gear);
+                break;
+            }
+
+            case IconKind.ThemeDefault:
+            {
+                // Crisp Lucide crescent moon.
+                using var moon = new GraphicsPath();
+                moon.AddArc(3.4f, 3.4f, 17.2f, 17.2f, 38f, 254f);
+                moon.AddBezier(15.2f, 4.1f, 10.1f, 6.9f, 11.4f, 14.3f, 18.8f, 16.0f);
+                moon.CloseFigure();
+                g.DrawPath(pen, moon);
+                break;
+            }
+
+            case IconKind.ThemeGray:
+            {
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                using var half = new GraphicsPath();
+                half.AddArc(3.9f, 3.9f, 16.2f, 16.2f, 90f, 180f);
+                half.CloseFigure();
+                g.FillPath(brush, half);
+                break;
+            }
+
+            case IconKind.ThemeLight:
+            {
+                g.DrawEllipse(pen, 7.6f, 7.6f, 8.8f, 8.8f);
+                for (var i = 0; i < 8; i++)
+                {
+                    var angle = Math.PI * i / 4.0;
+                    var x1 = 12f + (float)Math.Cos(angle) * 7.6f;
+                    var y1 = 12f + (float)Math.Sin(angle) * 7.6f;
+                    var x2 = 12f + (float)Math.Cos(angle) * 9.8f;
+                    var y2 = 12f + (float)Math.Sin(angle) * 9.8f;
+                    g.DrawLine(pen, x1, y1, x2, y2);
+                }
+                break;
+            }
+        }
+
+        g.Restore(state);
+        return true;
+    }
+
+    private static void DrawRoundedRect(Graphics g, Pen pen, float x, float y, float w, float h, float r)
+    {
+        var d = Math.Min(Math.Min(w, h), r * 2f);
+        if (d <= 0.1f)
+        {
+            g.DrawRectangle(pen, x, y, w, h);
+            return;
+        }
+        using var path = new GraphicsPath();
+        path.AddArc(x, y, d, d, 180f, 90f);
+        path.AddArc(x + w - d, y, d, d, 270f, 90f);
+        path.AddArc(x + w - d, y + h - d, d, d, 0f, 90f);
+        path.AddArc(x, y + h - d, d, d, 90f, 90f);
+        path.CloseFigure();
+        g.DrawPath(pen, path);
+    }
+
+    private static void DrawCornerBracket(Graphics g, Pen pen, float x1, float y1, float cx, float cy, float x2, float y2)
+    {
+        using var path = new GraphicsPath();
+        path.AddLine(x1, y1, cx, cy);
+        path.AddLine(cx, cy, x2, y2);
+        g.DrawPath(pen, path);
     }
 }
 

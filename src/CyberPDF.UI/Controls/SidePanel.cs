@@ -69,15 +69,16 @@ public sealed class SidePanel : Control
         BackColor = Theme.Surface;
         TabStop = true;
 
-        // The app's own thin scrollbar, so the panel follows the palette. The
-        // native one is drawn by Windows and ignores it.
-        _scroll = new ThinScrollBar { Dock = DockStyle.Right, Width = 10, BackColor = Theme.Surface };
+        // The app's own thin scrollbar, positioned below the tab header so it
+        // never overlaps the tab captions or the right splitter.
+        _scroll = new ThinScrollBar { Width = 10, BackColor = Theme.Surface };
         _scroll.ValueChanged += (_, _) =>
         {
             CancelRenamePersonalBookmark();
             Invalidate();
         };
         Controls.Add(_scroll);
+        LayoutScrollBar();
 
         _renameBox = new UndoableTextBox
         {
@@ -472,15 +473,37 @@ public sealed class SidePanel : Control
         }
     }
 
+    private int ScrollReserve => _scroll.Visible ? _scroll.Width : 0;
+
+    private void LayoutScrollBar()
+    {
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var barWidth = Math.Max(8, (int)Math.Round(10 * scale));
+        var top = TabHeight;
+        var left = Math.Max(0, ClientSize.Width - SplitterWidth - barWidth);
+        var height = Math.Max(1, ClientSize.Height - top);
+        _scroll.Bounds = new Rectangle(left, top, barWidth, height);
+    }
+
     private void UpdateScrollBar()
     {
-        _scroll.Maximum = Math.Max(0, ContentHeight);
-        _scroll.LargeChange = Math.Max(1, ClientSize.Height - TabHeight);
-        if (_scroll.Value > _scroll.Maximum)
+        var visibleHeight = Math.Max(1, ClientSize.Height - TabHeight);
+        var contentHeight = ContentHeight;
+        var needsScroll = contentHeight > visibleHeight;
+        _scroll.Visible = needsScroll;
+        _scroll.Maximum = Math.Max(0, contentHeight);
+        _scroll.LargeChange = visibleHeight;
+        if (!needsScroll)
         {
-            // Clamp instead of resetting: shrinking content (fewer bookmarks,
-            // smaller document) should not jump the list back to the top.
-            _scroll.Value = Math.Max(0, _scroll.Maximum);
+            _scroll.Value = 0;
+        }
+        else
+        {
+            var maxOffset = Math.Max(0, contentHeight - visibleHeight);
+            if (_scroll.Value > maxOffset)
+            {
+                _scroll.Value = maxOffset;
+            }
         }
     }
 
@@ -515,9 +538,16 @@ public sealed class SidePanel : Control
         }
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        LayoutScrollBar();
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        LayoutScrollBar();
         UpdateScrollBar();
     }
 
@@ -554,13 +584,14 @@ public sealed class SidePanel : Control
 
     private void DrawTabs(Graphics g)
     {
-        var half = Width / 2;
+        var tabsWidth = Math.Max(1, Width - SplitterWidth);
+        var half = tabsWidth / 2;
         var thumbs = new Rectangle(0, 0, half, TabHeight);
-        var marks = new Rectangle(half, 0, Width - half, TabHeight);
+        var marks = new Rectangle(half, 0, tabsWidth - half, TabHeight);
 
         using (var strip = new SolidBrush(Theme.Bg))
         {
-            g.FillRectangle(strip, 0, 0, Width, TabHeight);
+            g.FillRectangle(strip, 0, 0, tabsWidth, TabHeight);
         }
 
         if (_hoverTab == 0 && _mode != 0)
@@ -585,7 +616,7 @@ public sealed class SidePanel : Control
         DrawTabLabel(g, marksTitle, marks, _mode == 1);
 
         using var border = new Pen(Theme.Border);
-        g.DrawLine(border, 0, TabHeight - 1, Width, TabHeight - 1);
+        g.DrawLine(border, 0, TabHeight - 1, tabsWidth, TabHeight - 1);
         using var accent = new Pen(Theme.Accent, 2f);
         if (_mode == 0)
         {
@@ -593,7 +624,7 @@ public sealed class SidePanel : Control
         }
         else
         {
-            g.DrawLine(accent, half, TabHeight - 2, Width, TabHeight - 2);
+            g.DrawLine(accent, half, TabHeight - 2, tabsWidth, TabHeight - 2);
         }
     }
 
@@ -642,7 +673,7 @@ public sealed class SidePanel : Control
                 continue;
             }
 
-            var left = (Width - SplitterWidth - _scroll.Width - ThumbWidth) / 2;
+            var left = (Width - SplitterWidth - ScrollReserve - ThumbWidth) / 2;
             var paper = new Rectangle(left, rowTop, ThumbWidth, slot.Height);
 
             if (_thumbCache.TryGetValue(slot.PageIndex, out var bitmap))
@@ -758,7 +789,7 @@ public sealed class SidePanel : Control
         for (var i = 0; i < rows.Count; i++)
         {
             var entry = rows[i];
-            var row = new Rectangle(0, top, Width - SplitterWidth - _scroll.Width, RowHeight);
+            var row = new Rectangle(0, top, Width - SplitterWidth - ScrollReserve, RowHeight);
             top += RowHeight;
 
             if (row.Bottom < TabHeight || row.Top > Height)
@@ -830,7 +861,7 @@ public sealed class SidePanel : Control
         }
 
         var left = ThumbMargin + 18;
-        var width = Math.Max(48, Width - SplitterWidth - _scroll.Width - left - 6);
+        var width = Math.Max(48, Width - SplitterWidth - ScrollReserve - left - 6);
         var boxHeight = Math.Max(20, _renameBox.PreferredHeight);
         var top = rowTop + Math.Max(1, (RowHeight - boxHeight) / 2);
 
@@ -926,7 +957,7 @@ public sealed class SidePanel : Control
         }
         if (e.Y < TabHeight)
         {
-            SetTab(e.X < Width / 2 ? 0 : 1);
+            SetTab(e.X < Math.Max(1, Width - SplitterWidth) / 2 ? 0 : 1);
             return;
         }
 
@@ -940,7 +971,7 @@ public sealed class SidePanel : Control
                 if (entry.IsPersonal)
                 {
                     var rowY = TabHeight - _scroll.Value + index * RowHeight;
-                    var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - _scroll.Width, RowHeight);
+                    var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - ScrollReserve, RowHeight);
                     if (DeleteButtonBounds(rowRect).Contains(e.Location))
                     {
                         PersonalBookmarkDeleteRequested?.Invoke(this, entry.PageIndex);
@@ -977,7 +1008,7 @@ public sealed class SidePanel : Control
         }
 
         var rowY = TabHeight - _scroll.Value + index * RowHeight;
-        var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - _scroll.Width, RowHeight);
+        var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - ScrollReserve, RowHeight);
         if (!DeleteButtonBounds(rowRect).Contains(e.Location))
         {
             BeginRenamePersonalBookmark(index, rows[index].PageIndex, rows[index].Title);
@@ -1007,7 +1038,7 @@ public sealed class SidePanel : Control
             return;
         }
 
-        var tab = e.Y < TabHeight ? (e.X < Width / 2 ? 0 : 1) : -1;
+        var tab = e.Y < TabHeight ? (e.X < Math.Max(1, Width - SplitterWidth) / 2 ? 0 : 1) : -1;
         if (tab != _hoverTab)
         {
             _hoverTab = tab;
@@ -1038,7 +1069,7 @@ public sealed class SidePanel : Control
             if (index >= 0 && rows[index].IsPersonal)
             {
                 var rowY = TabHeight - _scroll.Value + index * RowHeight;
-                var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - _scroll.Width, RowHeight);
+                var rowRect = new Rectangle(0, rowY, Width - SplitterWidth - ScrollReserve, RowHeight);
                 onDelete = DeleteButtonBounds(rowRect).Contains(e.Location);
             }
             if (index != _hoverBookmark || onDelete != _hoverBookmarkDelete)

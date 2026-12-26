@@ -351,12 +351,16 @@ public sealed class SettingsRedesignAndTitlebarTests
             "src/CyberPDF.UI/Controls/KeyboardShortcutsDialog.cs",
             "src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs",
             "src/CyberPDF.UI/Controls/PasswordDialog.cs",
+            "src/CyberPDF.UI/Controls/CloseConfirmDialog.cs",
+            "src/CyberPDF.UI/Controls/OnboardingDialog.cs",
         };
         foreach (var relative in files)
         {
             var source = File.ReadAllText(Path.Combine(root, relative));
             Assert.DoesNotContain("DwmWindow.Flush(", source);
         }
+        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/CloseConfirmDialog.cs")));
+        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/OnboardingDialog.cs")));
     }
 
     [Fact]

@@ -76,6 +76,8 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _searchPreviousButton = new();
     private readonly ToolButton _searchNextButton = new();
     private readonly ToolButton _searchCloseButton = new();
+    private int _searchDividerX;
+    private Rectangle _searchResultsPillRect;
     private readonly ToolButton _minimizeButton = new();
     private readonly ToolButton _maximizeButton = new();
     private readonly ToolButton _closeButton = new();
@@ -460,32 +462,75 @@ public sealed partial class MainWindow : Form
     {
         _searchBar.Dock = DockStyle.None;
         _searchBar.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        _searchBar.Size = new Size(444, 42);
+        _searchBar.Size = new Size(376, 44);
         _searchBar.BackColor = Theme.Surface;
-        _searchBar.Padding = new Padding(2);
         _searchBar.Visible = false;
         _searchBar.SizeChanged += (_, _) => UpdateSearchPillRegion();
         _searchBar.Paint += (_, e) =>
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var rect = new Rectangle(0, 0, _searchBar.Width - 1, _searchBar.Height - 1);
-            ThemePainter.FillRounded(g, rect, 8, Theme.Surface);
-            ThemePainter.DrawRounded(g, rect, 8, Theme.BorderStrong);
+            var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+            var radius = Math.Max(6, (int)Math.Round(10 * scale));
+            var rect = new Rectangle(0, 0, Math.Max(1, _searchBar.Width - 1), Math.Max(1, _searchBar.Height - 1));
+            ThemePainter.FillRounded(g, rect, radius, Theme.Surface);
+
+            if (rect.Width > radius * 2 + 4)
+            {
+                using var specPen = new Pen(Theme.AboutTopSpecularity, 1f);
+                g.DrawLine(specPen, rect.Left + radius, 1, rect.Right - radius, 1);
+            }
+
+            if (_searchResults.Visible && !_searchResultsPillRect.IsEmpty)
+            {
+                var noResults = !string.IsNullOrEmpty(_viewer.SearchTerm) && _viewer.MatchCount == 0;
+                var pillFill = noResults
+                    ? Theme.Blend(Theme.Surface, Theme.DangerHover, 0.16)
+                    : Theme.SurfaceAlt;
+                var pillBorder = noResults
+                    ? Theme.Blend(Theme.Border, Theme.DangerHover, 0.45)
+                    : Theme.Border;
+                var pillRadius = Math.Max(4, (int)Math.Round(6 * scale));
+                ThemePainter.FillRounded(g, _searchResultsPillRect, pillRadius, pillFill);
+                ThemePainter.DrawRounded(g, _searchResultsPillRect, pillRadius, pillBorder, 1f);
+            }
+
+            if (_searchDividerX > 0 && _searchDividerX < _searchBar.Width - 4)
+            {
+                var padY = (int)Math.Round(9 * scale);
+                using var sep = new Pen(Theme.Border, 1f);
+                g.DrawLine(sep, _searchDividerX, padY, _searchDividerX, Math.Max(padY + 1, _searchBar.Height - padY));
+            }
+
+            ThemePainter.DrawRounded(g, rect, radius, Theme.BorderStrong, 1f);
         };
 
-        // Rounded themed container around a borderless UndoableTextBox so the
-        // search box matches the palette and inherits Undo/Redo + right-click menu.
-        _searchBoxHost.Size = new Size(188, 28);
+        // Rounded themed container with leading search icon around a borderless
+        // UndoableTextBox so the search box matches Settings/Shortcuts modals.
+        _searchBoxHost.Size = new Size(210, 28);
         _searchBoxHost.BackColor = Theme.Surface;
-        _searchBoxHost.Margin = new Padding(0, 1, 4, 1);
+        _searchBoxHost.Cursor = Cursors.IBeam;
+        _searchBoxHost.Click += (_, _) => _searchField.Focus();
         _searchBoxHost.Paint += (_, e) =>
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var rect = new Rectangle(0, 0, _searchBoxHost.Width - 1, _searchBoxHost.Height - 1);
-            ThemePainter.FillRounded(g, rect, 6, Theme.Canvas);
-            ThemePainter.DrawRounded(g, rect, 6, _searchField.Focused ? Theme.Accent : Theme.Border);
+            var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+            var rect = new Rectangle(0, 0, Math.Max(1, _searchBoxHost.Width - 1), Math.Max(1, _searchBoxHost.Height - 1));
+            var radius = Math.Max(4, (int)Math.Round(7 * scale));
+            ThemePainter.FillRounded(g, rect, radius, Theme.Canvas);
+            ThemePainter.DrawRounded(g, rect, radius, _searchField.Focused ? Theme.Accent : Theme.Border, _searchField.Focused ? 1.4f : 1f);
+
+            var iconSize = Math.Max(11, (int)Math.Round(13 * scale));
+            var iconRect = new Rectangle(
+                Math.Max(6, (int)Math.Round(9 * scale)),
+                (_searchBoxHost.Height - iconSize) / 2,
+                iconSize,
+                iconSize);
+            var iconInk = _searchField.Focused
+                ? (Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent)
+                : Theme.TextMuted;
+            Icons.Draw(g, IconKind.Search, iconRect, iconInk, 1.45f);
         };
 
         _searchField.Name = "SearchField";
@@ -498,7 +543,6 @@ public sealed partial class MainWindow : Form
         _searchField.KeyDown += OnSearchFieldKeyDown;
         _searchField.GotFocus += (_, _) => _searchBoxHost.Invalidate();
         _searchField.LostFocus += (_, _) => _searchBoxHost.Invalidate();
-        _searchBoxHost.Padding = new Padding(8, 5, 8, 4);
         _searchBoxHost.Controls.Add(_searchField);
 
         ConfigureButton(_matchCaseButton, IconKind.None, "Aa", () =>
@@ -517,34 +561,26 @@ public sealed partial class MainWindow : Form
 
         _searchResults.Name = "SearchResults";
         _searchResults.AutoSize = false;
-        _searchResults.Width = 72;
-        _searchResults.Height = 28;
+        _searchResults.UseMnemonic = false;
+        _searchResults.Visible = false;
         _searchResults.TextAlign = ContentAlignment.MiddleCenter;
         _searchResults.ForeColor = Theme.TextMuted;
-        _searchResults.BackColor = Theme.Surface;
+        _searchResults.BackColor = Theme.SurfaceAlt;
 
         ConfigureButton(_searchPreviousButton, IconKind.ChevronUp, null, () => _viewer.GoToPreviousMatch());
         ConfigureButton(_searchNextButton, IconKind.ChevronDown, null, () => _viewer.GoToNextMatch());
         ConfigureButton(_searchCloseButton, IconKind.Close, null, CloseSearch);
         _searchCloseButton.AccessibleName = Strings.Get("SearchClear");
 
-        var layout = new BufferedFlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(6, 4, 6, 4),
-            BackColor = Theme.Surface,
-        };
-        layout.Controls.Add(_searchBoxHost);
-        layout.Controls.Add(_matchCaseButton);
-        layout.Controls.Add(_wholeWordButton);
-        layout.Controls.Add(_searchResults);
-        layout.Controls.Add(_searchPreviousButton);
-        layout.Controls.Add(_searchNextButton);
-        layout.Controls.Add(_searchCloseButton);
+        _searchBar.Controls.Add(_searchBoxHost);
+        _searchBar.Controls.Add(_matchCaseButton);
+        _searchBar.Controls.Add(_wholeWordButton);
+        _searchBar.Controls.Add(_searchResults);
+        _searchBar.Controls.Add(_searchPreviousButton);
+        _searchBar.Controls.Add(_searchNextButton);
+        _searchBar.Controls.Add(_searchCloseButton);
 
-        _searchBar.Controls.Add(layout);
+        LayoutSearchPill();
     }
 
     private void BuildStatusBar()
@@ -2030,12 +2066,97 @@ public sealed partial class MainWindow : Form
             return;
         }
 
-        PositionSearchPill();
+        UpdateSearchState();
+        LayoutSearchPill();
         _searchBar.Visible = true;
         _searchBar.BringToFront();
         _searchButton.IsActive = true;
         _searchField.Focus();
         _searchField.SelectAll();
+    }
+
+    private void LayoutSearchPill()
+    {
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        int S(int px) => Math.Max(1, (int)Math.Round(px * scale));
+
+        var barH = S(44);
+        var ctrlH = S(28);
+        var ctrlY = (barH - ctrlH) / 2;
+
+        var showResults = !string.IsNullOrEmpty(_searchResults.Text);
+        _searchResults.Visible = showResults;
+        var resultsPillW = 0;
+        if (showResults)
+        {
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            var textSize = TextRenderer.MeasureText(_searchResults.Text, _searchResults.Font, new Size(int.MaxValue, int.MaxValue), flags);
+            resultsPillW = Math.Max(S(46), textSize.Width + S(16));
+        }
+
+        var matchW = Math.Max(S(28), _matchCaseButton.MeasurePreferredSize(scale).Width);
+        var wholeW = Math.Max(S(28), _wholeWordButton.MeasurePreferredSize(scale).Width);
+        var navBtnW = S(28);
+
+        var fixedChromeW =
+            S(8) + S(6) + matchW + S(2) + wholeW
+            + (showResults ? S(6) + resultsPillW : 0)
+            + S(7) + S(8)
+            + navBtnW + S(2) + navBtnW + S(2) + navBtnW + S(8);
+
+        var inputW = S(210);
+        if (_viewer.ClientSize.Width > 0)
+        {
+            var maxPillW = Math.Max(S(220), _viewer.ClientSize.Width - S(24));
+            if (fixedChromeW + inputW > maxPillW)
+            {
+                inputW = Math.Max(S(110), maxPillW - fixedChromeW);
+            }
+        }
+
+        var x = S(8);
+        _searchBoxHost.Bounds = new Rectangle(x, ctrlY, inputW, ctrlH);
+        var textH = (int)Math.Ceiling(_searchField.Font.GetHeight());
+        var innerPadY = Math.Max(2, (ctrlH - textH) / 2);
+        _searchBoxHost.Padding = new Padding(S(28), innerPadY, S(8), Math.Max(2, innerPadY - 1));
+        x += inputW + S(6);
+
+        _matchCaseButton.Bounds = new Rectangle(x, ctrlY, matchW, ctrlH);
+        x += matchW + S(2);
+
+        _wholeWordButton.Bounds = new Rectangle(x, ctrlY, wholeW, ctrlH);
+        x += wholeW;
+
+        if (showResults)
+        {
+            var pillH = S(22);
+            var pillY = (barH - pillH) / 2;
+            x += S(6);
+            _searchResultsPillRect = new Rectangle(x, pillY, resultsPillW, pillH);
+            _searchResults.Bounds = new Rectangle(x + S(4), pillY, Math.Max(1, resultsPillW - S(8)), pillH);
+            x += resultsPillW;
+        }
+        else
+        {
+            _searchResultsPillRect = Rectangle.Empty;
+            _searchResults.Bounds = Rectangle.Empty;
+        }
+
+        x += S(7);
+        _searchDividerX = x;
+        x += S(8);
+
+        _searchPreviousButton.Bounds = new Rectangle(x, ctrlY, navBtnW, ctrlH);
+        x += navBtnW + S(2);
+        _searchNextButton.Bounds = new Rectangle(x, ctrlY, navBtnW, ctrlH);
+        x += navBtnW + S(2);
+        _searchCloseButton.Bounds = new Rectangle(x, ctrlY, navBtnW, ctrlH);
+        x += navBtnW + S(8);
+
+        _searchBar.Size = new Size(x, barH);
+        UpdateSearchPillRegion();
+        PositionSearchPill();
+        _searchBar.Invalidate();
     }
 
     private void PositionSearchPill()
@@ -2044,9 +2165,9 @@ public sealed partial class MainWindow : Form
         {
             return;
         }
-        var scale = DeviceDpi / 96f;
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
         var margin = (int)Math.Round(12 * scale);
-        var left = Math.Max(margin, _viewer.ClientSize.Width - _searchBar.Width - margin);
+        var left = Math.Max(margin, (_viewer.ClientSize.Width - _searchBar.Width) / 2);
         _searchBar.Location = new Point(left, margin);
         _searchBar.BringToFront();
     }
@@ -2057,8 +2178,9 @@ public sealed partial class MainWindow : Form
         {
             return;
         }
-        var radius = (int)Math.Round(8 * (DeviceDpi / 96f));
-        using var path = ThemePainter.RoundedRect(new Rectangle(0, 0, _searchBar.Width, _searchBar.Height), Math.Max(4, radius));
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var radius = Math.Max(6, (int)Math.Round(10 * scale));
+        using var path = ThemePainter.RoundedRect(new Rectangle(0, 0, _searchBar.Width, _searchBar.Height), radius);
         var old = _searchBar.Region;
         _searchBar.Region = new Region(path);
         old?.Dispose();
@@ -2168,6 +2290,8 @@ public sealed partial class MainWindow : Form
         _searchButton.IsActive = false;
         _viewer.ClearSearch();
         _searchResults.Text = string.Empty;
+        _searchResults.Visible = false;
+        LayoutSearchPill();
         _viewer.Focus();
     }
 
@@ -2222,17 +2346,30 @@ public sealed partial class MainWindow : Form
         if (string.IsNullOrEmpty(term))
         {
             _searchResults.Text = string.Empty;
+            _searchResults.Visible = false;
+            _searchResults.ForeColor = Theme.TextMuted;
+            _searchResults.BackColor = Theme.SurfaceAlt;
             _searchPreviousButton.Enabled = false;
             _searchNextButton.Enabled = false;
+            LayoutSearchPill();
             return;
         }
 
         var total = _viewer.MatchCount;
-        _searchResults.Text = total == 0
+        var noResults = total == 0;
+        _searchResults.Text = noResults
             ? Strings.Get("SearchNoResults")
             : Strings.Format("SearchResults", _viewer.ActiveMatchNumber, total);
-        _searchPreviousButton.Enabled = total > 0;
-        _searchNextButton.Enabled = total > 0;
+        _searchResults.Visible = true;
+        _searchResults.ForeColor = noResults
+            ? (Theme.IsDark ? Theme.Blend(Theme.DangerHover, Theme.Text, 0.42) : Theme.DangerHover)
+            : Theme.TextMuted;
+        _searchResults.BackColor = noResults
+            ? Theme.Blend(Theme.Surface, Theme.DangerHover, 0.16)
+            : Theme.SurfaceAlt;
+        _searchPreviousButton.Enabled = !noResults;
+        _searchNextButton.Enabled = !noResults;
+        LayoutSearchPill();
     }
 
     private void UpdateSelectionState()
@@ -3256,8 +3393,13 @@ public sealed partial class MainWindow : Form
         _searchBar.BackColor = Theme.Surface;
         _searchField.BackColor = Theme.Canvas;
         _searchField.ForeColor = Theme.Text;
-        _searchResults.BackColor = Theme.Surface;
-        _searchResults.ForeColor = Theme.TextMuted;
+        var noSearchResults = !string.IsNullOrEmpty(_viewer.SearchTerm) && _viewer.MatchCount == 0;
+        _searchResults.BackColor = noSearchResults
+            ? Theme.Blend(Theme.Surface, Theme.DangerHover, 0.16)
+            : Theme.SurfaceAlt;
+        _searchResults.ForeColor = noSearchResults
+            ? (Theme.IsDark ? Theme.Blend(Theme.DangerHover, Theme.Text, 0.42) : Theme.DangerHover)
+            : Theme.TextMuted;
         _themeButton.Icon = Theme.CurrentTheme switch
         {
             AppTheme.Gray => IconKind.ThemeGray,
@@ -3281,10 +3423,7 @@ public sealed partial class MainWindow : Form
         _searchNextButton.Invalidate();
         _searchCloseButton.BackColor = Theme.Surface;
         _searchCloseButton.Invalidate();
-        if (_searchBar.Controls.Count > 0 && _searchBar.Controls[0] is FlowLayoutPanel searchFlow)
-        {
-            searchFlow.BackColor = Theme.Surface;
-        }
+        LayoutSearchPill();
         _prevPageButton.Invalidate();
         _nextPageButton.Invalidate();
         _pageJumpField.BackColor = Theme.Canvas;
@@ -4078,29 +4217,7 @@ public sealed partial class MainWindow : Form
         _statusBar.Height = (int)Math.Round(StatusBarHeight * scale);
         _prevPageButton.Width = (int)Math.Round(28 * scale);
         _nextPageButton.Width = (int)Math.Round(28 * scale);
-        _searchBar.Size = new Size((int)Math.Round(444 * scale), (int)Math.Round(42 * scale));
-        _searchBoxHost.Size = new Size((int)Math.Round(188 * scale), (int)Math.Round(28 * scale));
-        _searchBoxHost.Padding = new Padding(
-            (int)Math.Round(8 * scale),
-            (int)Math.Round(5 * scale),
-            (int)Math.Round(8 * scale),
-            (int)Math.Round(4 * scale));
-        _searchResults.Width = (int)Math.Round(72 * scale);
-        _searchResults.Height = (int)Math.Round(28 * scale);
-        _matchCaseButton.Size = _matchCaseButton.MeasurePreferredSize(scale);
-        _wholeWordButton.Size = _wholeWordButton.MeasurePreferredSize(scale);
-        _searchPreviousButton.Size = new Size((int)Math.Round(28 * scale), (int)Math.Round(28 * scale));
-        _searchNextButton.Size = new Size((int)Math.Round(28 * scale), (int)Math.Round(28 * scale));
-        _searchCloseButton.Size = new Size((int)Math.Round(28 * scale), (int)Math.Round(28 * scale));
-        if (_searchBar.Controls.Count > 0 && _searchBar.Controls[0] is FlowLayoutPanel searchFlow)
-        {
-            searchFlow.Padding = new Padding(
-                (int)Math.Round(6 * scale),
-                (int)Math.Round(4 * scale),
-                (int)Math.Round(6 * scale),
-                (int)Math.Round(4 * scale));
-        }
-        PositionSearchPill();
+        LayoutSearchPill();
         _pageLabel.Width = ComputePageLabelWidth();
 
         var titleHeight = (int)Math.Round(TitleBarHeight * scale);

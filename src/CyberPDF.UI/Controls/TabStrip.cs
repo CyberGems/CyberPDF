@@ -171,12 +171,13 @@ public sealed class TabStrip : Control
 
     private int ContentWidth => Scaled(6) + _tabs.Count * TabWidth + Scaled(4);
 
-    private int MaxScroll => Math.Max(0, ContentWidth - _viewport.Width);
+    private int MaxScroll => !_overflowing ? 0 : Math.Max(0, ContentWidth - _viewport.Width);
 
     /// <summary>
-    /// Computes the strip layout: the right-side buttons always exist, the
-    /// edge chevrons only reserve space while the strip overflows, and the
-    /// viewport is what remains of the band.
+    /// Computes the strip layout: while tabs plus the plus button fit before
+    /// the count pill, the plus button rides right after the last tab; once
+    /// they would clip, edge chevrons appear and the plus button anchors next
+    /// to the count pill.
     /// </summary>
     private void LayoutRegions()
     {
@@ -188,32 +189,34 @@ public sealed class TabStrip : Control
         using var countFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
         var listW = Scaled(34) + TextRenderer.MeasureText(_tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), countFont).Width;
 
-        // Right-side buttons in the web bar's order: plus first, the count
-        // pill last, against the strip's edge.
         _listRect = new Rectangle(Width - rightPad - listW, (Height - Scaled(28)) / 2, listW, Scaled(28));
-        _addRect = new Rectangle(_listRect.Left - gap - buttonSize, (Height - buttonSize) / 2, buttonSize, buttonSize);
+        var anchoredAddLeft = _listRect.Left - gap - buttonSize;
+        var tabsEndX = _tabs.Count == 0 ? padX : SlotX(_tabs.Count - 1) + TabWidth - Scaled(2);
+        var inlineAddLeft = _tabs.Count == 0 ? padX : tabsEndX + gap;
 
-        var viewportLeft = padX;
-        var viewportRight = _addRect.Left - Scaled(6);
-
-        // First pass decides whether the chevrons are needed; reserving their
-        // space shrinks the viewport, exactly like the web bar when the edge
-        // buttons appear. The right chevron then takes a slot between the
-        // viewport and the plus button.
-        _overflowing = ContentWidth > viewportRight - viewportLeft;
+        _overflowing = inlineAddLeft > anchoredAddLeft;
         if (_overflowing)
         {
-            viewportLeft += chevronSize + Scaled(2);
-            viewportRight = _addRect.Left - gap - chevronSize - Scaled(1);
+            _addRect = new Rectangle(anchoredAddLeft, (Height - buttonSize) / 2, buttonSize, buttonSize);
+            var viewportLeft = padX + chevronSize + Scaled(2);
+            var viewportRight = _addRect.Left - gap - chevronSize - Scaled(1);
+            _viewport = new Rectangle(viewportLeft, 0, Math.Max(1, viewportRight - viewportLeft), Height);
+            var chevronY = (Height - Scaled(28)) / 2;
+            _chevronLeftRect = new Rectangle(Math.Max(0, _viewport.Left - chevronSize - Scaled(1)), chevronY, chevronSize, Scaled(28));
+            _chevronRightRect = new Rectangle(_viewport.Right + Scaled(1), chevronY, chevronSize, Scaled(28));
+            _scrollOffset = Math.Clamp(_scrollOffset, 0, MaxScroll);
+            _scrollTarget = Math.Clamp(_scrollTarget, 0, MaxScroll);
         }
-
-        _viewport = new Rectangle(viewportLeft, 0, Math.Max(1, viewportRight - viewportLeft), Height);
-        var chevronY = (Height - Scaled(28)) / 2;
-        _chevronLeftRect = new Rectangle(Math.Max(0, _viewport.Left - chevronSize - Scaled(1)), chevronY, chevronSize, Scaled(28));
-        _chevronRightRect = new Rectangle(_viewport.Right + Scaled(1), chevronY, chevronSize, Scaled(28));
-
-        _scrollOffset = Math.Clamp(_scrollOffset, 0, MaxScroll);
-        _scrollTarget = Math.Clamp(_scrollTarget, 0, MaxScroll);
+        else
+        {
+            _addRect = new Rectangle(inlineAddLeft, (Height - buttonSize) / 2, buttonSize, buttonSize);
+            var viewportRight = Math.Max(padX + 1, _listRect.Left - gap);
+            _viewport = new Rectangle(padX, 0, Math.Max(1, viewportRight - padX), Height);
+            _chevronLeftRect = Rectangle.Empty;
+            _chevronRightRect = Rectangle.Empty;
+            _scrollOffset = 0;
+            _scrollTarget = 0;
+        }
     }
 
     /// <summary>Layout x (content coordinates) of the tab at a preview position.</summary>
@@ -453,7 +456,7 @@ public sealed class TabStrip : Control
         // no idle outline, hover paints the tile brighter.
         ThemePainter.FillRounded(g, _addRect, Scaled(6), _hoverAdd ? Theme.Hover : Theme.SurfaceAlt);
         var plusRect = Rectangle.Inflate(_addRect, -Scaled(7), -Scaled(7));
-        Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.45f);
+        Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.5f);
 
         var listBack = _hoverList ? Theme.Hover : Theme.SurfaceAlt;
         ThemePainter.FillRounded(g, _listRect, Scaled(6), listBack);
@@ -1150,6 +1153,39 @@ public sealed class TabStrip : Control
     // --- Context menus ------------------------------------------------------
 
     internal ThemedContextMenu? LastMenuForTest { get; private set; }
+
+    internal Rectangle AddButtonRectForTest
+    {
+        get
+        {
+            RealizeLayoutForTest();
+            return _addRect;
+        }
+    }
+
+    internal Rectangle ListButtonRectForTest
+    {
+        get
+        {
+            RealizeLayoutForTest();
+            return _listRect;
+        }
+    }
+
+    internal bool IsOverflowingForTest
+    {
+        get
+        {
+            RealizeLayoutForTest();
+            return _overflowing;
+        }
+    }
+
+    internal Rectangle TabRectForTest(int index)
+    {
+        RealizeLayoutForTest();
+        return index >= 0 && index < _tabRects.Count ? _tabRects[index] : Rectangle.Empty;
+    }
 
     /// <summary>
     /// The probe can run before the strip has painted; a covered window never

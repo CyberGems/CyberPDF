@@ -210,7 +210,7 @@ public sealed class ToolButton : Control
             scale = 1f;
         }
 
-        var iconSize = Math.Max(12, (int)Math.Round((IsWindowChrome ? 13 : hasText ? 15 : 17) * scale));
+        var iconSize = Math.Max(12, (int)Math.Round((IsWindowChrome ? 13 : hasText ? 16 : 18) * scale));
         // Stroke stays in the normalized 16x16 icon grid; ScaleTransform already
         // multiplies it by the DPI-scaled icon size.
         var stroke = IsWindowChrome ? 1.25f : 1.45f;
