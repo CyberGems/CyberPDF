@@ -132,8 +132,8 @@ public sealed class SettingsDialogSearchTests
             Assert.False(dialog.BodyPanelVisible);
             Assert.Equal(2, dialog.SearchResults.Count);
             Assert.Contains(dialog.SearchResults, entry => entry.Id == "general.welcomeGuide" && entry.Section == 0);
-            var languageEntry = dialog.SearchResults.Single(entry => entry.Id == "appearance.language");
-            Assert.Equal(1, languageEntry.Section);
+            var languageEntry = dialog.SearchResults.Single(entry => entry.Id == "general.language");
+            Assert.Equal(0, languageEntry.Section);
             Assert.Equal("2 settings match", dialog.SearchStatusLabel.Text);
             Assert.True(dialog.SearchClearButton.Visible);
 
@@ -141,12 +141,12 @@ public sealed class SettingsDialogSearchTests
             Assert.True(dialog.ActivateSelectedSearchResult());
 
             Assert.False(dialog.SearchActive);
-            Assert.Equal(1, dialog.ActiveSection);
+            Assert.Equal(0, dialog.ActiveSection);
             Assert.Equal(string.Empty, dialog.SearchField.Text);
             Assert.True(dialog.BodyPanelVisible);
             Assert.False(dialog.ResultsPanelVisible);
             Assert.Equal(string.Empty, dialog.SearchStatusLabel.Text);
-            var target = dialog.MainControlForEntryForTest("appearance.language");
+            var target = dialog.MainControlForEntryForTest("general.language");
             Assert.NotNull(target);
             Assert.True(target!.Focused);
         });
@@ -284,7 +284,7 @@ public sealed class SettingsDialogSearchTests
 
             dialog.SearchField.Text = "idioma";
             Application.DoEvents();
-            Assert.Contains(dialog.SearchResults, entry => entry.Id == "appearance.language");
+            Assert.Contains(dialog.SearchResults, entry => entry.Id == "general.language");
             Assert.Contains(dialog.SearchResults, entry => entry.Id == "general.welcomeGuide");
             Assert.Equal("2 ajustes coinciden", dialog.SearchStatusLabel.Text);
         });

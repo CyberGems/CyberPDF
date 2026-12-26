@@ -289,4 +289,120 @@ public sealed class SettingsRedesignAndTitlebarTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void LanguageLivesAtTopOfGeneralAndAppearanceKeepsOnlyThemeAndTint()
+    {
+        RunOnSta(() =>
+        {
+            var previousLanguage = Strings.Current;
+            var previousTheme = Theme.CurrentTheme;
+            var previousTint = Theme.CurrentTint;
+            try
+            {
+                Strings.Current = Languages.English;
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                var settings = new AppSettings { Language = "en" };
+                using var dialog = new SettingsDialog(
+                    settings,
+                    theme => { settings.Theme = theme; Theme.Apply(theme); },
+                    tint => { settings.AccentTint = tint; Theme.ApplyTint(tint); },
+                    lang => { settings.Language = lang.Code; Strings.Current = lang; },
+                    () => { });
+                dialog.StartPosition = FormStartPosition.Manual;
+                dialog.Location = new Point(-4000, -4000);
+                dialog.Show();
+                Application.DoEvents();
+
+                var sectionOf = Field<Dictionary<Control, int>>(dialog, "_sectionOf");
+                var logicalBounds = Field<Dictionary<Control, Rectangle>>(dialog, "_logicalBounds");
+                var langControl = dialog.MainControlForEntryForTest("general.language");
+                var restoreControl = dialog.MainControlForEntryForTest("general.restoreSession");
+                var themeControl = dialog.MainControlForEntryForTest("appearance.theme");
+                var tintControl = dialog.MainControlForEntryForTest("appearance.accentTint");
+
+                Assert.NotNull(langControl);
+                Assert.NotNull(restoreControl);
+                Assert.Equal(0, sectionOf[langControl!]);
+                Assert.Equal(0, sectionOf[restoreControl!]);
+                Assert.True(logicalBounds[langControl].Top < logicalBounds[restoreControl].Top);
+                Assert.Equal(1, sectionOf[themeControl!]);
+                Assert.Equal(1, sectionOf[tintControl!]);
+                Assert.DoesNotContain(sectionOf, pair => pair.Value == 1 && pair.Key == langControl);
+                Assert.Null(dialog.MainControlForEntryForTest("appearance.language"));
+            }
+            finally
+            {
+                Strings.Current = previousLanguage;
+                Theme.Apply(previousTheme, previousTint);
+            }
+        });
+    }
+
+    [Fact]
+    public void ModalsDoNotBlockOnDwmFlush()
+    {
+        var root = RepoRoot();
+        var files = new[]
+        {
+            "src/CyberPDF.UI/Services/ModalBackdrop.cs",
+            "src/CyberPDF.UI/Controls/SettingsDialog.cs",
+            "src/CyberPDF.UI/Controls/AboutDialog.cs",
+            "src/CyberPDF.UI/Controls/KeyboardShortcutsDialog.cs",
+            "src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs",
+            "src/CyberPDF.UI/Controls/PasswordDialog.cs",
+        };
+        foreach (var relative in files)
+        {
+            var source = File.ReadAllText(Path.Combine(root, relative));
+            Assert.DoesNotContain("DwmWindow.Flush(", source);
+        }
+    }
+
+    [Fact]
+    public void ThinScrollBarBlendsWithHostBackColorAndTrackColorAcrossThemes()
+    {
+        RunOnSta(() =>
+        {
+            var previousTheme = Theme.CurrentTheme;
+            var previousTint = Theme.CurrentTint;
+            try
+            {
+                foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    using var bar = new ThinScrollBar
+                    {
+                        Size = new Size(10, 120),
+                        Maximum = 400,
+                        LargeChange = 100,
+                        BackColor = Theme.Surface,
+                    };
+                    using (var bmp = new Bitmap(10, 120))
+                    {
+                        bar.DrawToBitmap(bmp, new Rectangle(0, 0, 10, 120));
+                        Assert.Equal(Theme.Surface.ToArgb(), bmp.GetPixel(0, 118).ToArgb());
+                    }
+
+                    bar.BackColor = Theme.Bg;
+                    using (var bmp = new Bitmap(10, 120))
+                    {
+                        bar.DrawToBitmap(bmp, new Rectangle(0, 0, 10, 120));
+                        Assert.Equal(Theme.Bg.ToArgb(), bmp.GetPixel(0, 118).ToArgb());
+                    }
+
+                    bar.TrackColor = Theme.Canvas;
+                    using (var bmp = new Bitmap(10, 120))
+                    {
+                        bar.DrawToBitmap(bmp, new Rectangle(0, 0, 10, 120));
+                        Assert.Equal(Theme.Canvas.ToArgb(), bmp.GetPixel(0, 118).ToArgb());
+                    }
+                }
+            }
+            finally
+            {
+                Theme.Apply(previousTheme, previousTint);
+            }
+        });
+    }
 }

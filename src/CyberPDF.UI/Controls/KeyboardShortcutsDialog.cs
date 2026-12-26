@@ -165,9 +165,7 @@ public sealed class KeyboardShortcutsDialog : Form
         {
             PerformLayout();
             LayoutFooter();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {

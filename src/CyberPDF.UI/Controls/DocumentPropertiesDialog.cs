@@ -160,9 +160,7 @@ public sealed class DocumentPropertiesDialog : Form
         try
         {
             PerformLayout();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {
@@ -542,11 +540,6 @@ public sealed class DocumentPropertiesDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!e.Cancel && IsHandleCreated && !IsDisposed)
-        {
-            DwmWindow.TrySetCloaked(Handle, true);
-            DwmWindow.Flush();
-        }
         base.OnFormClosing(e);
     }
 

@@ -44,8 +44,11 @@ public sealed class SettingsSearchTests
         var bySection = EnglishIds("appearance");
         Assert.Contains("appearance.theme", bySection);
         Assert.Contains("appearance.accentTint", bySection);
-        Assert.Contains("appearance.language", bySection);
+        Assert.DoesNotContain("general.language", bySection);
         Assert.DoesNotContain("performance.renderCache", bySection);
+
+        var byGeneral = EnglishIds("general");
+        Assert.Contains("general.language", byGeneral);
     }
 
     [Fact]
@@ -54,8 +57,8 @@ public sealed class SettingsSearchTests
         Assert.Contains("general.closeBehavior", EnglishIds("ask every time"));
         Assert.Contains("appearance.theme", EnglishIds("light"));
         Assert.Contains("appearance.accentTint", EnglishIds("silver"));
-        Assert.Contains("appearance.language", EnglishIds("espanol"));
-        Assert.Contains("appearance.language", EnglishIds("portugues"));
+        Assert.Contains("general.language", EnglishIds("espanol"));
+        Assert.Contains("general.language", EnglishIds("portugues"));
         Assert.Contains("performance.renderCache", SettingsSearch.Filter(
             "64 mo",
             Localizer(Languages.French),
@@ -79,7 +82,7 @@ public sealed class SettingsSearchTests
         var languageMatches = SettingsSearch.Filter("IDIOMA", Localizer(Languages.Spanish))
             .Select(entry => entry.Id)
             .ToList();
-        Assert.Contains("appearance.language", languageMatches);
+        Assert.Contains("general.language", languageMatches);
     }
 
     [Fact]
@@ -143,7 +146,7 @@ public sealed class SettingsSearchTests
             }
         }
 
-        var languageEntry = SettingsSearch.Entries.Single(entry => entry.Id == "appearance.language");
+        var languageEntry = SettingsSearch.Entries.Single(entry => entry.Id == "general.language");
         Assert.NotNull(languageEntry.Literals);
         foreach (var language in Languages.All)
         {

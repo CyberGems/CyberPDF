@@ -378,9 +378,7 @@ public sealed class AboutDialog : Form
         try
         {
             PerformLayout();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {

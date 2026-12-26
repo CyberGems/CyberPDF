@@ -71,7 +71,7 @@ public sealed class SidePanel : Control
 
         // The app's own thin scrollbar, so the panel follows the palette. The
         // native one is drawn by Windows and ignores it.
-        _scroll = new ThinScrollBar { Dock = DockStyle.Right, Width = 10 };
+        _scroll = new ThinScrollBar { Dock = DockStyle.Right, Width = 10, BackColor = Theme.Surface };
         _scroll.ValueChanged += (_, _) =>
         {
             CancelRenamePersonalBookmark();
@@ -502,6 +502,16 @@ public sealed class SidePanel : Control
                 total += slot.Height + LabelHeight + ThumbMargin;
             }
             return total;
+        }
+    }
+
+    protected override void OnBackColorChanged(EventArgs e)
+    {
+        base.OnBackColorChanged(e);
+        if (_scroll is not null)
+        {
+            _scroll.BackColor = BackColor;
+            _scroll.Invalidate();
         }
     }
 

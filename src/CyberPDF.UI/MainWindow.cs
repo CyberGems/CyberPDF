@@ -3326,6 +3326,8 @@ public sealed partial class MainWindow : Form
         }
 
         _viewer.Invalidate();
+        _scrollBar.BackColor = Theme.Canvas;
+        _hScrollBar.BackColor = Theme.Canvas;
         _scrollBar.Invalidate();
         _hScrollBar.Invalidate();
         _titleBar.Invalidate();
