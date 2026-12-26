@@ -153,7 +153,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         }
         else
         {
-            menu.ApplyNonTrayMetrics();
+            ApplyNonTrayMetrics(menu);
         }
         return menu;
     }
@@ -163,27 +163,24 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         base.OnOpening(e);
         if (!_tray)
         {
-            ApplyNonTrayMetrics();
+            ApplyNonTrayMetrics(this);
         }
     }
 
-    private void ApplyNonTrayMetrics()
+    protected override void OnOpened(EventArgs e)
     {
-        if (_tray)
+        base.OnOpened(e);
+        if (!_tray)
         {
-            return;
+            ApplyNonTrayMetrics(this);
         }
+    }
 
-        var hasShortcut = Items.Cast<ToolStripItem>()
-            .Any(i => i.Tag is MenuItemVisual { InputGestureText.Length: > 0 });
-        if (!hasShortcut)
-        {
-            return;
-        }
-
-        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+    internal static void ApplyNonTrayMetrics(ToolStripDropDownMenu menu)
+    {
+        var scale = menu.DeviceDpi > 0 ? menu.DeviceDpi / 96f : 1f;
         const TextFormatFlags measureFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-        using var g = IsHandleCreated ? CreateGraphics() : null;
+        using var g = menu.IsHandleCreated ? menu.CreateGraphics() : null;
 
         int MeasureWidth(string text, Font f)
             => g is not null
@@ -192,10 +189,10 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 
         var maxNeeded = 0;
         var lineHeight = g is not null
-            ? TextRenderer.MeasureText(g, "Ag", Font, Size.Empty, measureFlags).Height
-            : TextRenderer.MeasureText("Ag", Font, Size.Empty, measureFlags).Height;
+            ? TextRenderer.MeasureText(g, "Ag", menu.Font, Size.Empty, measureFlags).Height
+            : TextRenderer.MeasureText("Ag", menu.Font, Size.Empty, measureFlags).Height;
 
-        foreach (ToolStripItem candidate in Items)
+        foreach (ToolStripItem candidate in menu.Items)
         {
             if (candidate is not ToolStripMenuItem menuItem || string.IsNullOrEmpty(menuItem.Text))
             {
@@ -204,9 +201,12 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             var labelWidth = MeasureWidth(menuItem.Text, menuItem.Font);
             var gesture = (menuItem.Tag as MenuItemVisual)?.InputGestureText;
             var gestureWidth = string.IsNullOrEmpty(gesture) ? 0 : MeasureWidth(gesture, menuItem.Font);
-            var needed = labelWidth + (gestureWidth > 0
+            var extraWidth = gestureWidth > 0
                 ? gestureWidth + (int)Math.Round(96 * scale)
-                : (int)Math.Round(76 * scale));
+                : menuItem.HasDropDownItems
+                    ? (int)Math.Round(84 * scale)
+                    : (int)Math.Round(72 * scale);
+            var needed = labelWidth + extraWidth;
             if (needed > maxNeeded)
             {
                 maxNeeded = needed;
@@ -219,25 +219,40 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         }
 
         var rowHeight = Math.Max((int)Math.Round(26 * scale), lineHeight + (int)Math.Round(10 * scale));
-        foreach (ToolStripItem candidate in Items)
+        // ToolStripDropDownMenu reserves Padding.Left internally for its image margin,
+        // yet paints items starting at X=0; size items to the full card interior so
+        // shortcuts and chevrons sit flush inside the right border with no dead gutter.
+        var targetItemWidth = Math.Max(maxNeeded, menu.Width - 2);
+        var changed = false;
+        foreach (ToolStripItem candidate in menu.Items)
         {
             if (candidate is ToolStripMenuItem menuItem && !string.IsNullOrEmpty(menuItem.Text))
             {
-                menuItem.AutoSize = false;
-                menuItem.Width = maxNeeded;
-                menuItem.Height = rowHeight;
+                if (menuItem.AutoSize || menuItem.Width != targetItemWidth || menuItem.Height != rowHeight)
+                {
+                    menuItem.AutoSize = false;
+                    menuItem.Width = targetItemWidth;
+                    menuItem.Height = rowHeight;
+                    changed = true;
+                }
             }
         }
 
-        // WinForms may keep a cached card width when items widen during OnOpening;
-        // update MinimumSize and force a layout so shortcuts and chevrons stay inside.
-        var cardWidth = maxNeeded + Padding.Horizontal;
-        MinimumSize = new Size(cardWidth, 0);
-        if (Width < cardWidth)
+        var cardWidth = targetItemWidth + 2;
+        if (menu.MinimumSize.Width < cardWidth)
         {
-            Width = cardWidth;
+            menu.MinimumSize = new Size(cardWidth, 0);
+            changed = true;
         }
-        PerformLayout();
+        if (menu.Width < cardWidth)
+        {
+            menu.Width = cardWidth;
+            changed = true;
+        }
+        if (changed)
+        {
+            menu.PerformLayout();
+        }
     }
 
     /// <summary>
@@ -292,30 +307,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
         Font font,
         bool tray)
     {
-        var itemList = items as IReadOnlyList<ContextMenuItem> ?? items.ToList();
-        var uniformNonTrayWidth = 0;
-        if (!tray && itemList.Any(i => !string.IsNullOrEmpty(i.InputGestureText)))
-        {
-            const TextFormatFlags measureFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            foreach (var candidate in itemList)
-            {
-                if (string.IsNullOrEmpty(candidate.Text))
-                {
-                    continue;
-                }
-                var labelWidth = TextRenderer.MeasureText(candidate.Text, font, Size.Empty, measureFlags).Width;
-                var gestureWidth = string.IsNullOrEmpty(candidate.InputGestureText)
-                    ? 0
-                    : TextRenderer.MeasureText(candidate.InputGestureText, font, Size.Empty, measureFlags).Width;
-                var needed = labelWidth + (gestureWidth > 0 ? gestureWidth + 64 : 52);
-                if (needed > uniformNonTrayWidth)
-                {
-                    uniformNonTrayWidth = needed;
-                }
-            }
-        }
-
-        foreach (var item in itemList)
+        foreach (var item in items)
         {
             if (item.Action is null && item.Children is null && string.IsNullOrEmpty(item.Text))
             {
@@ -336,12 +328,6 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                 ForeColor = item.Enabled ? Theme.Text : Theme.TextMuted,
                 Tag = new MenuItemVisual(item.Icon, item.SwatchColor, item.Kind, item.StatusActive, item.Danger, item.InputGestureText),
             };
-            if (!tray && uniformNonTrayWidth > 0)
-            {
-                entry.AutoSize = false;
-                entry.Width = uniformNonTrayWidth;
-                entry.Height = Math.Max(24, TextRenderer.MeasureText("Ag", font).Height + 8);
-            }
             if (tray)
             {
                 entry.AutoSize = false;
@@ -369,7 +355,8 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             }
             if (item.Children is { Count: > 0 } children)
             {
-                if (entry.DropDown is ToolStripDropDownMenu subMenu)
+                var subMenu = entry.DropDown as ToolStripDropDownMenu;
+                if (subMenu is not null)
                 {
                     subMenu.Renderer = renderer;
                     subMenu.BackColor = Theme.TraySurface;
@@ -385,8 +372,17 @@ public sealed class ThemedContextMenu : ContextMenuStrip
                         subMenu.Width = TrayMinimumWidth;
                         subMenu.MinimumSize = new Size(TrayMinimumWidth, 0);
                     }
+                    else
+                    {
+                        subMenu.Opening += (_, _) => ApplyNonTrayMetrics(subMenu);
+                        subMenu.Opened += (_, _) => ApplyNonTrayMetrics(subMenu);
+                    }
                 }
                 PopulateItems(entry.DropDownItems, children, renderer, font, tray);
+                if (!tray && subMenu is not null)
+                {
+                    ApplyNonTrayMetrics(subMenu);
+                }
             }
             target.Add(entry);
         }

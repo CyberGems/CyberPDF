@@ -161,6 +161,7 @@ internal static class Program
                     ? parsedWidth
                     : null;
             var toolbarOverflow = args.Any(a => a.Equals("--toolbar-overflow", StringComparison.OrdinalIgnoreCase));
+            var moreMenu = args.Any(a => a.Equals("--more-menu", StringComparison.OrdinalIgnoreCase));
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -192,7 +193,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu);
                 window.Close();
             };
         }
