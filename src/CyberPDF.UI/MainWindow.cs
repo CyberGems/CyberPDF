@@ -41,6 +41,9 @@ public sealed partial class MainWindow : Form
     private readonly List<ToolbarEntry> _toolbarEntries = new();
     private int[] _overflowEntryIndices = [];
     private ThemedContextMenu? _activeToolbarOverflowMenu;
+    private long _toolbarOverflowDismissedOnButtonTick;
+    private ThemedContextMenu? _activeMoreMenu;
+    private long _moreMenuDismissedOnButtonTick;
 
     private sealed record ToolbarEntry(Control Control, bool IsSeparator, Func<ContextMenuItem>? MenuItemFactory);
     private readonly BufferedPanel _statusBar = new();
@@ -560,6 +563,17 @@ public sealed partial class MainWindow : Form
         return items;
     }
 
+    internal static bool ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason reason, bool cursorOverButton)
+        => reason == ToolStripDropDownCloseReason.AppClicked && cursorOverButton;
+
+    internal static bool ShouldSuppressMenuReopen(long nowTick, long dismissedTick, long windowMs = 400)
+        => dismissedTick != 0 && nowTick - dismissedTick >= 0 && nowTick - dismissedTick <= windowMs;
+
+    private static bool IsCursorOverControl(Control control)
+        => !control.IsDisposed
+           && control.IsHandleCreated
+           && control.RectangleToScreen(control.ClientRectangle).Contains(Cursor.Position);
+
     private void ShowToolbarOverflowMenu()
     {
         var items = BuildToolbarOverflowItems();
@@ -570,17 +584,28 @@ public sealed partial class MainWindow : Form
 
         if (_activeToolbarOverflowMenu is { IsDisposed: false, Visible: true } existing)
         {
+            _toolbarOverflowDismissedOnButtonTick = 0;
             existing.Close();
+            return;
+        }
+
+        if (ShouldSuppressMenuReopen(Environment.TickCount64, _toolbarOverflowDismissedOnButtonTick))
+        {
+            _toolbarOverflowDismissedOnButtonTick = 0;
             return;
         }
 
         var menu = ThemedContextMenu.Create(items.ToArray());
         _activeToolbarOverflowMenu = menu;
         _toolbarOverflowButton.IsActive = true;
-        menu.Closed += (_, _) =>
+        menu.Closed += (_, e) =>
         {
             if (ReferenceEquals(_activeToolbarOverflowMenu, menu))
             {
+                if (ShouldRecordMenuButtonDismiss(e.CloseReason, IsCursorOverControl(_toolbarOverflowButton)))
+                {
+                    _toolbarOverflowDismissedOnButtonTick = Environment.TickCount64;
+                }
                 _activeToolbarOverflowMenu = null;
                 if (!_toolbarOverflowButton.IsDisposed)
                 {
@@ -3468,10 +3493,44 @@ public sealed partial class MainWindow : Form
     /// </summary>
     private void ShowMoreMenu()
     {
+        if (_activeMoreMenu is { IsDisposed: false, Visible: true } existing)
+        {
+            _moreMenuDismissedOnButtonTick = 0;
+            existing.Close();
+            return;
+        }
+
+        if (ShouldSuppressMenuReopen(Environment.TickCount64, _moreMenuDismissedOnButtonTick))
+        {
+            _moreMenuDismissedOnButtonTick = 0;
+            return;
+        }
+
         var menu = ThemedContextMenu.Create(BuildMoreMenuItems().ToArray());
+        _activeMoreMenu = menu;
+        _moreButton.IsActive = true;
+        menu.Closed += (_, e) =>
+        {
+            if (ReferenceEquals(_activeMoreMenu, menu))
+            {
+                if (ShouldRecordMenuButtonDismiss(e.CloseReason, IsCursorOverControl(_moreButton)))
+                {
+                    _moreMenuDismissedOnButtonTick = Environment.TickCount64;
+                }
+                _activeMoreMenu = null;
+                if (!_moreButton.IsDisposed)
+                {
+                    _moreButton.IsActive = false;
+                }
+            }
+        };
         var anchor = _moreButton.PointToScreen(new Point(_moreButton.Width - menu.PreferredSize.Width, _moreButton.Height));
         menu.ShowClamped(anchor);
     }
+
+    internal ThemedContextMenu? ActiveMoreMenuForTest => _activeMoreMenu;
+
+    internal void ShowMoreMenuForTest() => ShowMoreMenu();
 
     private static void OpenExternal(string target)
     {

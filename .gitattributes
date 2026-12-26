@@ -1,0 +1,17 @@
+# Line endings: the repository stores LF so the tree is identical on every OS.
+# Declaring it here keeps localization checks, scripts and git from disagreeing
+# about LF vs CRLF on Windows working copies.
+* text=auto eol=lf
+
+# Binary assets: never normalized.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.icns binary
+*.bmp binary
+*.exe binary
+*.dll binary
+*.pdf binary
+*.7z binary
+*.zip binary

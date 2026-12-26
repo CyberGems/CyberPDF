@@ -428,4 +428,159 @@ public sealed class ToolbarAndChromePolishTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ToolbarOverflowAndMoreMenuToggleSuppressesReopenOnButtonDismiss()
+    {
+        Assert.True(MainWindow.ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason.AppClicked, cursorOverButton: true));
+        Assert.False(MainWindow.ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason.AppClicked, cursorOverButton: false));
+        Assert.False(MainWindow.ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason.ItemClicked, cursorOverButton: true));
+        Assert.False(MainWindow.ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason.Keyboard, cursorOverButton: true));
+        Assert.False(MainWindow.ShouldRecordMenuButtonDismiss(ToolStripDropDownCloseReason.CloseCalled, cursorOverButton: true));
+
+        Assert.True(MainWindow.ShouldSuppressMenuReopen(nowTick: 1200, dismissedTick: 1000));
+        Assert.True(MainWindow.ShouldSuppressMenuReopen(nowTick: 1400, dismissedTick: 1000));
+        Assert.False(MainWindow.ShouldSuppressMenuReopen(nowTick: 1401, dismissedTick: 1000));
+        Assert.False(MainWindow.ShouldSuppressMenuReopen(nowTick: 1200, dismissedTick: 0));
+        Assert.False(MainWindow.ShouldSuppressMenuReopen(nowTick: 900, dismissedTick: 1000));
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-menu-toggle-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var previousLanguage = Strings.Current;
+                var previousTheme = Theme.CurrentTheme;
+                try
+                {
+                    Strings.Current = Languages.Spanish;
+                    Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                    var store = new SettingsStore(tempDir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-4000, -4000),
+                        Size = new Size(560, 480),
+                    };
+                    window.Show();
+                    window.Width = window.MinimumSize.Width;
+                    Application.DoEvents();
+
+                    var overflowBtn = Field<ToolButton>(window, "_toolbarOverflowButton");
+                    var moreBtn = Field<ToolButton>(window, "_moreButton");
+
+                    window.ShowToolbarOverflowForTest();
+                    Assert.NotNull(window.ActiveToolbarOverflowMenuForTest);
+                    Assert.True(overflowBtn.IsActive);
+
+                    window.ShowToolbarOverflowForTest();
+                    Assert.Null(window.ActiveToolbarOverflowMenuForTest);
+                    Assert.False(overflowBtn.IsActive);
+
+                    window.ShowMoreMenuForTest();
+                    Assert.NotNull(window.ActiveMoreMenuForTest);
+                    Assert.True(moreBtn.IsActive);
+
+                    window.ShowMoreMenuForTest();
+                    Assert.Null(window.ActiveMoreMenuForTest);
+                    Assert.False(moreBtn.IsActive);
+                }
+                finally
+                {
+                    Strings.Current = previousLanguage;
+                    Theme.Apply(previousTheme);
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void MoreMenuAndHelpSubmenuFitAllSixLanguagesWithoutClipping()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-more-i18n-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var previousLanguage = Strings.Current;
+                var previousTheme = Theme.CurrentTheme;
+                try
+                {
+                    Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                    var store = new SettingsStore(tempDir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-4000, -4000),
+                        Size = new Size(1000, 700),
+                    };
+                    window.Show();
+                    Application.DoEvents();
+
+                    const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+                    foreach (var language in Languages.All)
+                    {
+                        Strings.Current = language;
+                        using var menu = ThemedContextMenu.Create(window.BuildMoreMenuItems().ToArray());
+                        ThemedContextMenu.ApplyNonTrayMetrics(menu);
+
+                        void AssertMenuFits(ToolStripDropDownMenu target, string scope)
+                        {
+                            ThemedContextMenu.ApplyNonTrayMetrics(target);
+                            var maxRequired = 0;
+                            foreach (ToolStripItem item in target.Items)
+                            {
+                                if (item is not ToolStripMenuItem menuItem || string.IsNullOrEmpty(menuItem.Text))
+                                {
+                                    continue;
+                                }
+                                var labelW = TextRenderer.MeasureText(menuItem.Text, menuItem.Font, Size.Empty, flags).Width;
+                                var gesture = (menuItem.Tag as ThemedContextMenu.MenuItemVisual)?.InputGestureText;
+                                var gestureW = string.IsNullOrEmpty(gesture)
+                                    ? 0
+                                    : TextRenderer.MeasureText(gesture, menuItem.Font, Size.Empty, flags).Width;
+                                var required = labelW + gestureW + 48;
+                                if (required > maxRequired)
+                                {
+                                    maxRequired = required;
+                                }
+                                Assert.True(
+                                    menuItem.Width >= required,
+                                    $"{language.Code} {scope} item '{menuItem.Text}' width {menuItem.Width} < required {required}");
+                            }
+                            Assert.True(
+                                target.MinimumSize.Width >= maxRequired,
+                                $"{language.Code} {scope} menu MinimumSize.Width {target.MinimumSize.Width} < required {maxRequired}");
+                        }
+
+                        AssertMenuFits(menu, "More");
+                        foreach (var sub in menu.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems))
+                        {
+                            if (sub.DropDown is ToolStripDropDownMenu subMenu)
+                            {
+                                AssertMenuFits(subMenu, $"More->{sub.Text}");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    Strings.Current = previousLanguage;
+                    Theme.Apply(previousTheme);
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

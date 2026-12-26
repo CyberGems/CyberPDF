@@ -63,7 +63,8 @@ internal static class ScreenshotProbe
         bool onboardingDialog = false,
         int? onboardingStep = null,
         int? requestedWidth = null,
-        bool toolbarOverflow = false)
+        bool toolbarOverflow = false,
+        bool moreMenu = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -448,6 +449,47 @@ internal static class ScreenshotProbe
             // asynchronous, so the wait below doubles as the settle time.
             window.DocumentViewer.SelectAllOnCurrentPage();
             await Task.Delay(2500);
+        }
+        else if (moreMenu)
+        {
+            await Task.Delay(window.HasDocument ? 1500 : 300);
+            Application.DoEvents();
+            window.ShowMoreMenuForTest();
+            await Task.Delay(250);
+            Application.DoEvents();
+
+            var moreDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(moreDir))
+            {
+                Directory.CreateDirectory(moreDir);
+            }
+            if (window.ActiveMoreMenuForTest is { IsDisposed: false, Visible: true } menu)
+            {
+                using var menuBitmap = new Bitmap(Math.Max(1, menu.Width), Math.Max(1, menu.Height), PixelFormat.Format32bppArgb);
+                menu.DrawToBitmap(menuBitmap, new Rectangle(0, 0, menuBitmap.Width, menuBitmap.Height));
+                menuBitmap.Save(path, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(path)} ({menuBitmap.Width}x{menuBitmap.Height})");
+
+                var helpItem = menu.Items.OfType<ToolStripMenuItem>()
+                    .FirstOrDefault(i => i.HasDropDownItems
+                        && i.DropDownItems.Cast<ToolStripItem>()
+                            .Any(sub => (sub.Tag as Controls.ThemedContextMenu.MenuItemVisual)?.InputGestureText == "Ctrl+/"));
+                if (helpItem?.DropDown is ToolStripDropDownMenu helpDropDown)
+                {
+                    helpItem.ShowDropDown();
+                    await Task.Delay(200);
+                    Application.DoEvents();
+                    var helpPath = Path.Combine(
+                        moreDir ?? ".",
+                        $"more-help-{Path.GetFileNameWithoutExtension(path)}.png");
+                    using var helpBitmap = new Bitmap(Math.Max(1, helpDropDown.Width), Math.Max(1, helpDropDown.Height), PixelFormat.Format32bppArgb);
+                    helpDropDown.DrawToBitmap(helpBitmap, new Rectangle(0, 0, helpBitmap.Width, helpBitmap.Height));
+                    helpBitmap.Save(helpPath, ImageFormat.Png);
+                    Console.WriteLine($"saved {Path.GetFullPath(helpPath)} ({helpBitmap.Width}x{helpBitmap.Height})");
+                }
+                menu.Close();
+            }
+            return;
         }
         else if (toolbarOverflow)
         {
