@@ -119,6 +119,9 @@ public sealed class TabStrip : Control
     private bool _fileDragActive;
     private int _fileDropIndex = -1;
     private readonly HashSet<int> _duplicateTabs = new();
+    private ThemedToolTip? _toolTip;
+
+    internal void AttachToolTip(ThemedToolTip toolTip) => _toolTip = toolTip;
 
     /// <summary>Whether the closed-tab stack has entries, so Reopen is offered.</summary>
     public bool CanReopenClosed { get; set; }
@@ -154,6 +157,7 @@ public sealed class TabStrip : Control
             _slideStartX.Add(SlotX(_slideStartX.Count));
         }
         Visible = _tabs.Count > 0;
+        _toolTip?.Dismiss();
         ResetHoverReveal();
         RevealActiveTab();
         Invalidate();
@@ -679,12 +683,17 @@ public sealed class TabStrip : Control
             || hoverList != _hoverList || hoverChevronLeft != _hoverChevronLeft || hoverChevronRight != _hoverChevronRight)
         {
             var tabChanged = hoverTab != _hoverTab;
+            var closeChanged = hoverClose != _hoverClose;
             _hoverTab = hoverTab;
             _hoverClose = hoverClose;
             _hoverAdd = hoverAdd;
             _hoverList = hoverList;
             _hoverChevronLeft = hoverChevronLeft;
             _hoverChevronRight = hoverChevronRight;
+            if (tabChanged || closeChanged)
+            {
+                UpdateHoverToolTip();
+            }
             if (tabChanged)
             {
                 StopHoverRevealTimer();
@@ -704,6 +713,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        _toolTip?.Dismiss();
         ResetHoverReveal();
         _hoverTab = -1;
         _hoverClose = -1;
@@ -719,6 +729,7 @@ public sealed class TabStrip : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        _toolTip?.Dismiss();
         StopHoverRevealTimer();
         Focus();
 
@@ -1072,6 +1083,7 @@ public sealed class TabStrip : Control
 
     private void BeginDrag(int index, Point location)
     {
+        _toolTip?.Dismiss();
         StopHoverRevealTimer();
         var rect = !_tabRects[index].IsEmpty
             ? _tabRects[index]
@@ -1173,11 +1185,56 @@ public sealed class TabStrip : Control
             {
                 return null;
             }
-            var title = _tabs[_hoverTab].Title;
-            using var font = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
-            var size = TextRenderer.MeasureText(title, font, new Size(_textRects[_hoverTab].Width, int.MaxValue), TextFormatFlags.Left | TextFormatFlags.NoPadding);
-            return size.Width > _textRects[_hoverTab].Width ? title : null;
+            return IsTitleTruncated(_hoverTab) ? _tabs[_hoverTab].Title : null;
         }
+    }
+
+    private bool IsTitleTruncated(int tabIndex)
+    {
+        if (tabIndex < 0 || tabIndex >= _tabs.Count || tabIndex >= _textRects.Count || _textRects[tabIndex].IsEmpty)
+        {
+            return false;
+        }
+        var title = _tabs[tabIndex].Title;
+        using var font = new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
+        var size = TextRenderer.MeasureText(title, font, new Size(_textRects[tabIndex].Width, int.MaxValue), TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        return size.Width > _textRects[tabIndex].Width;
+    }
+
+    internal (string? Text, string? Shortcut) ResolveHoverToolTip(int tabIndex)
+    {
+        if (tabIndex < 0 || tabIndex >= _tabs.Count)
+        {
+            return (null, null);
+        }
+        var tab = _tabs[tabIndex];
+        var truncated = IsTitleTruncated(tabIndex);
+        if (tab.IsUnsaved)
+        {
+            var tag = Strings.Get("TabUnsavedTag");
+            var shortcut = tabIndex == _activeIndex ? "Ctrl+S" : null;
+            var text = truncated ? $"{tab.Title} · {tag}" : tag;
+            return (text, shortcut);
+        }
+        return truncated ? (tab.Title, null) : (null, null);
+    }
+
+    private void UpdateHoverToolTip()
+    {
+        if (_toolTip is null)
+        {
+            return;
+        }
+        if (_hoverTab >= 0 && _hoverClose < 0 && _drag is null && _hoverTab < _tabRects.Count && !_tabRects[_hoverTab].IsEmpty)
+        {
+            var (text, shortcut) = ResolveHoverToolTip(_hoverTab);
+            if (text is not null)
+            {
+                _toolTip.ScheduleRegion(this, _tabRects[_hoverTab], text, shortcut);
+                return;
+            }
+        }
+        _toolTip.Dismiss();
     }
 
     // --- Context menus ------------------------------------------------------

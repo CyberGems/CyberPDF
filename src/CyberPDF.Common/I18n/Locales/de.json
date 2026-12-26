@@ -363,5 +363,6 @@
   "MergedDocumentTitle": "Zusammengeführtes Dokument",
   "MergeError": "Die ausgewählten PDF-Dateien konnten nicht zusammengeführt werden.",
   "MergeCompletedStatus": "{0} Dateien ({1} Seiten) in {2} zusammengeführt.",
-  "MergedReadyToSaveStatus": "{0} Dateien ({1} Seiten) zusammengeführt. Drücke Strg+S zum Speichern."
+  "MergedReadyToSaveStatus": "{0} Dateien ({1} Seiten) zusammengeführt. Drücke Strg+S zum Speichern.",
+  "TabUnsavedTag": "Ungespeichert"
 }

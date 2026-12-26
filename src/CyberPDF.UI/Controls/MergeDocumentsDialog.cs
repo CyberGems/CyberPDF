@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Layout;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
 using CyberPDF.UI.Services;
@@ -67,6 +69,10 @@ public sealed class MergeDocumentsDialog : Form
     private bool _cloaked;
     private bool _dragOver;
     private int _scrollOffset;
+    private readonly SmoothScrollPhysics _listSmooth = new(timeConstantMs: 45.0);
+    private readonly System.Windows.Forms.Timer _listScrollTimer = new() { Interval = 15 };
+    private long _lastListScrollTick;
+    private bool _updatingListScroll;
     private int _hoveredRow = -1;
     private RowAction _hoveredAction = RowAction.None;
     private int _editingRangeRow = -1;
@@ -142,6 +148,7 @@ public sealed class MergeDocumentsDialog : Form
 
         RebuildFonts();
         RebuildLayout();
+        _listScrollTimer.Tick += OnListScrollTick;
         ResumeLayout(false);
 
         DragEnter += OnFilesDragEnter;
@@ -175,8 +182,9 @@ public sealed class MergeDocumentsDialog : Form
         get
         {
             var cp = base.CreateParams;
+            // Keep WS_CLIPCHILDREN while avoiding WS_EX_COMPOSITED so list scrolling
+            // stays responsive without full-tree off-screen recompositing.
             cp.Style |= 0x02000000;
-            cp.ExStyle |= 0x02000000;
             return cp;
         }
     }
@@ -338,6 +346,8 @@ public sealed class MergeDocumentsDialog : Form
                 DwmWindow.TrySetCloaked(Handle, false);
             }
             _cloaked = false;
+            _listScrollTimer.Stop();
+            _listScrollTimer.Dispose();
             _toolTip.Dispose();
             DisposeFonts();
         }
@@ -518,11 +528,25 @@ public sealed class MergeDocumentsDialog : Form
         var contentHeight = _items.Count * S(ListRowHeight) + S(8);
         var viewportHeight = Math.Max(1, _listCard.ClientSize.Height);
         var maxScroll = Math.Max(0, contentHeight - viewportHeight);
-        _scrollOffset = Math.Clamp(_scrollOffset, 0, maxScroll);
-        _listScroll.Visible = maxScroll > 0;
-        _listScroll.Maximum = contentHeight;
-        _listScroll.LargeChange = viewportHeight;
-        _listScroll.Value = _scrollOffset;
+        var clamped = Math.Clamp(_scrollOffset, 0, maxScroll);
+        if (clamped != _scrollOffset)
+        {
+            _scrollOffset = clamped;
+            _listSmooth.Sync(clamped);
+            _listScrollTimer.Stop();
+        }
+        _updatingListScroll = true;
+        try
+        {
+            _listScroll.Visible = maxScroll > 0;
+            _listScroll.Maximum = contentHeight;
+            _listScroll.LargeChange = viewportHeight;
+            _listScroll.Value = _scrollOffset;
+        }
+        finally
+        {
+            _updatingListScroll = false;
+        }
     }
 
     private float ResolveInitialScale()
@@ -830,18 +854,7 @@ public sealed class MergeDocumentsDialog : Form
         _listCard.DragLeave += (_, _) => { _dragOver = false; _listCard.Invalidate(); };
         _listCard.DragDrop += OnFilesDragDrop;
         _listCard.Paint += PaintListCard;
-        _listCard.MouseWheel += (_, e) =>
-        {
-            if (!_listScroll.Visible)
-            {
-                return;
-            }
-            EndEditPageRange();
-            var delta = e.Delta > 0 ? -S(ListRowHeight) : S(ListRowHeight);
-            _scrollOffset += delta;
-            SyncScroll();
-            _listCard.Invalidate();
-        };
+        _listCard.MouseWheel += ListCardMouseWheel;
         _listCard.MouseDown += OnListMouseDown;
         _listCard.MouseMove += OnListMouseMove;
         _listCard.MouseUp += OnListMouseUp;
@@ -880,9 +893,12 @@ public sealed class MergeDocumentsDialog : Form
         _listScroll.Visible = false;
         _listScroll.ValueChanged += (_, _) =>
         {
+            if (_updatingListScroll)
+            {
+                return;
+            }
             EndEditPageRange();
-            _scrollOffset = _listScroll.Value;
-            _listCard.Invalidate();
+            SetListScrollOffset(_listScroll.Value, syncSmooth: true);
         };
         _listCard.Controls.Add(_listScroll);
 
@@ -977,6 +993,91 @@ public sealed class MergeDocumentsDialog : Form
 
         _footer.Controls.Add(_cancelButton);
         _footer.Controls.Add(_mergeButton);
+    }
+
+    private int MaxListScrollOffset()
+    {
+        var contentHeight = _items.Count * S(ListRowHeight) + S(8);
+        var viewportHeight = Math.Max(1, _listCard.ClientSize.Height);
+        return Math.Max(0, contentHeight - viewportHeight);
+    }
+
+    private void SetListScrollOffset(int offset, bool syncSmooth)
+    {
+        var clamped = Math.Clamp(offset, 0, MaxListScrollOffset());
+        if (syncSmooth)
+        {
+            _listSmooth.Sync(clamped);
+            _listScrollTimer.Stop();
+        }
+        if (clamped == _scrollOffset)
+        {
+            return;
+        }
+        _scrollOffset = clamped;
+        _updatingListScroll = true;
+        try
+        {
+            _listScroll.Value = clamped;
+        }
+        finally
+        {
+            _updatingListScroll = false;
+        }
+        _listCard.Invalidate();
+    }
+
+    private void OnListScrollTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !_listSmooth.IsActive || !_listScroll.Visible)
+        {
+            _listScrollTimer.Stop();
+            return;
+        }
+        var now = Stopwatch.GetTimestamp();
+        var elapsedMs = (now - _lastListScrollTick) * 1000.0 / Stopwatch.Frequency;
+        _lastListScrollTick = now;
+
+        var next = _listSmooth.Step(elapsedMs, 0, MaxListScrollOffset());
+        SetListScrollOffset(next, syncSmooth: false);
+        if (!_listSmooth.IsActive)
+        {
+            _listScrollTimer.Stop();
+        }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (e is HandledMouseEventArgs { Handled: true } || !_listScroll.Visible)
+        {
+            return;
+        }
+        if (_listCard.IsHandleCreated && _listCard.ClientRectangle.Contains(_listCard.PointToClient(Cursor.Position)))
+        {
+            ListCardMouseWheel(this, e);
+        }
+    }
+
+    private void ListCardMouseWheel(object? sender, MouseEventArgs e)
+    {
+        if (e is HandledMouseEventArgs { Handled: true } || !_listScroll.Visible || e.Delta == 0)
+        {
+            return;
+        }
+        if (e is HandledMouseEventArgs handled)
+        {
+            handled.Handled = true;
+        }
+        EndEditPageRange();
+        var impulse = SmoothScrollPhysics.WheelDeltaToPixels(e.Delta, S(ListRowHeight) * 1.15);
+        var next = _listSmooth.AddImpulse(impulse, _scrollOffset, 0, MaxListScrollOffset(), immediate: Math.Abs(e.Delta) < 40);
+        SetListScrollOffset(next, syncSmooth: false);
+        if (_listSmooth.IsActive && IsHandleCreated && !IsDisposed && !_listScrollTimer.Enabled)
+        {
+            _lastListScrollTick = Stopwatch.GetTimestamp();
+            _listScrollTimer.Start();
+        }
     }
 
     private void BrowseAndAddFiles()
@@ -1352,10 +1453,14 @@ public sealed class MergeDocumentsDialog : Form
         if (rowTop < _scrollOffset)
         {
             _scrollOffset = rowTop;
+            _listSmooth.Sync(_scrollOffset);
+            _listScrollTimer.Stop();
         }
         else if (rowBottom > _scrollOffset + _listCard.ClientSize.Height)
         {
             _scrollOffset = rowBottom - _listCard.ClientSize.Height;
+            _listSmooth.Sync(_scrollOffset);
+            _listScrollTimer.Stop();
         }
         SyncScroll();
         _listCard.Invalidate();
@@ -1495,11 +1600,15 @@ public sealed class MergeDocumentsDialog : Form
             if (e.Y < S(20) && _scrollOffset > 0)
             {
                 _scrollOffset = Math.Max(0, _scrollOffset - S(8));
+                _listSmooth.Sync(_scrollOffset);
+                _listScrollTimer.Stop();
                 SyncScroll();
             }
             else if (e.Y > _listCard.ClientSize.Height - S(20) && _listScroll.Visible)
             {
                 _scrollOffset += S(8);
+                _listSmooth.Sync(_scrollOffset);
+                _listScrollTimer.Stop();
                 SyncScroll();
             }
             _dropInsertIndex = Math.Clamp((e.Y - startY + rowH / 2) / rowH, 0, _items.Count);

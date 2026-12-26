@@ -89,6 +89,9 @@ public sealed class SettingsDialog : Form
     /// <summary>Row labels keyed by string id, so a language change relabels every section.</summary>
     private readonly List<(Label Label, string Key)> _localizedLabels = [];
 
+    /// <summary>Body labels painted directly onto <see cref="_bodyPanel"/> so scrolling never smears child HWNDs.</summary>
+    private readonly HashSet<Label> _paintedBodyLabels = [];
+
     /// <summary>Boldness of each localized label so theme refresh keeps hierarchy without reading Font.Bold.</summary>
     private readonly Dictionary<Label, LabelTone> _labelTones = [];
 
@@ -136,6 +139,7 @@ public sealed class SettingsDialog : Form
     private readonly System.Diagnostics.Stopwatch _savePulseStopwatch = new();
     private readonly System.Windows.Forms.Timer _savePulseTimer = new() { Interval = 33 };
     private bool _showDefaultPdfHint;
+    private bool _defaultPdfHintVisible;
     private bool? _isDefaultPdfCached;
     private int _activeSection;
     private int _bodyScrollOffset;
@@ -918,6 +922,11 @@ public sealed class SettingsDialog : Form
         {
             _cardSurfaceControls.Add(control);
         }
+        if (control is Label label)
+        {
+            _paintedBodyLabels.Add(label);
+            return;
+        }
         control.MouseWheel += BodyMouseWheel;
         _bodyPanel.Controls.Add(control);
     }
@@ -1376,7 +1385,7 @@ public sealed class SettingsDialog : Form
         }
     }
 
-    private void ApplySectionPositions()
+    private void ApplySectionPositions(bool deferRedraw = false)
     {
         var scrollY = _bodyScrollOffset;
         List<(Control Control, Rectangle Bounds)>? moves = null;
@@ -1384,6 +1393,10 @@ public sealed class SettingsDialog : Form
 
         foreach (var (control, section) in _sectionOf)
         {
+            if (control is Label label && _paintedBodyLabels.Contains(label))
+            {
+                continue;
+            }
             if (section != _activeSection || !_logicalBounds.TryGetValue(control, out var logical))
             {
                 continue;
@@ -1415,6 +1428,7 @@ public sealed class SettingsDialog : Form
                 var hdwp = BeginDeferWindowPos(moves.Count);
                 if (hdwp != IntPtr.Zero)
                 {
+                    var flags = SwpNoZOrder | SwpNoActivate | SwpNoCopyBits | (deferRedraw ? SwpNoRedraw : 0);
                     foreach (var (control, target) in moves)
                     {
                         hdwp = DeferWindowPos(
@@ -1425,7 +1439,7 @@ public sealed class SettingsDialog : Form
                             target.Y,
                             target.Width,
                             target.Height,
-                            SwpNoZOrder | SwpNoActivate);
+                            flags);
                         if (hdwp == IntPtr.Zero)
                         {
                             break;
@@ -1498,8 +1512,8 @@ public sealed class SettingsDialog : Form
         _bodySmooth.Sync(_bodyScrollOffset);
         _bodyScrollTimer.Stop();
         UpdateBodyScroll();
-        ApplySectionPositions();
-        _bodyPanel.Invalidate();
+        ApplySectionPositions(deferRedraw: _bodyPanel.IsHandleCreated);
+        RedrawBodyImmediate();
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -1538,8 +1552,24 @@ public sealed class SettingsDialog : Form
         {
             _updatingBodyScroll = false;
         }
-        ApplySectionPositions();
-        _bodyPanel.Invalidate(false);
+        ApplySectionPositions(deferRedraw: _bodyPanel.IsHandleCreated);
+        RedrawBodyImmediate();
+    }
+
+    private void RedrawBodyImmediate()
+    {
+        if (_bodyPanel.IsHandleCreated && !_bodyPanel.IsDisposed)
+        {
+            RedrawWindow(_bodyPanel.Handle, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren | RdwUpdateNow);
+            if (_bodyScrollBar.Visible && _bodyScrollBar.IsHandleCreated)
+            {
+                _bodyScrollBar.Update();
+            }
+        }
+        else
+        {
+            _bodyPanel.Invalidate(true);
+        }
     }
 
     private void OnBodyScrollTick(object? sender, EventArgs e)
@@ -1650,6 +1680,33 @@ public sealed class SettingsDialog : Form
                 iconSize,
                 iconSize);
             Icons.Draw(g, badge.Icon, iconRect, iconInk, 1.45f);
+        }
+
+        var bodyH = _bodyPanel.ClientSize.Height;
+        foreach (var label in _paintedBodyLabels)
+        {
+            if (!_sectionOf.TryGetValue(label, out var section) || section != _activeSection)
+            {
+                continue;
+            }
+            if (ReferenceEquals(label, _defaultPdfHint) && !_defaultPdfHintVisible)
+            {
+                continue;
+            }
+            if (!_logicalBounds.TryGetValue(label, out var logical) || string.IsNullOrEmpty(label.Text))
+            {
+                continue;
+            }
+            var scaled = S(logical);
+            var rect = new Rectangle(scaled.X, scaled.Y - scrollY, scaled.Width, scaled.Height);
+            if (rect.Bottom < 0 || rect.Top > bodyH)
+            {
+                continue;
+            }
+            var flags = label.TextAlign == ContentAlignment.TopLeft
+                ? TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix
+                : TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(g, label.Text, label.Font ?? Font, rect, label.ForeColor, flags);
         }
     }
 
@@ -2232,6 +2289,7 @@ public sealed class SettingsDialog : Form
         {
             _themeCards[i].CardText = Strings.Get(themeKeys[i]);
             _themeCards[i].IsActive = Theme.CurrentTheme == themes[i];
+            _themeCards[i].BackColor = Theme.Surface;
             _themeCards[i].AccessibleName = _themeCards[i].CardText;
             _themeCards[i].Invalidate();
         }
@@ -2240,6 +2298,7 @@ public sealed class SettingsDialog : Form
         {
             var label = Strings.Get(AccentTints.LabelKey(tintCard.TintId));
             tintCard.IsActive = string.Equals(Theme.CurrentTint, tintCard.TintId, StringComparison.Ordinal);
+            tintCard.BackColor = Theme.Surface;
             tintCard.AccessibleName = label;
             tintCard.Invalidate();
         }
@@ -2283,7 +2342,8 @@ public sealed class SettingsDialog : Form
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
         _defaultPdfHint.BackColor = Theme.Bg;
         _defaultPdfHint.ForeColor = Theme.TextMuted;
-        _defaultPdfHint.Visible = _activeSection == 3 && !_searchActive && _showDefaultPdfHint && !isDefaultPdf;
+        _defaultPdfHintVisible = _activeSection == 3 && !_searchActive && _showDefaultPdfHint && !isDefaultPdf;
+        _defaultPdfHint.Visible = _defaultPdfHintVisible;
 
         _welcomeGuideBtn.Text = Strings.Get("SettingsWelcomeGuideBtn");
         _welcomeGuideBtn.Icon = IconKind.BookOpen;
@@ -2344,6 +2404,11 @@ public sealed class SettingsDialog : Form
             _bodyScrollTimer.Stop();
             _bodyScrollTimer.Dispose();
             _toolTip.Dispose();
+            foreach (var label in _paintedBodyLabels)
+            {
+                label.Dispose();
+            }
+            _paintedBodyLabels.Clear();
             DisposeFonts();
             UncloakIfNeeded();
         }
@@ -2410,13 +2475,22 @@ public sealed class SettingsDialog : Form
     }
 
     private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoRedraw = 0x0008;
     private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoCopyBits = 0x0100;
+    private const uint RdwInvalidate = 0x0001;
+    private const uint RdwAllChildren = 0x0080;
+    private const uint RdwUpdateNow = 0x0100;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr BeginDeferWindowPos(int numWindows);

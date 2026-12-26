@@ -1362,7 +1362,7 @@ public sealed partial class MainWindow : Form
         // function reads the strip's hover state and stays empty otherwise.
         // An empty title means "nothing truncated under the cursor"; the tip
         // stays hidden for it, so the nullable property collapses to "".
-        _toolTip.Attach(_tabStrip, () => _tabStrip.HoveredTruncatedTitle ?? string.Empty);
+        _tabStrip.AttachToolTip(_toolTip);
         _toolTip.Attach(_sidePanel, () => _sidePanel.HoveredTruncatedTabTitle ?? string.Empty);
         _toolTip.Attach(_openButton, () => Strings.Get("Open"), () => "Ctrl+O");
         _toolTip.Attach(_zoomOutButton, () => Strings.Get("ZoomOut"), () => "Ctrl+-");
@@ -2057,7 +2057,14 @@ public sealed partial class MainWindow : Form
         _tabStrip.CanReopenClosed = _closedPaths.Count > 0;
         if (_tabSwitcher is { IsDisposed: false } switcher && switcher.Visible)
         {
-            switcher.UpdateTabs(items, activeIdx);
+            var switcherItems = _sessions
+                .Select(s => new DocumentTabItem(
+                    s.FilePath,
+                    s.DisplayTitle ?? Path.GetFileName(s.FilePath),
+                    s.IsUnsavedMerge ? Strings.Get("TabUnsavedTag") : s.FilePath,
+                    IsUnsaved: s.IsUnsavedMerge))
+                .ToList();
+            switcher.UpdateTabs(switcherItems, _activeSessionIndex);
         }
     }
 
@@ -2077,7 +2084,7 @@ public sealed partial class MainWindow : Form
             .Select(s => new DocumentTabItem(
                 s.FilePath,
                 s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath,
+                s.IsUnsavedMerge ? Strings.Get("TabUnsavedTag") : s.FilePath,
                 IsUnsaved: s.IsUnsavedMerge))
             .ToList();
         var activeIdx = _activeSessionIndex;
