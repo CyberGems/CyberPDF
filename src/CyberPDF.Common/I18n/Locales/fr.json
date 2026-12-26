@@ -382,5 +382,17 @@
   "PageEditUndoneStatus": "Dernière modification de page annulée.",
   "PageEditRedoneStatus": "Modification de page rétablie.",
   "ShortcutsUndoPageEdit": "Annuler la modification de page",
-  "ShortcutsRedoPageEdit": "Rétablir la modification de page"
+  "ShortcutsRedoPageEdit": "Rétablir la modification de page",
+  "ExtractPages": "Extraire des pages...",
+  "ExtractPagesTitle": "Extraire des pages",
+  "ExtractPagesSubtitle": "Enregistre les pages choisies de ce PDF de {0} pages dans un nouveau fichier.",
+  "ExtractPagesRangeLabel": "Pages à extraire",
+  "ExtractPagesRangeHint": "Saisissez des numéros ou plages entre 1 et {0} (par exemple 1-3, 5).",
+  "ExtractPagesCountPreview": "{0} page(s) seront enregistrées dans le nouveau PDF.",
+  "ExtractPagesOpenAfterSave": "Ouvrir le PDF extrait après l’enregistrement",
+  "ExtractPagesSaveButton": "Extraire...",
+  "ExtractPagesSaveTitle": "Enregistrer le PDF extrait",
+  "ExtractPagesWorking": "Extraction des pages...",
+  "ExtractPagesError": "Impossible d’extraire les pages sélectionnées de ce PDF.",
+  "ExtractPagesCompletedStatus": "{0} page(s) extraites dans {1}."
 }

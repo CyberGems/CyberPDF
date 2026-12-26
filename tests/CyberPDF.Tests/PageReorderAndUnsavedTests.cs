@@ -487,31 +487,37 @@ public sealed class PageReorderAndUnsavedTests
                 using (var singleMenu = panel.BuildThumbnailContextMenu(0))
                 {
                     var items = singleMenu.Items.OfType<ToolStripMenuItem>().ToList();
-                    Assert.Equal(3, items.Count);
+                    Assert.Equal(4, items.Count);
                     Assert.Equal(Strings.Get("PageRotateLeft"), items[0].Text);
                     Assert.True(items[0].Enabled);
                     Assert.Equal(Strings.Get("PageRotateRight"), items[1].Text);
                     Assert.True(items[1].Enabled);
-                    Assert.Equal(Strings.Get("PageDelete"), items[2].Text);
-                    Assert.False(items[2].Enabled);
+                    Assert.Equal(Strings.Get("ExtractPages"), items[2].Text);
+                    Assert.True(items[2].Enabled);
+                    Assert.Equal(Strings.Get("PageDelete"), items[3].Text);
+                    Assert.False(items[3].Enabled);
                 }
 
                 thumbs.Add(Activator.CreateInstance(thumbType, 1, 120)!);
                 var rotated = new List<(int Page, int Delta)>();
+                var extracted = new List<int>();
                 var deleted = new List<int>();
                 panel.PageRotateRequested += (_, args) => rotated.Add(args);
+                panel.PageExtractRequested += (_, page) => extracted.Add(page);
                 panel.PageDeleteRequested += (_, page) => deleted.Add(page);
 
                 using (var multiMenu = panel.BuildThumbnailContextMenu(1))
                 {
                     var items = multiMenu.Items.OfType<ToolStripMenuItem>().ToList();
-                    Assert.True(items[2].Enabled);
+                    Assert.True(items[3].Enabled);
                     items[0].PerformClick();
                     items[1].PerformClick();
                     items[2].PerformClick();
+                    items[3].PerformClick();
                 }
 
                 Assert.Equal([(1, -1), (1, 1)], rotated);
+                Assert.Equal([1], extracted);
                 Assert.Equal([1], deleted);
             }
             finally

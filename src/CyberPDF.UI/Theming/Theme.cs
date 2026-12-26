@@ -235,6 +235,33 @@ public static class Theme
     /// <summary>Flyout surface, nudged slightly away from the window panels.</summary>
     public static Color TraySurface => FromHex(Current.TraySurface);
 
+    /// <summary>Tooltip card fill matching the suite's floating surfaces.</summary>
+    public static Color TooltipSurface => CurrentTheme == AppTheme.Light ? Surface : TraySurface;
+
+    /// <summary>Top color of the tooltip card vertical gradient.</summary>
+    public static Color TooltipSurfaceTop => TrayCardTop;
+
+    /// <summary>Tooltip outer hairline border tinted gently by the active theme.</summary>
+    public static Color TooltipBorder => TrayCardBorder;
+
+    /// <summary>Subtle top specular edge inside the tooltip card.</summary>
+    public static Color TooltipSpecularity => TrayTopSpecularity;
+
+    /// <summary>Shortcut keycap pill background inside tooltips.</summary>
+    public static Color TooltipChipFill => CurrentTheme == AppTheme.Light
+        ? SurfaceAlt
+        : Blend(SurfaceAlt, Text, 0.08);
+
+    /// <summary>Shortcut keycap pill border inside tooltips.</summary>
+    public static Color TooltipChipBorder => CurrentTheme == AppTheme.Light
+        ? BorderStrong
+        : Blend(BorderStrong, Text, 0.14);
+
+    /// <summary>Shortcut keycap pill text inside tooltips.</summary>
+    public static Color TooltipChipText => CurrentTheme == AppTheme.Light
+        ? TextMuted
+        : Blend(Text, TextMuted, 0.20);
+
     /// <summary>Top color of the tray card vertical gradient.</summary>
     public static Color TrayCardTop => CurrentTheme switch
     {

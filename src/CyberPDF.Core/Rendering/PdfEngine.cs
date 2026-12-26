@@ -230,6 +230,22 @@ public sealed class PdfEngine : IDisposable
     }
 
     /// <summary>
+    /// Extracts the requested 1-based <paramref name="pageRange"/> from an open
+    /// PDF into <paramref name="outputPath"/> on the dedicated PDFium thread.
+    /// </summary>
+    public bool ExtractPages(
+        PdfDocument sourceDocument,
+        string? pageRange,
+        string outputPath,
+        Action<PdfMergeResult> completed,
+        Action<Exception>? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceDocument);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new ExtractPagesWorkItem(sourceDocument, pageRange, outputPath, completed, onError));
+    }
+
+    /// <summary>
     /// Destroys the document on the PDFium thread, after every request already
     /// queued for it. Closing from the UI thread would race the renderer.
     /// </summary>
@@ -924,6 +940,53 @@ public sealed class PdfEngine : IDisposable
                 else
                 {
                     _completed(PdfReorderResult.Fail(error.Message));
+                }
+            }
+        }
+    }
+
+    private sealed class ExtractPagesWorkItem : WorkItem
+    {
+        private readonly PdfDocument _sourceDocument;
+        private readonly string? _pageRange;
+        private readonly string _outputPath;
+        private readonly Action<PdfMergeResult> _completed;
+        private readonly Action<Exception>? _onError;
+
+        public ExtractPagesWorkItem(
+            PdfDocument sourceDocument,
+            string? pageRange,
+            string outputPath,
+            Action<PdfMergeResult> completed,
+            Action<Exception>? onError)
+        {
+            _sourceDocument = sourceDocument;
+            _pageRange = pageRange;
+            _outputPath = outputPath;
+            _completed = completed;
+            _onError = onError;
+        }
+
+        public override void Run(PdfEngine engine)
+        {
+            var result = PdfMerger.ExtractPages(_sourceDocument, _pageRange, _outputPath);
+            if (TrySettle())
+            {
+                _completed(result);
+            }
+        }
+
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                if (_onError is not null)
+                {
+                    _onError(error);
+                }
+                else
+                {
+                    _completed(PdfMergeResult.Fail(_outputPath, PdfOpenError.Unknown, error.Message));
                 }
             }
         }

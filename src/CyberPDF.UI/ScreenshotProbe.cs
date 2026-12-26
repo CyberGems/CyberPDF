@@ -74,7 +74,9 @@ internal static class ScreenshotProbe
         bool pageMenu = false,
         bool mergeDialog = false,
         bool mergeEmpty = false,
-        bool unsavedDialog = false)
+        bool unsavedDialog = false,
+        bool thumbMenu = false,
+        bool tooltipShot = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -551,6 +553,47 @@ internal static class ScreenshotProbe
             // asynchronous, so the wait below doubles as the settle time.
             window.DocumentViewer.SelectAllOnCurrentPage();
             await Task.Delay(2500);
+        }
+        else if (thumbMenu)
+        {
+            window.ShowSidePanel(0);
+            for (var i = 0; i < 40 && window.SidePanelReadyCount == 0; i++)
+            {
+                await Task.Delay(100);
+            }
+            await Task.Delay(400);
+            Application.DoEvents();
+            window.ShowThumbnailContextMenuForTest(0);
+            await Task.Delay(250);
+            Application.DoEvents();
+
+            var thumbDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(thumbDir))
+            {
+                Directory.CreateDirectory(thumbDir);
+            }
+            if (window.ActiveThumbnailMenuForTest is { IsDisposed: false, Visible: true } menu)
+            {
+                using var menuBitmap = new Bitmap(Math.Max(1, menu.Width), Math.Max(1, menu.Height), PixelFormat.Format32bppArgb);
+                menu.DrawToBitmap(menuBitmap, new Rectangle(0, 0, menuBitmap.Width, menuBitmap.Height));
+                menuBitmap.Save(path, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(path)} ({menuBitmap.Width}x{menuBitmap.Height})");
+                menu.Close();
+            }
+            return;
+        }
+        else if (tooltipShot)
+        {
+            await Task.Delay(window.HasDocument ? 1200 : 300);
+            Application.DoEvents();
+            var tipDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(tipDir))
+            {
+                Directory.CreateDirectory(tipDir);
+            }
+            window.CaptureToolTipForTest(path);
+            Console.WriteLine($"saved {Path.GetFullPath(path)}");
+            return;
         }
         else if (moreMenu)
         {

@@ -382,5 +382,17 @@
   "PageEditUndoneStatus": "Última edição de página desfeita.",
   "PageEditRedoneStatus": "Edição de página refeita.",
   "ShortcutsUndoPageEdit": "Desfazer edição de página",
-  "ShortcutsRedoPageEdit": "Refazer edição de página"
+  "ShortcutsRedoPageEdit": "Refazer edição de página",
+  "ExtractPages": "Extrair páginas...",
+  "ExtractPagesTitle": "Extrair páginas",
+  "ExtractPagesSubtitle": "Salva as páginas escolhidas deste PDF de {0} páginas em um novo arquivo.",
+  "ExtractPagesRangeLabel": "Páginas para extrair",
+  "ExtractPagesRangeHint": "Informe números ou intervalos entre 1 e {0} (por exemplo 1-3, 5).",
+  "ExtractPagesCountPreview": "{0} página(s) serão salvas no novo PDF.",
+  "ExtractPagesOpenAfterSave": "Abrir o PDF extraído ao salvar",
+  "ExtractPagesSaveButton": "Extrair...",
+  "ExtractPagesSaveTitle": "Salvar PDF extraído",
+  "ExtractPagesWorking": "Extraindo páginas...",
+  "ExtractPagesError": "Não foi possível extrair as páginas selecionadas deste PDF.",
+  "ExtractPagesCompletedStatus": "{0} página(s) extraídas em {1}."
 }

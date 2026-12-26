@@ -685,6 +685,7 @@ public sealed class ThemedContextMenu : ContextMenuStrip
             {
                 var ink = visual.Danger ? Theme.DangerHover
                     : visual.HeartAccent ? Theme.DonateHeart
+                    : (visual.Icon == IconKind.Check && enabled) ? Theme.Accent
                     : (highlighted && enabled) ? Theme.Accent
                     : enabled ? Theme.TextMuted
                     : Color.FromArgb(128, Theme.TextMuted);

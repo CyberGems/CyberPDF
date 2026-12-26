@@ -508,15 +508,26 @@ public static class Icons
 
             case IconKind.Heart:
             {
+                const float s = 16f / 24f;
                 using var heart = new GraphicsPath();
-                heart.AddBezier(8f, 13.4f, 3.2f, 10.3f, 2f, 7.4f, 2.4f, 5.2f);
-                heart.AddBezier(2.4f, 5.2f, 2.8f, 3.2f, 5.6f, 2.5f, 8f, 4.8f);
-                heart.AddBezier(8f, 4.8f, 10.4f, 2.5f, 13.2f, 3.2f, 13.6f, 5.2f);
-                heart.AddBezier(13.6f, 5.2f, 14f, 7.4f, 12.8f, 10.3f, 8f, 13.4f);
+                heart.AddBezier(12f * s, 5.0f * s, 13.5f * s, 3.5f * s, 14.74f * s, 3.0f * s, 16.5f * s, 3.0f * s);
+                heart.AddBezier(16.5f * s, 3.0f * s, 19.54f * s, 3.0f * s, 22.0f * s, 5.46f * s, 22.0f * s, 8.5f * s);
+                heart.AddBezier(22.0f * s, 8.5f * s, 22.0f * s, 10.79f * s, 20.49f * s, 12.54f * s, 19.0f * s, 14.0f * s);
+                heart.AddLine(19.0f * s, 14.0f * s, 12.0f * s, 21.0f * s);
+                heart.AddLine(12.0f * s, 21.0f * s, 5.0f * s, 14.0f * s);
+                heart.AddBezier(5.0f * s, 14.0f * s, 3.51f * s, 12.54f * s, 2.0f * s, 10.79f * s, 2.0f * s, 8.5f * s);
+                heart.AddBezier(2.0f * s, 8.5f * s, 2.0f * s, 5.46f * s, 4.46f * s, 3.0f * s, 7.5f * s, 3.0f * s);
+                heart.AddBezier(7.5f * s, 3.0f * s, 9.26f * s, 3.0f * s, 10.5f * s, 3.5f * s, 12.0f * s, 5.0f * s);
                 heart.CloseFigure();
                 g.FillPath(brush, heart);
                 break;
             }
+
+            case IconKind.PageExtract:
+                g.DrawRectangle(pen, 2.5f, 2f, 8.5f, 12f);
+                g.DrawLine(pen, 7f, 8f, 14f, 8f);
+                g.DrawLines(pen, [new PointF(11.4f, 5.6f), new PointF(14f, 8f), new PointF(11.4f, 10.4f)]);
+                break;
 
             case IconKind.Star:
             case IconKind.StarFilled:
@@ -672,6 +683,7 @@ public static class Icons
             case IconKind.Pin:
             case IconKind.TrayMinimize:
             case IconKind.Power:
+            case IconKind.PageExtract:
                 break;
             default:
                 return false;
@@ -1350,10 +1362,14 @@ public static class Icons
             case IconKind.Heart:
             {
                 using var heart = new GraphicsPath();
-                heart.AddBezier(12f, 20.2f, 4.8f, 15.4f, 2.8f, 11.0f, 3.4f, 7.6f);
-                heart.AddBezier(3.9f, 4.6f, 8.2f, 3.6f, 12f, 7.2f, 12f, 7.2f);
-                heart.AddBezier(12f, 7.2f, 15.8f, 3.6f, 20.1f, 4.6f, 20.6f, 7.6f);
-                heart.AddBezier(21.2f, 11.0f, 19.2f, 15.4f, 12f, 20.2f, 12f, 20.2f);
+                heart.AddBezier(12f, 5.0f, 13.5f, 3.5f, 14.74f, 3.0f, 16.5f, 3.0f);
+                heart.AddBezier(16.5f, 3.0f, 19.54f, 3.0f, 22.0f, 5.46f, 22.0f, 8.5f);
+                heart.AddBezier(22.0f, 8.5f, 22.0f, 10.79f, 20.49f, 12.54f, 19.0f, 14.0f);
+                heart.AddLine(19.0f, 14.0f, 12.0f, 21.0f);
+                heart.AddLine(12.0f, 21.0f, 5.0f, 14.0f);
+                heart.AddBezier(5.0f, 14.0f, 3.51f, 12.54f, 2.0f, 10.79f, 2.0f, 8.5f);
+                heart.AddBezier(2.0f, 8.5f, 2.0f, 5.46f, 4.46f, 3.0f, 7.5f, 3.0f);
+                heart.AddBezier(7.5f, 3.0f, 9.26f, 3.0f, 10.5f, 3.5f, 12.0f, 5.0f);
                 heart.CloseFigure();
                 g.FillPath(brush, heart);
                 break;
@@ -1450,6 +1466,30 @@ public static class Icons
                 g.DrawArc(pen, 4.2f, 4.8f, 15.6f, 15.6f, -52f, 284f);
                 g.DrawLine(pen, 12f, 2.8f, 12f, 11.4f);
                 break;
+
+            case IconKind.PageExtract:
+            {
+                // Lucide file-output silhouette: page on the left with outgoing arrow.
+                using var doc = new GraphicsPath();
+                doc.AddArc(3.4f, 3.0f, 3.4f, 3.4f, 180f, 90f);
+                doc.AddLine(5.1f, 3.0f, 11.6f, 3.0f);
+                doc.AddLine(11.6f, 3.0f, 15.6f, 7.0f);
+                doc.AddLine(15.6f, 7.0f, 15.6f, 9.4f);
+                g.DrawPath(pen, doc);
+                g.DrawLines(thinPen, [new PointF(11.4f, 3.2f), new PointF(11.4f, 7.2f), new PointF(15.4f, 7.2f)]);
+
+                using var lower = new GraphicsPath();
+                lower.AddLine(15.6f, 16.6f, 15.6f, 19.2f);
+                lower.AddArc(12.2f, 17.6f, 3.4f, 3.4f, 0f, 90f);
+                lower.AddLine(13.9f, 21.0f, 5.1f, 21.0f);
+                lower.AddArc(3.4f, 17.6f, 3.4f, 3.4f, 90f, 90f);
+                lower.AddLine(3.4f, 19.3f, 3.4f, 4.7f);
+                g.DrawPath(pen, lower);
+
+                g.DrawLine(pen, 10.6f, 13.0f, 20.6f, 13.0f);
+                g.DrawLines(pen, [new PointF(17.4f, 9.8f), new PointF(20.6f, 13.0f), new PointF(17.4f, 16.2f)]);
+                break;
+            }
         }
 
         g.Restore(state);
@@ -1557,4 +1597,5 @@ public enum IconKind
     Power,
     Save,
     Merge,
+    PageExtract,
 }

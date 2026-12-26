@@ -17,21 +17,41 @@ namespace CyberPDF.UI.Controls;
 /// </remarks>
 public sealed class ThemedToolTip : IDisposable
 {
-    private const int ShowDelayMs = 450;
-    private const int TextPadX = 10;
-    private const int TextPadY = 7;
-    private const int ChipGap = 8;
-    private static readonly Size ChipPadding = new(5, 1);
+    private const int ShowDelayMs = 320;
 
     private readonly System.Windows.Forms.Timer _delay = new() { Interval = ShowDelayMs };
-    private readonly Font _font = new("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
-    private readonly Font _shortcutFont = new("Segoe UI", 8f, FontStyle.Regular, GraphicsUnit.Point);
+    private readonly Font _font = CreateLabelFont();
+    private readonly Font _shortcutFont = CreateShortcutFont();
     private readonly Dictionary<Control, Entry> _entries = new();
     private readonly TooltipWindow _window;
     private readonly DisabledHoverFilter _disabledFilter;
 
     private Control? _pending;
     private (Control Owner, Rectangle ClientBounds, string Text, string? Shortcut)? _pendingRegion;
+
+    private static Font CreateLabelFont()
+    {
+        try
+        {
+            return new Font("Segoe UI Semibold", 8.75f, FontStyle.Regular, GraphicsUnit.Point);
+        }
+        catch
+        {
+            return new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
+        }
+    }
+
+    private static Font CreateShortcutFont()
+    {
+        try
+        {
+            return new Font("Consolas", 7.75f, FontStyle.Bold, GraphicsUnit.Point);
+        }
+        catch
+        {
+            return new Font("Segoe UI", 7.75f, FontStyle.Bold, GraphicsUnit.Point);
+        }
+    }
 
     public ThemedToolTip()
     {
@@ -313,10 +333,15 @@ public sealed class ThemedToolTip : IDisposable
     /// </summary>
     private sealed class TooltipWindow : Form
     {
+        private const int CsDropShadow = 0x00020000;
         private readonly Font _textFont;
         private readonly Font _chipFont;
         private string _text = string.Empty;
         private string? _shortcut;
+        private float _scale = 1f;
+        private Size _textSize;
+        private Size _chipSize;
+        private bool _wrap;
 
         public TooltipWindow(Font textFont, Font chipFont)
         {
@@ -326,6 +351,7 @@ public sealed class ThemedToolTip : IDisposable
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
+            AutoScaleMode = AutoScaleMode.None;
             DoubleBuffered = true;
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
@@ -333,6 +359,8 @@ public sealed class ThemedToolTip : IDisposable
                 | ControlStyles.UserPaint,
                 true);
         }
+
+        private int S(int px) => Math.Max(1, (int)Math.Round(px * _scale));
 
         protected override bool ShowWithoutActivation => true;
 
@@ -344,6 +372,7 @@ public sealed class ThemedToolTip : IDisposable
                 // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT:
                 // topmost without activating or intercepting pointer hover/leave events.
                 parameters.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008 | 0x00000020;
+                parameters.ClassStyle |= CsDropShadow;
                 return parameters;
             }
         }
@@ -356,38 +385,77 @@ public sealed class ThemedToolTip : IDisposable
             _text = text;
             _shortcut = shortcut;
 
-            var textSize = TextRenderer.MeasureText(text, _textFont);
-            var chipSize = shortcut is null ? Size.Empty : TextRenderer.MeasureText(shortcut, _chipFont);
-            var chipWidth = shortcut is null ? 0 : chipSize.Width + ChipPadding.Width * 2 + ChipGap;
-            var chipHeight = shortcut is null ? 0 : chipSize.Height + ChipPadding.Height * 2;
+            var anchorCenter = anchor.PointToScreen(new Point(clientBounds.Left + clientBounds.Width / 2, clientBounds.Bottom));
+            var fallbackScale = anchor.DeviceDpi > 0 ? anchor.DeviceDpi / 96f : 1f;
+            _scale = TrayMenuChrome.ResolveMonitorScale(anchorCenter, fallbackScale);
 
-            var width = textSize.Width + TextPadX * 2 + chipWidth;
-            var height = Math.Max(textSize.Height, chipHeight) + TextPadY * 2;
-
-            var screen = Screen.FromControl(anchor).WorkingArea;
-            var anchorScreen = anchor.PointToScreen(new Point(clientBounds.Left + clientBounds.Width / 2, clientBounds.Bottom));
-
-            var x = Math.Clamp(
-                anchorScreen.X - width / 2,
-                screen.Left + 2,
-                Math.Max(screen.Left + 2, screen.Right - width - 2));
-
-            var y = anchorScreen.Y + 4;
-            if (y + height > screen.Bottom - 2)
-            {
-                // No room below: show above the control instead of clipping it.
-                y = anchor.PointToScreen(clientBounds.Location).Y - height - 4;
-            }
-
-            BackColor = Theme.Bg;
+            var padX = S(10);
+            var padY = S(6);
+            var chipGap = S(8);
+            var chipPadX = S(6);
+            var chipPadY = S(2);
+            var maxWidth = S(320);
+            var anchorGap = S(6);
+            var cornerRadius = S(8);
 
             if (!IsHandleCreated)
             {
                 CreateHandle();
             }
+
+            using var measureFormat = new StringFormat(StringFormat.GenericTypographic)
+            {
+                FormatFlags = StringFormatFlags.MeasureTrailingSpaces,
+            };
+            using var g = CreateGraphics();
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+
+            var singleLineRaw = g.MeasureString(text, _textFont, int.MaxValue, measureFormat);
+            _chipSize = shortcut is null
+                ? Size.Empty
+                : Size.Ceiling(g.MeasureString(shortcut, _chipFont, int.MaxValue, measureFormat));
+
+            var chipTotalWidth = shortcut is null ? 0 : _chipSize.Width + chipPadX * 2 + chipGap;
+            var chipHeight = shortcut is null ? 0 : _chipSize.Height + chipPadY * 2;
+            var maxTextWidth = Math.Max(S(60), maxWidth - padX * 2 - chipTotalWidth);
+
+            _wrap = singleLineRaw.Width > maxTextWidth || text.Contains('\n');
+            if (_wrap)
+            {
+                using var wrapFormat = new StringFormat(StringFormat.GenericTypographic)
+                {
+                    Trimming = StringTrimming.Word,
+                };
+                var wrapped = g.MeasureString(text, _textFont, new SizeF(maxTextWidth, 1000f), wrapFormat);
+                _textSize = Size.Ceiling(wrapped);
+            }
+            else
+            {
+                _textSize = Size.Ceiling(singleLineRaw);
+            }
+
+            var width = Math.Min(maxWidth, _textSize.Width + padX * 2 + chipTotalWidth);
+            var height = Math.Max(_textSize.Height, chipHeight) + padY * 2;
+
+            var screen = Screen.FromControl(anchor).WorkingArea;
+            var x = Math.Clamp(
+                anchorCenter.X - width / 2,
+                screen.Left + S(4),
+                Math.Max(screen.Left + S(4), screen.Right - width - S(4)));
+
+            var y = anchorCenter.Y + anchorGap;
+            if (y + height > screen.Bottom - S(4))
+            {
+                // No room below: show above the control instead of clipping it.
+                y = anchor.PointToScreen(clientBounds.Location).Y - height - anchorGap;
+            }
+
+            BackColor = Theme.TooltipSurface;
+
             // Show/move strictly with SWP_NOACTIVATE so hovering toolbar or
             // search buttons never steals focus or triggers placeholder flicker.
             SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate | SwpShowWindow);
+            TrayMenuChrome.ApplyWindowRounding(this, cornerRadius);
             Invalidate();
         }
 
@@ -416,57 +484,77 @@ public sealed class ThemedToolTip : IDisposable
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-
-            // No ClearType here: GDI+ refuses to render ClearType text into a
-            // 32-bit surface with alpha, which is what a captured tooltip is, and
-            // silently paints nothing. Anti-aliased grayscale works on screen and
-            // in a capture alike.
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            ThemePainter.PrepareHighQuality(g);
+            // Keep grayscale anti-aliasing for text so CaptureTo (32-bit surface)
+            // and live display render identically without ClearType fringes.
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
 
-            using (var fill = new SolidBrush(Theme.SurfaceAlt))
+            var padX = S(10);
+            var chipGap = S(8);
+            var chipPadX = S(6);
+            var chipPadY = S(2);
+            var radius = S(8);
+            var chipRadius = S(4);
+
+            g.Clear(Color.Transparent);
+            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = ThemePainter.RoundedRect(bounds, radius))
             {
-                g.FillRectangle(fill, ClientRectangle);
-            }
-            using (var border = new Pen(Theme.BorderStrong))
-            {
-                g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+                using (var bgBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    bounds,
+                    Theme.TooltipSurfaceTop,
+                    Theme.TooltipSurface,
+                    System.Drawing.Drawing2D.LinearGradientMode.Vertical))
+                {
+                    g.FillPath(bgBrush, path);
+                }
+
+                var state = g.Save();
+                g.SetClip(path, System.Drawing.Drawing2D.CombineMode.Intersect);
+                if (Width > radius * 2 + 2)
+                {
+                    using var specPen = new Pen(Theme.TooltipSpecularity, 1f);
+                    g.DrawLine(specPen, radius, 1, Width - radius, 1);
+                }
+                g.Restore(state);
+
+                using var borderPen = new Pen(Theme.TooltipBorder, 1f);
+                g.DrawPath(borderPen, path);
             }
 
-            // Centered over the full height, not over an offset box: a rect that
-            // starts at the padding and keeps the control height centers the text
-            // against a taller box and leaves it sitting below the shortcut chip.
-            var textRect = new Rectangle(TextPadX, 0, Width - TextPadX, Height);
-            TextRenderer.DrawText(
-                g,
-                _text,
-                _textFont,
-                textRect,
-                Theme.Text,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            using var textBrush = new SolidBrush(Theme.Text);
+            using var textFormat = new StringFormat(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = _wrap ? 0 : StringFormatFlags.NoWrap,
+            };
+            var textRect = new RectangleF(padX, 0, Math.Max(1, _textSize.Width + S(2)), Height);
+            g.DrawString(_text, _textFont, textBrush, textRect, textFormat);
 
             if (_shortcut is null)
             {
                 return;
             }
 
-            var textSize = TextRenderer.MeasureText(_text, _textFont);
-            var chipSize = TextRenderer.MeasureText(_shortcut, _chipFont);
+            var chipW = _chipSize.Width + chipPadX * 2;
+            var chipH = _chipSize.Height + chipPadY * 2;
             var chipRect = new Rectangle(
-                TextPadX + textSize.Width + ChipGap,
-                (Height - (chipSize.Height + ChipPadding.Height * 2)) / 2,
-                chipSize.Width + ChipPadding.Width * 2,
-                chipSize.Height + ChipPadding.Height * 2);
+                Math.Max(padX + _textSize.Width + chipGap, Width - padX - chipW),
+                Math.Max(0, (Height - chipH) / 2),
+                chipW,
+                chipH);
 
-            ThemePainter.FillRounded(g, chipRect, 3, Theme.Hover);
-            ThemePainter.DrawRounded(g, chipRect, 3, Theme.Border);
-            TextRenderer.DrawText(
-                g,
-                _shortcut,
-                _chipFont,
-                chipRect,
-                Theme.TextMuted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            ThemePainter.FillRounded(g, chipRect, chipRadius, Theme.TooltipChipFill);
+            ThemePainter.DrawRounded(g, chipRect, chipRadius, Theme.TooltipChipBorder, 1f);
+            using var chipBrush = new SolidBrush(Theme.TooltipChipText);
+            using var chipFormat = new StringFormat(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap,
+            };
+            g.DrawString(_shortcut, _chipFont, chipBrush, chipRect, chipFormat);
         }
 
         private const uint SwpNoSize = 0x0001;

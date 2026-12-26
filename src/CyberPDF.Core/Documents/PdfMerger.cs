@@ -393,6 +393,91 @@ internal static class PdfMerger
         }
     }
 
+    internal static PdfMergeResult ExtractPages(PdfDocument sourceDocument, string? pageRange, string outputPath)
+    {
+        if (sourceDocument is null || sourceDocument.IsDisposed)
+        {
+            return PdfMergeResult.Fail(null, PdfOpenError.Unknown, "Source document is no longer available.");
+        }
+        if (string.IsNullOrWhiteSpace(pageRange))
+        {
+            return PdfMergeResult.Fail(null, PdfOpenError.InvalidFormat, "No page range specified.");
+        }
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            return PdfMergeResult.Fail(null, PdfOpenError.Unknown, "Output path is empty.");
+        }
+
+        var parsedRange = PdfPageRangeParser.Parse(pageRange, sourceDocument.PageCount);
+        if (!parsedRange.IsValid || string.IsNullOrWhiteSpace(parsedRange.NormalizedRange))
+        {
+            return PdfMergeResult.Fail(
+                null,
+                PdfOpenError.InvalidFormat,
+                $"Invalid page range '{pageRange}'.");
+        }
+
+        string fullOutputPath;
+        try
+        {
+            fullOutputPath = Path.GetFullPath(outputPath);
+            var destDir = Path.GetDirectoryName(fullOutputPath);
+            if (!string.IsNullOrEmpty(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return PdfMergeResult.Fail(outputPath, PdfOpenError.AccessDenied, ex.Message);
+        }
+
+        try
+        {
+            PdfiumLibrary.EnsureInitialized();
+            var destRaw = PdfiumNative.FPDF_CreateNewDocument();
+            using var destDoc = new SafePdfDocument(destRaw);
+            if (destDoc.IsInvalid)
+            {
+                return PdfMergeResult.Fail(null, PdfOpenError.Unknown, "Could not create destination PDF document.");
+            }
+
+            _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
+            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, parsedRange.NormalizedRange, 0) == 0)
+            {
+                return PdfMergeResult.Fail(
+                    fullOutputPath,
+                    PdfOpenError.Unsupported,
+                    "PDFium failed to import the requested pages.");
+            }
+
+            var totalPages = PdfiumNative.FPDF_GetPageCount(destRaw);
+            if (totalPages <= 0)
+            {
+                return PdfMergeResult.Fail(null, PdfOpenError.InvalidFormat, "Extracted document contains no pages.");
+            }
+
+            var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
+            if (!saved)
+            {
+                return PdfMergeResult.Fail(
+                    fullOutputPath,
+                    PdfOpenError.AccessDenied,
+                    saveError ?? "PDFium failed to write extracted document.");
+            }
+
+            return PdfMergeResult.Ok(fullOutputPath, totalPages);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.AccessDenied, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.Unknown, ex.Message);
+        }
+    }
+
     private static (bool Success, string? ErrorMessage) SaveDocumentToFile(nint docHandle, string fullOutputPath)
     {
         var destDir = Path.GetDirectoryName(fullOutputPath);

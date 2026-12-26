@@ -382,5 +382,17 @@
   "PageEditUndoneStatus": "Letzte Seitenänderung rückgängig gemacht.",
   "PageEditRedoneStatus": "Seitenänderung wiederhergestellt.",
   "ShortcutsUndoPageEdit": "Seitenänderung rückgängig",
-  "ShortcutsRedoPageEdit": "Seitenänderung wiederholen"
+  "ShortcutsRedoPageEdit": "Seitenänderung wiederholen",
+  "ExtractPages": "Seiten extrahieren...",
+  "ExtractPagesTitle": "Seiten extrahieren",
+  "ExtractPagesSubtitle": "Ausgewählte Seiten aus diesem PDF ({0} Seiten) in eine neue Datei speichern.",
+  "ExtractPagesRangeLabel": "Zu extrahierende Seiten",
+  "ExtractPagesRangeHint": "Seitenzahlen oder Bereiche zwischen 1 und {0} eingeben (z. B. 1-3, 5).",
+  "ExtractPagesCountPreview": "{0} Seite(n) werden im neuen PDF gespeichert.",
+  "ExtractPagesOpenAfterSave": "Extrahiertes PDF nach dem Speichern öffnen",
+  "ExtractPagesSaveButton": "Extrahieren...",
+  "ExtractPagesSaveTitle": "Extrahiertes PDF speichern",
+  "ExtractPagesWorking": "Seiten werden extrahiert...",
+  "ExtractPagesError": "Die ausgewählten Seiten konnten nicht aus diesem PDF extrahiert werden.",
+  "ExtractPagesCompletedStatus": "{0} Seite(n) in {1} extrahiert."
 }

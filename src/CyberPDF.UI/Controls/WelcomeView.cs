@@ -266,8 +266,8 @@ public sealed class WelcomeView : Control
                 new ContextMenuItem(Strings.Get("Open"), () => FileRequested?.Invoke(this, path), IconKind.Open),
                 new ContextMenuItem(Strings.Get("RemoveFromList"), () => RemoveRecentRequested?.Invoke(this, path), IconKind.Delete),
                 ContextMenuItem.Separator(),
-                new ContextMenuItem(Strings.Get("ClearRecent"), () => ClearRecentRequested?.Invoke(this, EventArgs.Empty), IconKind.Delete));
-            menu.Show(Cursor.Position);
+                ContextMenuItem.DangerItem(Strings.Get("ClearRecent"), () => ClearRecentRequested?.Invoke(this, EventArgs.Empty), IconKind.Delete));
+            menu.ShowClamped(Cursor.Position);
         }
     }
 
