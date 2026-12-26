@@ -18,41 +18,43 @@ public sealed class PdfMergeTests
 {
     private static readonly AppTheme[] AllThemes = [AppTheme.Default, AppTheme.Gray, AppTheme.Light];
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate CyberPDF.slnx");
-    }
+    private static void WriteMinimalPdf(string path, string text) =>
+        WriteMinimalMultiPagePdf(path, [text], 300, 200);
 
-    private static void WriteMinimalPdf(string path, string text)
+    private static void WriteMinimalMultiPagePdf(string path, IReadOnlyList<string> pageTexts, int width, int height)
     {
-        var stream = $"BT /F1 18 Tf 20 120 Td ({text}) Tj ET";
-        var objects = new[]
+        var objects = new List<string>();
+        // 1: Catalog, 2: Pages, 3: Font
+        objects.Add("<</Type/Catalog/Pages 2 0 R>>");
+        var kids = new StringBuilder();
+        for (var i = 0; i < pageTexts.Count; i++)
         {
-            "<</Type/Catalog/Pages 2 0 R>>",
-            "<</Type/Pages/Kids[3 0 R]/Count 1>>",
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>",
-            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-            $"<</Length {stream.Length}>>stream\n{stream}\nendstream",
-        };
+            if (i > 0) kids.Append(' ');
+            kids.Append(CultureInfo.InvariantCulture, $"{4 + i * 2} 0 R");
+        }
+        objects.Add($"<</Type/Pages/Kids[{kids}]/Count {pageTexts.Count}>>");
+        objects.Add("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>");
+        foreach (var text in pageTexts)
+        {
+            var stream = $"BT /F1 18 Tf 20 120 Td ({text}) Tj ET";
+            var contentObj = objects.Count + 2;
+            objects.Add($"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Resources<</Font<</F1 3 0 R>>>>/Contents {contentObj} 0 R>>");
+            objects.Add($"<</Length {stream.Length}>>stream\n{stream}\nendstream");
+        }
         var sb = new StringBuilder("%PDF-1.4\n");
-        var offsets = new int[objects.Length];
-        for (var i = 0; i < objects.Length; i++)
+        var offsets = new int[objects.Count];
+        for (var i = 0; i < objects.Count; i++)
         {
             offsets[i] = sb.Length;
             sb.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
         }
         var xrefStart = sb.Length;
-        sb.Append(CultureInfo.InvariantCulture, $"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        sb.Append(CultureInfo.InvariantCulture, $"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
         foreach (var offset in offsets)
         {
             sb.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
         }
-        sb.Append(CultureInfo.InvariantCulture, $"trailer\n<</Size {objects.Length + 1}/Root 1 0 R>>\nstartxref\n{xrefStart}\n%%EOF\n");
+        sb.Append(CultureInfo.InvariantCulture, $"trailer\n<</Size {objects.Count + 1}/Root 1 0 R>>\nstartxref\n{xrefStart}\n%%EOF\n");
         File.WriteAllBytes(path, Encoding.Latin1.GetBytes(sb.ToString()));
     }
 
@@ -86,8 +88,8 @@ public sealed class PdfMergeTests
         Directory.CreateDirectory(tempDir);
         try
         {
-            var first = Path.Combine(RepoRoot(), "artifacts", "multipage.pdf");
-            Assert.True(File.Exists(first));
+            var first = Path.Combine(tempDir, "multi.pdf");
+            WriteMinimalMultiPagePdf(first, ["page-one", "page-two"], 595, 842);
             var second = Path.Combine(tempDir, "single.pdf");
             WriteMinimalPdf(second, "merged-page");
             var output = Path.Combine(tempDir, "combined.pdf");
@@ -98,7 +100,7 @@ public sealed class PdfMergeTests
             var result = await tcs.Task;
 
             Assert.True(result.Success, result.ErrorMessage);
-            Assert.Equal(7, result.TotalPages);
+            Assert.Equal(3, result.TotalPages);
             Assert.True(File.Exists(output));
 
             var reopenedTcs = new TaskCompletionSource<PdfOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -106,10 +108,11 @@ public sealed class PdfMergeTests
             var reopened = await reopenedTcs.Task;
             Assert.True(reopened.Success);
             Assert.NotNull(reopened.Document);
-            Assert.Equal(7, reopened.Document!.PageCount);
-            Assert.True(reopened.Document.GetPageSize(0).Width > 0);
-            Assert.Equal(300f, reopened.Document.GetPageSize(6).Width, 1f);
-            Assert.Equal(200f, reopened.Document.GetPageSize(6).Height, 1f);
+            Assert.Equal(3, reopened.Document!.PageCount);
+            Assert.Equal(595f, reopened.Document.GetPageSize(0).Width, 1f);
+            Assert.Equal(842f, reopened.Document.GetPageSize(0).Height, 1f);
+            Assert.Equal(300f, reopened.Document.GetPageSize(2).Width, 1f);
+            Assert.Equal(200f, reopened.Document.GetPageSize(2).Height, 1f);
             engine.CloseDocument(reopened.Document);
 
             // Confirm no leftover .tmp files remain.
