@@ -19,7 +19,6 @@ namespace CyberPDF.UI;
 public sealed partial class MainWindow : Form
 {
     private const string SettingsShortcut = "Ctrl+,";
-    private const string SidePanelShortcut = "F4";
     private const int TitleBarHeight = 34;
     private const int ToolbarHeight = 44;
     private const int StatusBarHeight = 28;
@@ -1189,8 +1188,8 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_saveAsButton, () => Strings.Get("SaveAs"), () => "Ctrl+S");
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
         _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => SettingsShortcut);
-        _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => SidePanelShortcut);
-        _toolTip.Attach(_sidePanelHandle, () => Strings.Get("ToggleSidePanel"), () => SidePanelShortcut);
+        _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => "F4");
+        _toolTip.Attach(_sidePanelHandle, () => Strings.Get("ToggleSidePanel"), () => "F4");
         _toolTip.Attach(_brandButton, () => Strings.Get("AboutTitle"), null);
         _toolTip.Attach(_themeButton, () => Strings.Get("ChangeTheme"), () => "Alt+T");
         _toolTip.Attach(_minimizeButton, () => Strings.Get("Minimize"),
