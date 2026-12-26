@@ -35,6 +35,9 @@ public sealed class ToolbarAndChromePolishTests
         }
     }
 
+    private static readonly AppTheme[] AllThemes = [AppTheme.Default, AppTheme.Gray, AppTheme.Light];
+    private static readonly bool[] OpenStates = [false, true];
+
     private static T Field<T>(object instance, string name)
         => (T)instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
 
@@ -123,6 +126,7 @@ public sealed class ToolbarAndChromePolishTests
                     var viewer = Field<Control>(window, "_viewer");
                     var searchBar = Field<Control>(window, "_searchBar");
                     var searchResults = Field<Label>(window, "_searchResults");
+                    var searchNext = Field<Control>(window, "_searchNextButton");
                     viewer.Visible = true;
                     viewer.Size = new Size(900, 600);
                     searchBar.Visible = true;
@@ -135,11 +139,23 @@ public sealed class ToolbarAndChromePolishTests
                     Assert.False(searchResults.Visible);
                     Assert.InRange(Math.Abs((viewer.ClientSize.Width - searchBar.Width) / 2 - searchBar.Left), 0, 2);
 
-                    searchResults.Text = "1 of 10";
+                    searchResults.Text = "1 of 1";
                     layoutMethod.Invoke(window, null);
                     Assert.True(searchResults.Visible);
-                    Assert.True(searchBar.Width > emptyWidth);
+                    var width1 = searchBar.Width;
+                    var nextLeft1 = searchNext.Left;
+                    Assert.True(width1 > emptyWidth);
                     Assert.InRange(Math.Abs((viewer.ClientSize.Width - searchBar.Width) / 2 - searchBar.Left), 0, 2);
+
+                    searchResults.Text = "12 of 120";
+                    layoutMethod.Invoke(window, null);
+                    Assert.Equal(width1, searchBar.Width);
+                    Assert.Equal(nextLeft1, searchNext.Left);
+
+                    searchResults.Text = Strings.Get("SearchNoResults");
+                    layoutMethod.Invoke(window, null);
+                    Assert.Equal(width1, searchBar.Width);
+                    Assert.Equal(nextLeft1, searchNext.Left);
                 }
                 finally
                 {
@@ -155,38 +171,109 @@ public sealed class ToolbarAndChromePolishTests
     }
 
     [Fact]
+    public void SidePanelHandleIsAnchoredAndRendersAcrossAllThemes()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-handle-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var previousTheme = Theme.CurrentTheme;
+                try
+                {
+                    var store = new SettingsStore(tempDir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-4000, -4000),
+                        Size = new Size(1000, 700),
+                    };
+                    window.Show();
+                    Application.DoEvents();
+
+                    var viewer = Field<Control>(window, "_viewer");
+                    var handle = Field<SidePanelHandle>(window, "_sidePanelHandle");
+                    Assert.Same(viewer, handle.Parent);
+
+                    viewer.Visible = true;
+                    viewer.Size = new Size(800, 520);
+                    handle.Visible = true;
+                    typeof(MainWindow).GetMethod("PositionSidePanelHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                    Assert.Equal(0, handle.Left);
+                    Assert.InRange(Math.Abs((viewer.ClientSize.Height - handle.Height) / 2 - handle.Top), 0, 2);
+
+                    foreach (var theme in AllThemes)
+                    {
+                        Theme.Apply(theme, AccentTints.Cyan);
+                        foreach (var open in OpenStates)
+                        {
+                            handle.IsPanelOpen = open;
+                            using var bmp = new Bitmap(handle.Width, handle.Height);
+                            handle.DrawToBitmap(bmp, handle.ClientRectangle);
+                            Assert.True(bmp.Width > 0 && bmp.Height > 0);
+                        }
+                    }
+                }
+                finally
+                {
+                    Theme.Apply(previousTheme);
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void OnboardingUsesSuiteToggleSwitchesAndRendersAllStepsAcrossAllThemes()
+    {
+        RunOnSta(() =>
+        {
+            var previousLanguage = Strings.Current;
+            var previousTheme = Theme.CurrentTheme;
+            try
+            {
+                Strings.Current = Languages.Spanish;
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    var settings = new AppSettings { Language = "es", RestoreSession = true, RememberPagePosition = false };
+                    using var dialog = new OnboardingDialog(settings, true, _ => { }, _ => { }, _ => { }, () => { });
+                    Assert.IsType<SettingsDialog.SettingsToggleSwitch>(Field<Control>(dialog, "_restoreBtn"));
+                    Assert.IsType<SettingsDialog.SettingsToggleSwitch>(Field<Control>(dialog, "_rememberBtn"));
+                    dialog.StartPosition = FormStartPosition.Manual;
+                    dialog.Location = new Point(-4000, -4000);
+                    dialog.Show();
+                    Application.DoEvents();
+                    for (var step = 0; step < 3; step++)
+                    {
+                        dialog.SelectStep(step);
+                        Application.DoEvents();
+                        using var bmp = new Bitmap(dialog.ClientSize.Width, dialog.ClientSize.Height);
+                        dialog.DrawToBitmap(bmp, dialog.ClientRectangle);
+                        Assert.True(bmp.Width > 0 && bmp.Height > 0);
+                    }
+                    dialog.Close();
+                }
+            }
+            finally
+            {
+                Strings.Current = previousLanguage;
+                Theme.Apply(previousTheme);
+            }
+        });
+    }
+
+    [Fact]
     public void ToolbarIconsRenderNonEmptyPixelsAcrossAllThemesAndDpis()
     {
-        var kinds = new[]
-        {
-            IconKind.Open,
-            IconKind.SidePanel,
-            IconKind.ZoomOut,
-            IconKind.ZoomIn,
-            IconKind.FitWidth,
-            IconKind.FitPage,
-            IconKind.SinglePage,
-            IconKind.ContinuousPage,
-            IconKind.TwoPages,
-            IconKind.InvertColors,
-            IconKind.RotateLeft,
-            IconKind.RotateRight,
-            IconKind.Hand,
-            IconKind.TextCursor,
-            IconKind.Copy,
-            IconKind.Highlight,
-            IconKind.Bookmark,
-            IconKind.BookmarkFilled,
-            IconKind.Search,
-            IconKind.Save,
-            IconKind.Print,
-            IconKind.Settings,
-            IconKind.ThemeDefault,
-            IconKind.ThemeGray,
-            IconKind.ThemeLight,
-        };
+        var kinds = Enum.GetValues<IconKind>().Where(kind => kind != IconKind.None).ToArray();
 
-        foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+        foreach (var theme in AllThemes)
         {
             Theme.Apply(theme, AccentTints.Cyan);
             foreach (var size in new[] { 18, 27 })

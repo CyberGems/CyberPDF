@@ -19,6 +19,7 @@ namespace CyberPDF.UI;
 public sealed partial class MainWindow : Form
 {
     private const string SettingsShortcut = "Ctrl+,";
+    private const string SidePanelShortcut = "F4";
     private const int TitleBarHeight = 34;
     private const int ToolbarHeight = 44;
     private const int StatusBarHeight = 28;
@@ -82,6 +83,7 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _maximizeButton = new();
     private readonly ToolButton _closeButton = new();
     private readonly ToolButton _sidePanelButton = new();
+    private readonly SidePanelHandle _sidePanelHandle = new();
     private readonly SidePanel _sidePanel;
     private readonly WelcomeView _welcomeView;
     private ResizeBorderFilter? _resizeFilter;
@@ -1114,8 +1116,16 @@ public sealed partial class MainWindow : Form
         _viewer.Name = "PageViewer";
         _viewer.Dock = DockStyle.Fill;
         _viewer.Visible = false;
-        _viewer.Resize += (_, _) => PositionSearchPill();
+        _viewer.Resize += (_, _) =>
+        {
+            PositionSearchPill();
+            PositionSidePanelHandle();
+        };
+        _sidePanelHandle.Visible = false;
+        _sidePanelHandle.AccessibleName = Strings.Get("ToggleSidePanel");
+        _sidePanelHandle.Click += (_, _) => ToggleSidePanel();
         _viewer.Controls.Add(_searchBar);
+        _viewer.Controls.Add(_sidePanelHandle);
         _welcomeView.Dock = DockStyle.Fill;
         _welcomeView.Visible = true;
 
@@ -1179,7 +1189,8 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_saveAsButton, () => Strings.Get("SaveAs"), () => "Ctrl+S");
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
         _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => SettingsShortcut);
-        _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => "F4");
+        _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => SidePanelShortcut);
+        _toolTip.Attach(_sidePanelHandle, () => Strings.Get("ToggleSidePanel"), () => SidePanelShortcut);
         _toolTip.Attach(_brandButton, () => Strings.Get("AboutTitle"), null);
         _toolTip.Attach(_themeButton, () => Strings.Get("ChangeTheme"), () => "Alt+T");
         _toolTip.Attach(_minimizeButton, () => Strings.Get("Minimize"),
@@ -2090,8 +2101,12 @@ public sealed partial class MainWindow : Form
         if (showResults)
         {
             const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-            var textSize = TextRenderer.MeasureText(_searchResults.Text, _searchResults.Font, new Size(int.MaxValue, int.MaxValue), flags);
-            resultsPillW = Math.Max(S(46), textSize.Width + S(16));
+            var sampleText = Strings.Format("SearchResults", 999, 999);
+            var noResultsText = Strings.Get("SearchNoResults");
+            var sampleW = TextRenderer.MeasureText(sampleText, _searchResults.Font, new Size(int.MaxValue, int.MaxValue), flags).Width;
+            var noResultsW = TextRenderer.MeasureText(noResultsText, _searchResults.Font, new Size(int.MaxValue, int.MaxValue), flags).Width;
+            var actualW = TextRenderer.MeasureText(_searchResults.Text, _searchResults.Font, new Size(int.MaxValue, int.MaxValue), flags).Width;
+            resultsPillW = Math.Max(S(64), Math.Max(actualW, Math.Max(sampleW, noResultsW)) + S(16));
         }
 
         var matchW = Math.Max(S(28), _matchCaseButton.MeasurePreferredSize(scale).Width);
@@ -2153,10 +2168,36 @@ public sealed partial class MainWindow : Form
         _searchCloseButton.Bounds = new Rectangle(x, ctrlY, navBtnW, ctrlH);
         x += navBtnW + S(8);
 
-        _searchBar.Size = new Size(x, barH);
-        UpdateSearchPillRegion();
+        var nextSize = new Size(x, barH);
+        if (_searchBar.Size != nextSize)
+        {
+            _searchBar.Size = nextSize;
+            UpdateSearchPillRegion();
+        }
         PositionSearchPill();
         _searchBar.Invalidate();
+    }
+
+    private void PositionSidePanelHandle()
+    {
+        if (_viewer.ClientSize.Height <= 0)
+        {
+            return;
+        }
+        var top = Math.Max(0, (_viewer.ClientSize.Height - _sidePanelHandle.Height) / 2);
+        var nextLocation = new Point(0, top);
+        if (_sidePanelHandle.Location != nextLocation)
+        {
+            _sidePanelHandle.Location = nextLocation;
+        }
+        if (_sidePanelHandle.Visible)
+        {
+            _sidePanelHandle.BringToFront();
+        }
+        if (_searchBar.Visible)
+        {
+            _searchBar.BringToFront();
+        }
     }
 
     private void PositionSearchPill()
@@ -2168,8 +2209,15 @@ public sealed partial class MainWindow : Form
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
         var margin = (int)Math.Round(12 * scale);
         var left = Math.Max(margin, (_viewer.ClientSize.Width - _searchBar.Width) / 2);
-        _searchBar.Location = new Point(left, margin);
-        _searchBar.BringToFront();
+        var nextLocation = new Point(left, margin);
+        if (_searchBar.Location != nextLocation)
+        {
+            _searchBar.Location = nextLocation;
+        }
+        if (_searchBar.Visible)
+        {
+            _searchBar.BringToFront();
+        }
     }
 
     private void UpdateSearchPillRegion()
@@ -2211,6 +2259,8 @@ public sealed partial class MainWindow : Form
 
         _sidePanel.Visible = visible;
         _sidePanelButton.IsActive = visible;
+        _sidePanelHandle.IsPanelOpen = visible;
+        PositionSidePanelHandle();
         if (visible)
         {
             _sidePanel.SetDocument(_document);
@@ -3326,6 +3376,7 @@ public sealed partial class MainWindow : Form
         _rotateRightButton.AccessibleName = Strings.Get("RotateRight");
         _searchButton.AccessibleName = Strings.Get("Search");
         _sidePanelButton.AccessibleName = Strings.Get("ToggleSidePanel");
+        _sidePanelHandle.AccessibleName = Strings.Get("ToggleSidePanel");
         _searchPreviousButton.AccessibleName = Strings.Get("SearchPrevious");
         _searchNextButton.AccessibleName = Strings.Get("SearchNext");
 
@@ -3410,6 +3461,7 @@ public sealed partial class MainWindow : Form
         UpdateHighlightIndicator();
         _sidePanel.BackColor = Theme.Surface;
         _sidePanel.Invalidate(true);
+        _sidePanelHandle.Invalidate();
         _welcomeView.ApplyTheme();
         _searchBoxHost.BackColor = Theme.Surface;
         _searchBoxHost.Invalidate();
@@ -3568,6 +3620,12 @@ public sealed partial class MainWindow : Form
             _sidePanel.Visible = false;
         }
         _sidePanelButton.IsActive = hasDocument && _sidePanel.Visible;
+        _sidePanelHandle.Visible = hasDocument;
+        _sidePanelHandle.IsPanelOpen = hasDocument && _sidePanel.Visible;
+        if (hasDocument)
+        {
+            PositionSidePanelHandle();
+        }
         if (!hasDocument && _searchBar.Visible)
         {
             CloseSearch();
@@ -4218,6 +4276,8 @@ public sealed partial class MainWindow : Form
         _prevPageButton.Width = (int)Math.Round(28 * scale);
         _nextPageButton.Width = (int)Math.Round(28 * scale);
         LayoutSearchPill();
+        _sidePanelHandle.ApplyScale(scale);
+        PositionSidePanelHandle();
         _pageLabel.Width = ComputePageLabelWidth();
 
         var titleHeight = (int)Math.Round(TitleBarHeight * scale);

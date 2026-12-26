@@ -65,4 +65,23 @@ public partial class MainWindow
             _isOnboardingOpen = false;
         }
     }
+
+    internal OnboardingDialog CreateOnboardingDialogForProbe()
+        => new(
+            _settings,
+            isReplay: true,
+            theme =>
+            {
+                _settings.Theme = theme;
+                Theme.Apply(theme);
+                ApplyTheme();
+            },
+            tint =>
+            {
+                _settings.AccentTint = AccentTints.Normalize(tint);
+                Theme.ApplyTint(_settings.AccentTint);
+                ApplyTheme();
+            },
+            lang => ApplyLanguage(lang),
+            () => { });
 }

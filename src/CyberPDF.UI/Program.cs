@@ -149,6 +149,12 @@ internal static class Program
             var settingsSaved = args.Any(a => a.Equals("--settings-saved", StringComparison.OrdinalIgnoreCase));
             var propertiesDialog = args.Any(a => a.Equals("--properties", StringComparison.OrdinalIgnoreCase));
             var passwordDialog = args.Any(a => a.Equals("--password", StringComparison.OrdinalIgnoreCase));
+            var onboardingDialog = args.Any(a => a.Equals("--onboarding", StringComparison.OrdinalIgnoreCase));
+            var onboardingStepArg = args.FirstOrDefault(a => a.StartsWith("--onboarding-step=", StringComparison.OrdinalIgnoreCase));
+            int? onboardingStep = onboardingStepArg is not null
+                && int.TryParse(onboardingStepArg.AsSpan("--onboarding-step=".Length), CultureInfo.InvariantCulture, out var parsedOnboardingStep)
+                    ? parsedOnboardingStep
+                    : null;
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -180,7 +186,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep);
                 window.Close();
             };
         }

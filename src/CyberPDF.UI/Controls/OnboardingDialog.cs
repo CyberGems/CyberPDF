@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
@@ -52,8 +53,6 @@ public sealed class OnboardingDialog : Form
     private readonly List<TintSwatch> _tintSwatches = new();
     private int _appearanceCardLeft;
     private int _appearanceCardWidth;
-    private int _appearanceThemeCardsOffset;
-    private int _appearanceDividerY;
     private int _appearanceCardBottomPad;
 
     private readonly Label _setupHeading = new();
@@ -64,10 +63,10 @@ public sealed class OnboardingDialog : Form
     private readonly Label _defaultPdfHint = new();
     private readonly Label _restoreTitle = new();
     private readonly Label _restoreDesc = new();
-    private readonly ToolButton _restoreBtn = new();
+    private readonly SettingsDialog.SettingsToggleSwitch _restoreBtn = new();
     private readonly Label _rememberTitle = new();
     private readonly Label _rememberDesc = new();
-    private readonly ToolButton _rememberBtn = new();
+    private readonly SettingsDialog.SettingsToggleSwitch _rememberBtn = new();
 
     private readonly Label _readyHeading = new();
     private readonly Label _readySubtitle = new();
@@ -79,6 +78,12 @@ public sealed class OnboardingDialog : Form
     private int _defaultPdfTextWidth;
     private int _restoreTitleY;
     private int _rememberTitleY;
+    private int _langCardTop;
+    private int _langCardHeight;
+    private Rectangle _setupCard1Bounds;
+    private Rectangle _setupCard2Bounds;
+    private int _setupCard2DividerY;
+    private Size _lastRoundedSize;
     private bool _showDefaultPdfHint;
     private bool? _isDefaultPdfCached;
     private bool _hasActivatedOnce;
@@ -168,25 +173,61 @@ public sealed class OnboardingDialog : Form
         _header.Resize += (_, _) => LayoutHeader();
         _header.Paint += (_, e) =>
         {
-            var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
-            ThemePainter.PrepareHighQuality(e.Graphics);
+            var g = e.Graphics;
+            var scale = ScaleFactor;
+            ThemePainter.PrepareHighQuality(g);
+            var w = _header.Width;
+            var h = _header.Height;
+            var bounds = new Rectangle(0, 0, Math.Max(1, w), Math.Max(1, h));
+            using (var bg = new LinearGradientBrush(bounds, Theme.AboutCardTop, Theme.AboutFooterBg, LinearGradientMode.Vertical))
+            {
+                g.FillRectangle(bg, bounds);
+            }
+            if (Theme.AboutAmbientGlowPrimary.A > 0 && w > 4 && h > 4)
+            {
+                var glowRect = new Rectangle(-w / 4, -h, w, h * 3);
+                using var path = new GraphicsPath();
+                path.AddEllipse(glowRect);
+                using var brush = new PathGradientBrush(path)
+                {
+                    CenterColor = Theme.AboutAmbientGlowPrimary,
+                    SurroundColors = [Color.Transparent],
+                };
+                g.FillPath(brush, path);
+            }
+            var cardRadius = (int)Math.Round(14 * scale);
+            if (w > cardRadius * 2 + 4)
+            {
+                using var specBrush = new LinearGradientBrush(
+                    new Point(cardRadius, 0),
+                    new Point(w - cardRadius, 0),
+                    Color.Transparent,
+                    Color.Transparent);
+                specBrush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.Transparent, Theme.AboutTopSpecularity, Theme.AboutTopSpecularity, Color.Transparent],
+                    Positions = [0f, 0.2f, 0.8f, 1f],
+                };
+                using var specPen = new Pen(specBrush, 1f);
+                g.DrawLine(specPen, cardRadius, 0, w - cardRadius, 0);
+            }
             var iconSize = Math.Max(16, (int)Math.Round(20 * scale));
             var iconX = (int)Math.Round(18 * scale);
-            var badgeRect = new Rectangle(iconX, (_header.Height - iconSize) / 2, iconSize, iconSize);
-            BrandIconPainter.Draw(e.Graphics, badgeRect);
+            var badgeRect = new Rectangle(iconX, (h - iconSize) / 2, iconSize, iconSize);
+            BrandIconPainter.Draw(g, badgeRect);
             BrandIconPainter.DrawWordmark(
-                e.Graphics,
+                g,
                 badgeRect.Right + (int)Math.Round(8 * scale),
                 0,
-                _header.Height - 1,
+                h - 1,
                 13.5f * scale,
                 GraphicsUnit.Pixel,
-                Theme.Surface);
+                Theme.AboutFooterBg);
             using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+            g.DrawLine(pen, 0, h - 1, w, h - 1);
         };
 
-        const int pillWidth = 86;
+        const int pillWidth = 104;
         const int pillGap = 6;
         var totalPillsW = StepCount * pillWidth + (StepCount - 1) * pillGap;
         var pillStartX = (DesignWidth - totalPillsW) / 2;
@@ -201,10 +242,11 @@ public sealed class OnboardingDialog : Form
         }
 
         _closeButton.Icon = IconKind.Close;
-        _closeButton.Bounds = new Rectangle(DesignWidth - 2 - 42, 0, 42, HeaderHeight - 1);
-        _closeButton.IsWindowChrome = true;
-        _closeButton.IsDanger = true;
-        _closeButton.CornerRadius = 0;
+        _closeButton.Bounds = new Rectangle(DesignWidth - 14 - 28, (HeaderHeight - 28) / 2, 28, 28);
+        _closeButton.IsWindowChrome = false;
+        _closeButton.IsDanger = false;
+        _closeButton.ShowBorder = false;
+        _closeButton.CornerRadius = 7;
         _closeButton.Click += (_, _) => FinishOnboarding();
         _header.Controls.Add(_closeButton);
     }
@@ -253,10 +295,14 @@ public sealed class OnboardingDialog : Form
         ConfigureHeading(_welcomeHeading, new Rectangle(BodyPaddingX, yTop, width, 30), step: 0);
         ConfigureSubtitle(_welcomeSubtitle, new Rectangle(BodyPaddingX, yTop + 32, width, 36), step: 0);
 
-        ConfigureSectionHeader(_langHeader, new Rectangle(BodyPaddingX, yTop + 82, width, 20), step: 0);
-        // Six languages in two rows of three: the native names are longer than
-        // "English"/"Spanish", so a single row of six would clip or shrink.
-        var langW = (width - 20) / 3;
+        const int cardPadX = 14;
+        _langCardTop = yTop + 76;
+        _langCardHeight = 126;
+        ConfigureSectionHeader(_langHeader, new Rectangle(BodyPaddingX + cardPadX, _langCardTop + 10, width - cardPadX * 2, 20), step: 0);
+        _langHeader.BackColor = Theme.Surface;
+
+        // Six languages in two rows of three inside a rounded card matching Settings -> General.
+        var langW = (width - cardPadX * 2 - 16) / 3;
         for (var i = 0; i < Languages.All.Count; i++)
         {
             var lang = Languages.All[i];
@@ -266,7 +312,7 @@ public sealed class OnboardingDialog : Form
             {
                 ShowBorder = true,
                 CornerRadius = 8,
-                Bounds = new Rectangle(BodyPaddingX + column * (langW + 10), yTop + 108 + row * 44, langW, 40),
+                Bounds = new Rectangle(BodyPaddingX + cardPadX + column * (langW + 8), _langCardTop + 34 + row * 40, langW, 34),
             };
             btn.Click += (_, _) =>
             {
@@ -277,7 +323,6 @@ public sealed class OnboardingDialog : Form
             _langButtons.Add(btn);
         }
 
-        const int cardPadX = 14;
         const int themeCardWidth = 150;
         const int themeCardGap = 12;
         const int themeCardsTop = 56;
@@ -289,11 +334,9 @@ public sealed class OnboardingDialog : Form
         const int swatchSize = 30;
         const int swatchGap = 14;
 
-        var cardTop = yTop + 206;
+        var cardTop = _langCardTop + _langCardHeight + 16;
         _appearanceCardLeft = BodyPaddingX;
         _appearanceCardWidth = width;
-        _appearanceThemeCardsOffset = themeCardsTop;
-        _appearanceDividerY = dividerOffset;
         _appearanceCardBottomPad = cardPadX;
         _bodyPanel.Paint += RenderBodyPanel;
 
@@ -373,24 +416,103 @@ public sealed class OnboardingDialog : Form
         }
     }
 
-    /// <summary>Paints the shared card behind the theme and tint controls of step one.</summary>
+    /// <summary>Paints the rounded cards behind each step's grouped controls.</summary>
     private void RenderBodyPanel(object? sender, PaintEventArgs e)
     {
-        if (_activeStep != 0 || _themeCards.Count == 0 || _tintSwatches.Count == 0)
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        var scale = ScaleFactor;
+        var radius = Math.Max(6, (int)Math.Round(10 * scale));
+        var scrollY = _bodyPanel.AutoScrollPosition.Y;
+
+        if (_activeStep == 0)
         {
+            var padX = 14;
+            var padTop = 10;
+            var padBottom = 12;
+            var cardLeft = _langButtons.Count > 0 ? Math.Max(0, _langButtons.Min(b => b.Left) - padX) : _appearanceCardLeft;
+            var cardRight = _langButtons.Count > 0 ? _langButtons.Max(b => b.Right) + padX : _appearanceCardLeft + _appearanceCardWidth;
+            var cardWidth = Math.Max(1, cardRight - cardLeft);
+
+            if (_langButtons.Count > 0)
+            {
+                var langTop = _langHeader.Top - padTop;
+                var langBottom = _langButtons.Max(btn => btn.Bottom) + padBottom;
+                var cardRect = new Rectangle(cardLeft, langTop, Math.Max(1, cardWidth - 1), Math.Max(1, langBottom - langTop));
+                ThemePainter.FillRounded(g, cardRect, radius, Theme.Surface);
+                ThemePainter.DrawRounded(g, cardRect, radius, Theme.Border, 1f);
+            }
+
+            if (_themeCards.Count > 0 && _tintSwatches.Count > 0)
+            {
+                var cardTop = _themeHeader.Top - 12;
+                var cardBottom = _tintSwatches.Max(swatch => swatch.Bottom) + _appearanceCardBottomPad;
+                var dividerY = (_themeCards.Max(c => c.Bottom) + _tintHeader.Top) / 2;
+                var bounds = new Rectangle(
+                    cardLeft,
+                    cardTop,
+                    cardWidth,
+                    Math.Max(1, cardBottom - cardTop));
+                PickerCardPainter.Paint(g, bounds, dividerY);
+            }
             return;
         }
 
-        var firstCard = _themeCards[0];
-        var lastSwatch = _tintSwatches.OrderByDescending(swatch => swatch.Bottom).First();
-        var cardTop = firstCard.Top - _appearanceThemeCardsOffset;
-        var cardBottom = lastSwatch.Bottom + _appearanceCardBottomPad;
-        var bounds = new Rectangle(
-            _appearanceCardLeft,
-            cardTop,
-            _appearanceCardWidth,
-            Math.Max(1, cardBottom - cardTop));
-        PickerCardPainter.Paint(e.Graphics, bounds, cardTop + _appearanceDividerY);
+        if (_activeStep == 1)
+        {
+            var badgeSize = Math.Max(22, (int)Math.Round(28 * scale));
+            var badgeRadius = Math.Max(5, (int)Math.Round(7 * scale));
+            var badgeInset = (int)Math.Round(14 * scale);
+            var iconInk = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+
+            if (!_setupCard1Bounds.IsEmpty)
+            {
+                var c1 = new Rectangle(
+                    _setupCard1Bounds.X,
+                    _setupCard1Bounds.Y + scrollY,
+                    Math.Max(1, _setupCard1Bounds.Width - 1),
+                    Math.Max(1, _setupCard1Bounds.Height - 1));
+                ThemePainter.FillRounded(g, c1, radius, Theme.Surface);
+                ThemePainter.DrawRounded(g, c1, radius, Theme.Border, 1f);
+                var b1 = new Rectangle(c1.X + badgeInset, _defaultPdfTitle.Top + (int)Math.Round(6 * scale), badgeSize, badgeSize);
+                DrawIconBadge(g, b1, badgeRadius, IconKind.Shield, iconInk, scale);
+            }
+
+            if (!_setupCard2Bounds.IsEmpty)
+            {
+                var c2 = new Rectangle(
+                    _setupCard2Bounds.X,
+                    _setupCard2Bounds.Y + scrollY,
+                    Math.Max(1, _setupCard2Bounds.Width - 1),
+                    Math.Max(1, _setupCard2Bounds.Height - 1));
+                ThemePainter.FillRounded(g, c2, radius, Theme.Surface);
+                ThemePainter.DrawRounded(g, c2, radius, Theme.Border, 1f);
+
+                var divY = _setupCard2DividerY + scrollY;
+                using (var pen = new Pen(Theme.Border, 1f))
+                {
+                    g.DrawLine(pen, c2.Left + badgeInset, divY, c2.Right - badgeInset, divY);
+                }
+
+                var row1BadgeY = _restoreTitle.Top + (int)Math.Round(12 * scale);
+                var row2BadgeY = _rememberTitle.Top + (int)Math.Round(12 * scale);
+                DrawIconBadge(g, new Rectangle(c2.X + badgeInset, row1BadgeY, badgeSize, badgeSize), badgeRadius, IconKind.Reload, iconInk, scale);
+                DrawIconBadge(g, new Rectangle(c2.X + badgeInset, row2BadgeY, badgeSize, badgeSize), badgeRadius, IconKind.Bookmark, iconInk, scale);
+            }
+        }
+    }
+
+    private static void DrawIconBadge(Graphics g, Rectangle rect, int radius, IconKind kind, Color ink, float scale)
+    {
+        ThemePainter.FillRounded(g, rect, radius, Theme.ModalAccentBadgeFill);
+        ThemePainter.DrawRounded(g, rect, radius, Theme.ModalAccentBadgeBorder, 1f);
+        var iconSize = Math.Max(12, (int)Math.Round(15 * scale));
+        var iconRect = new Rectangle(
+            rect.X + (rect.Width - iconSize) / 2,
+            rect.Y + (rect.Height - iconSize) / 2,
+            iconSize,
+            iconSize);
+        Icons.Draw(g, kind, iconRect, ink, 1.45f);
     }
 
     private void BuildSetupStep(int width, int yTop)
@@ -400,11 +522,18 @@ public sealed class OnboardingDialog : Form
 
         var rowY = yTop + 82;
         _defaultPdfRowY = rowY;
-        _defaultPdfTextWidth = width - 204;
-        ConfigureRowPair(_defaultPdfTitle, _defaultPdfDesc, _defaultPdfTextWidth, rowY, step: 1);
+        const int cardPad = 14;
+        const int badgeReserve = 40;
+        _defaultPdfTextWidth = width - cardPad * 2 - badgeReserve - 196;
+        ConfigureRowPair(_defaultPdfTitle, _defaultPdfDesc, _defaultPdfTextWidth, rowY + 12, step: 1);
+        _defaultPdfTitle.Left = BodyPaddingX + cardPad + badgeReserve;
+        _defaultPdfDesc.Left = BodyPaddingX + cardPad + badgeReserve;
+        _defaultPdfTitle.BackColor = Theme.Surface;
+        _defaultPdfDesc.BackColor = Theme.Surface;
+
         _defaultPdfBtn.ShowBorder = true;
         _defaultPdfBtn.CornerRadius = 8;
-        _defaultPdfBtn.Bounds = new Rectangle(BodyPaddingX + width - 192, rowY + 6, 192, 34);
+        _defaultPdfBtn.Bounds = new Rectangle(BodyPaddingX + width - cardPad - 184, rowY + 22, 184, 34);
         _defaultPdfBtn.Click += (_, _) =>
         {
             var result = PdfAssociationService.SetAsDefaultPdfHandler();
@@ -418,16 +547,19 @@ public sealed class OnboardingDialog : Form
         _defaultPdfHint.AutoEllipsis = true;
         _defaultPdfHint.BackColor = Color.Transparent;
         _defaultPdfHint.Font = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
-        _defaultPdfHint.Bounds = new Rectangle(BodyPaddingX, rowY + 66, width, 18);
+        _defaultPdfHint.Bounds = new Rectangle(BodyPaddingX + 2, rowY + 94, width - 4, 18);
         _defaultPdfHint.Visible = false;
         RegisterControl(_defaultPdfHint, step: 1);
 
-        rowY += 86;
+        rowY += 126;
         _restoreTitleY = rowY;
-        ConfigureRowPair(_restoreTitle, _restoreDesc, width - 110, rowY, step: 1);
-        _restoreBtn.ShowBorder = true;
-        _restoreBtn.CornerRadius = 8;
-        _restoreBtn.Bounds = new Rectangle(BodyPaddingX + width - 96, rowY + 8, 96, 32);
+        ConfigureRowPair(_restoreTitle, _restoreDesc, width - cardPad * 2 - badgeReserve - 64, rowY, step: 1);
+        _restoreTitle.Left = BodyPaddingX + cardPad + badgeReserve;
+        _restoreDesc.Left = BodyPaddingX + cardPad + badgeReserve;
+        _restoreTitle.BackColor = Theme.Surface;
+        _restoreDesc.BackColor = Theme.Surface;
+        _restoreBtn.Bounds = new Rectangle(BodyPaddingX + width - cardPad - 50, rowY + 12, 50, 30);
+        _restoreBtn.BackColor = Theme.Surface;
         _restoreBtn.Click += (_, _) =>
         {
             _settings.RestoreSession = !_settings.RestoreSession;
@@ -436,12 +568,15 @@ public sealed class OnboardingDialog : Form
         };
         RegisterControl(_restoreBtn, step: 1);
 
-        rowY += 76;
+        rowY += 78;
         _rememberTitleY = rowY;
-        ConfigureRowPair(_rememberTitle, _rememberDesc, width - 110, rowY, step: 1);
-        _rememberBtn.ShowBorder = true;
-        _rememberBtn.CornerRadius = 8;
-        _rememberBtn.Bounds = new Rectangle(BodyPaddingX + width - 96, rowY + 8, 96, 32);
+        ConfigureRowPair(_rememberTitle, _rememberDesc, width - cardPad * 2 - badgeReserve - 64, rowY, step: 1);
+        _rememberTitle.Left = BodyPaddingX + cardPad + badgeReserve;
+        _rememberDesc.Left = BodyPaddingX + cardPad + badgeReserve;
+        _rememberTitle.BackColor = Theme.Surface;
+        _rememberDesc.BackColor = Theme.Surface;
+        _rememberBtn.Bounds = new Rectangle(BodyPaddingX + width - cardPad - 50, rowY + 12, 50, 30);
+        _rememberBtn.BackColor = Theme.Surface;
         _rememberBtn.Click += (_, _) =>
         {
             _settings.RememberPagePosition = !_settings.RememberPagePosition;
@@ -537,17 +672,23 @@ public sealed class OnboardingDialog : Form
     /// </summary>
     private void LayoutDefaultPdfButton(float scale)
     {
-        var padX = (int)Math.Round(BodyPaddingX * scale);
-        var contentWidth = (int)Math.Round((DesignWidth - BodyPaddingX * 2) * scale);
-        var rowY = (int)Math.Round(_defaultPdfRowY * scale);
+        var scrollY = _bodyPanel.AutoScrollPosition.Y;
+        var cardLeft = (int)Math.Round(BodyPaddingX * scale);
+        var cardWidth = (int)Math.Round((DesignWidth - BodyPaddingX * 2) * scale);
+        var cardPad = (int)Math.Round(14 * scale);
+        var badgeReserve = (int)Math.Round(40 * scale);
+        var innerLeft = cardLeft + cardPad + badgeReserve;
+        var innerWidth = Math.Max((int)Math.Round(160 * scale), cardWidth - cardPad * 2 - badgeReserve);
+        var cardTop = (int)Math.Round(_defaultPdfRowY * scale);
+        var rowTop = cardTop + (int)Math.Round(12 * scale);
         var titleHeight = (int)Math.Round(22 * scale);
         var descGap = (int)Math.Round(23 * scale);
         var buttonHeight = (int)Math.Round(34 * scale);
-        var baseWidth = (int)Math.Round(192 * scale);
+        var baseWidth = (int)Math.Round(176 * scale);
         var preferred = _defaultPdfBtn.MeasurePreferredSize(scale).Width;
-        var width = Math.Min(contentWidth, Math.Max(baseWidth, preferred));
+        var btnWidth = Math.Min(innerWidth, Math.Max(baseWidth, preferred));
         var gap = (int)Math.Round(12 * scale);
-        var inlineTextWidth = contentWidth - width - gap;
+        var inlineTextWidth = innerWidth - btnWidth - gap;
 
         const TextFormatFlags na = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
         int oneLine;
@@ -557,47 +698,60 @@ public sealed class OnboardingDialog : Form
         {
             oneLine = TextRenderer.MeasureText(graphics, "Ag", _defaultPdfDesc.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
             inlineHeight = TextRenderer.MeasureText(
-                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(Math.Max((int)Math.Round(160 * scale), inlineTextWidth), int.MaxValue), na).Height;
+                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(Math.Max((int)Math.Round(140 * scale), inlineTextWidth), int.MaxValue), na).Height;
             fullHeight = TextRenderer.MeasureText(
-                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(contentWidth, int.MaxValue), na).Height;
+                graphics, _defaultPdfDesc.Text, _defaultPdfDesc.Font, new Size(innerWidth, int.MaxValue), na).Height;
         }
 
         var twoLine = oneLine * 2 + 2;
-        var stacked = inlineTextWidth < (int)Math.Round(160 * scale) || inlineHeight > twoLine;
+        var stacked = inlineTextWidth < (int)Math.Round(150 * scale) || inlineHeight > twoLine;
         var usedHeight = stacked ? Math.Max(fullHeight, twoLine) : Math.Max(inlineHeight, twoLine);
         var hintHeight = (int)Math.Round(18 * scale);
 
+        int card1Bottom;
         if (stacked)
         {
-            _defaultPdfTitle.SetBounds(padX, rowY, contentWidth, titleHeight);
-            _defaultPdfDesc.SetBounds(padX, rowY + descGap, contentWidth, usedHeight);
-            var buttonTop = rowY + descGap + usedHeight + (int)Math.Round(6 * scale);
-            _defaultPdfBtn.SetBounds(padX + contentWidth - width, buttonTop, width, buttonHeight);
-            _defaultPdfHint.SetBounds(padX, buttonTop + (int)Math.Round(40 * scale), contentWidth, hintHeight);
+            _defaultPdfTitle.SetBounds(innerLeft, rowTop, innerWidth, titleHeight);
+            _defaultPdfDesc.SetBounds(innerLeft, rowTop + descGap, innerWidth, usedHeight);
+            var buttonTop = rowTop + descGap + usedHeight + (int)Math.Round(8 * scale);
+            _defaultPdfBtn.SetBounds(cardLeft + cardWidth - cardPad - btnWidth, buttonTop, btnWidth, buttonHeight);
+            card1Bottom = buttonTop + buttonHeight + (int)Math.Round(14 * scale);
         }
         else
         {
-            _defaultPdfBtn.SetBounds(padX + contentWidth - width, rowY + (int)Math.Round(6 * scale), width, buttonHeight);
-            _defaultPdfTitle.SetBounds(padX, rowY, inlineTextWidth, titleHeight);
-            _defaultPdfDesc.SetBounds(padX, rowY + descGap, inlineTextWidth, usedHeight);
-            _defaultPdfHint.SetBounds(padX, rowY + descGap + usedHeight + (int)Math.Round(6 * scale), contentWidth, hintHeight);
+            _defaultPdfBtn.SetBounds(cardLeft + cardWidth - cardPad - btnWidth, rowTop + (int)Math.Round(10 * scale), btnWidth, buttonHeight);
+            _defaultPdfTitle.SetBounds(innerLeft, rowTop, inlineTextWidth, titleHeight);
+            _defaultPdfDesc.SetBounds(innerLeft, rowTop + descGap, inlineTextWidth, usedHeight);
+            card1Bottom = Math.Max(rowTop + descGap + usedHeight, _defaultPdfBtn.Bottom) + (int)Math.Round(14 * scale);
         }
 
-        // Push the two rows below down by whatever the taller first row added.
-        var baseNextRow = (int)Math.Round(86 * scale);
-        var extra = Math.Max(0, (descGap + usedHeight + (int)Math.Round(6 * scale) + buttonHeight + (int)Math.Round(8 * scale)) - baseNextRow);
-        if (!stacked)
-        {
-            extra = Math.Max(0, (descGap + usedHeight + (int)Math.Round(8 * scale)) - baseNextRow);
-        }
-        var restoreTitleY = (int)Math.Round(_restoreTitleY * scale) + extra;
-        var rememberTitleY = (int)Math.Round(_rememberTitleY * scale) + extra;
-        _restoreTitle.Top = restoreTitleY;
-        _restoreDesc.Top = restoreTitleY + descGap;
-        _restoreBtn.Top = restoreTitleY + (int)Math.Round(8 * scale);
-        _rememberTitle.Top = rememberTitleY;
-        _rememberDesc.Top = rememberTitleY + descGap;
-        _rememberBtn.Top = rememberTitleY + (int)Math.Round(8 * scale);
+        _setupCard1Bounds = new Rectangle(cardLeft, cardTop - scrollY, cardWidth, Math.Max(1, card1Bottom - cardTop));
+        _defaultPdfHint.SetBounds(cardLeft + (int)Math.Round(2 * scale), card1Bottom + (int)Math.Round(6 * scale), cardWidth - (int)Math.Round(4 * scale), hintHeight);
+
+        var card2Top = card1Bottom + (int)Math.Round(_defaultPdfHint.Visible ? 30 * scale : 14 * scale);
+        var toggleW = (int)Math.Round(50 * scale);
+        var toggleH = (int)Math.Round(30 * scale);
+        var toggleTextW = Math.Max((int)Math.Round(120 * scale), innerWidth - toggleW - (int)Math.Round(14 * scale));
+        var rowPadTop = (int)Math.Round(12 * scale);
+        var rowPadBottom = (int)Math.Round(10 * scale);
+
+        var r1Top = card2Top + rowPadTop;
+        _restoreTitle.SetBounds(innerLeft, r1Top, toggleTextW, titleHeight);
+        _restoreDesc.SetBounds(innerLeft, r1Top + descGap, toggleTextW, twoLine);
+        _restoreBtn.ScaleFactor = scale;
+        _restoreBtn.SetBounds(cardLeft + cardWidth - cardPad - toggleW + (int)Math.Round(3 * scale), r1Top + (titleHeight + descGap - toggleH) / 2 + (int)Math.Round(6 * scale), toggleW, toggleH);
+
+        var dividerY = Math.Max(_restoreDesc.Bottom, _restoreBtn.Bottom) + rowPadBottom;
+        _setupCard2DividerY = dividerY - scrollY;
+
+        var r2Top = dividerY + rowPadTop;
+        _rememberTitle.SetBounds(innerLeft, r2Top, toggleTextW, titleHeight);
+        _rememberDesc.SetBounds(innerLeft, r2Top + descGap, toggleTextW, twoLine);
+        _rememberBtn.ScaleFactor = scale;
+        _rememberBtn.SetBounds(cardLeft + cardWidth - cardPad - toggleW + (int)Math.Round(3 * scale), r2Top + (titleHeight + descGap - toggleH) / 2 + (int)Math.Round(6 * scale), toggleW, toggleH);
+
+        var card2Bottom = Math.Max(_rememberDesc.Bottom, _rememberBtn.Bottom) + (int)Math.Round(12 * scale);
+        _setupCard2Bounds = new Rectangle(cardLeft, card2Top - scrollY, cardWidth, Math.Max(1, card2Bottom - card2Top));
     }
 
     private float ScaleFactor => DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
@@ -615,7 +769,12 @@ public sealed class OnboardingDialog : Form
             return;
         }
         var scale = ScaleFactor;
-        _closeButton.SetBounds(_header.ClientSize.Width - (int)Math.Round(42 * scale), 0, (int)Math.Round(42 * scale), _header.ClientSize.Height - 1);
+        var closeSize = (int)Math.Round(28 * scale);
+        _closeButton.SetBounds(
+            _header.ClientSize.Width - (int)Math.Round(14 * scale) - closeSize,
+            Math.Max(0, (_header.ClientSize.Height - closeSize) / 2),
+            closeSize,
+            closeSize);
         if (_stepPills.Count == 0)
         {
             return;
@@ -762,9 +921,9 @@ public sealed class OnboardingDialog : Form
     {
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
-        _header.BackColor = Theme.Surface;
+        _header.BackColor = Theme.AboutFooterBg;
         _bodyPanel.BackColor = Theme.Bg;
-        _footer.BackColor = Theme.Surface;
+        _footer.BackColor = Theme.AboutFooterBg;
 
         Text = Strings.Get("OnboardingTitle");
         AccessibleName = Text;
@@ -790,7 +949,8 @@ public sealed class OnboardingDialog : Form
         _welcomeSubtitle.Text = Strings.Get("OnboardingWelcomeSubtitle");
         _welcomeSubtitle.ForeColor = Theme.TextMuted;
         _langHeader.Text = Strings.Get("OnboardingLanguageLabel").ToUpperInvariant();
-        _langHeader.ForeColor = Theme.Accent;
+        _langHeader.ForeColor = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+        _langHeader.BackColor = Theme.Surface;
         _themeHeader.Text = Strings.Get("Theme");
         _themeHeader.ForeColor = Theme.Text;
         _themeHeader.BackColor = Theme.Surface;
@@ -843,8 +1003,10 @@ public sealed class OnboardingDialog : Form
 
         _defaultPdfTitle.Text = Strings.Get("OnboardingDefaultPdfTitle");
         _defaultPdfTitle.ForeColor = Theme.Text;
+        _defaultPdfTitle.BackColor = Theme.Surface;
         _defaultPdfDesc.Text = Strings.Get("OnboardingDefaultPdfDesc");
         _defaultPdfDesc.ForeColor = Theme.TextMuted;
+        _defaultPdfDesc.BackColor = Theme.Surface;
         if (_activeStep == 1)
         {
             _isDefaultPdfCached ??= PdfAssociationService.IsDefaultPdfHandler();
@@ -853,28 +1015,31 @@ public sealed class OnboardingDialog : Form
         _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
+        _defaultPdfBtn.BackColor = Theme.Surface;
         _defaultPdfBtn.AccessibleName = _defaultPdfBtn.Text;
-        LayoutDefaultPdfButton(ScaleFactor);
         _defaultPdfHint.Text = Strings.Get("DefaultPdfSettingsHint");
         _defaultPdfHint.ForeColor = Theme.TextMuted;
         _defaultPdfHint.Visible = _activeStep == 1 && _showDefaultPdfHint && !isDefaultPdf;
+        LayoutDefaultPdfButton(ScaleFactor);
 
         _restoreTitle.Text = Strings.Get("OnboardingRestoreSessionTitle");
         _restoreTitle.ForeColor = Theme.Text;
+        _restoreTitle.BackColor = Theme.Surface;
         _restoreDesc.Text = Strings.Get("OnboardingRestoreSessionDesc");
         _restoreDesc.ForeColor = Theme.TextMuted;
-        _restoreBtn.Text = Strings.Get(_settings.RestoreSession ? "ToggleOn" : "ToggleOff");
-        _restoreBtn.Icon = _settings.RestoreSession ? IconKind.Check : IconKind.None;
-        _restoreBtn.IsActive = _settings.RestoreSession;
+        _restoreDesc.BackColor = Theme.Surface;
+        _restoreBtn.Checked = _settings.RestoreSession;
+        _restoreBtn.BackColor = Theme.Surface;
         _restoreBtn.AccessibleName = _restoreTitle.Text;
 
         _rememberTitle.Text = Strings.Get("OnboardingRememberPageTitle");
         _rememberTitle.ForeColor = Theme.Text;
+        _rememberTitle.BackColor = Theme.Surface;
         _rememberDesc.Text = Strings.Get("OnboardingRememberPageDesc");
         _rememberDesc.ForeColor = Theme.TextMuted;
-        _rememberBtn.Text = Strings.Get(_settings.RememberPagePosition ? "ToggleOn" : "ToggleOff");
-        _rememberBtn.Icon = _settings.RememberPagePosition ? IconKind.Check : IconKind.None;
-        _rememberBtn.IsActive = _settings.RememberPagePosition;
+        _rememberDesc.BackColor = Theme.Surface;
+        _rememberBtn.Checked = _settings.RememberPagePosition;
+        _rememberBtn.BackColor = Theme.Surface;
         _rememberBtn.AccessibleName = _rememberTitle.Text;
 
         _readyHeading.Text = Strings.Get("OnboardingReadyHeading");
@@ -931,6 +1096,8 @@ public sealed class OnboardingDialog : Form
     {
         base.OnHandleCreated(e);
         DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        TrayMenuChrome.ApplyWindowRounding(this, (int)Math.Round(14 * ScaleFactor));
+        _lastRoundedSize = ClientSize;
         _cloaked = DwmWindow.TrySetCloaked(Handle, true);
     }
 
@@ -938,6 +1105,18 @@ public sealed class OnboardingDialog : Form
     {
         base.OnLoad(e);
         FitToWorkArea();
+        TrayMenuChrome.ApplyWindowRounding(this, (int)Math.Round(14 * ScaleFactor));
+        _lastRoundedSize = ClientSize;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (IsHandleCreated && ClientSize != _lastRoundedSize && ClientSize.Width > 2 && ClientSize.Height > 2)
+        {
+            TrayMenuChrome.ApplyWindowRounding(this, (int)Math.Round(14 * ScaleFactor));
+            _lastRoundedSize = ClientSize;
+        }
     }
 
     protected override void OnShown(EventArgs e)
@@ -1013,13 +1192,16 @@ public sealed class OnboardingDialog : Form
     }
 
     private static bool IsKeyboardHandledControl(Control? control) => control is
-        ToolButton or KeyHintButton or ThemeCard or TintSwatch;
+        ToolButton or KeyHintButton or ThemeCard or TintSwatch or SettingsDialog.SettingsToggleSwitch;
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var border = new Pen(Theme.BorderStrong);
-        e.Graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        var g = e.Graphics;
+        ThemePainter.PrepareHighQuality(g);
+        var radius = (int)Math.Round(14 * ScaleFactor);
+        var rect = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
+        ThemePainter.DrawRounded(g, rect, radius, Theme.AboutCardBorder, 1.25f);
     }
 
     protected override void Dispose(bool disposing)
@@ -1094,25 +1276,42 @@ public sealed class OnboardingDialog : Form
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePainter.PrepareHighQuality(e.Graphics);
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            var bg = State == StepPillState.Active ? Color.FromArgb(36, Theme.Accent) : Theme.SurfaceAlt;
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            var accent = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var bg = State == StepPillState.Active ? Theme.ModalAccentBadgeFill : Theme.SurfaceAlt;
             var border = State switch
             {
-                StepPillState.Active => Theme.Accent,
+                StepPillState.Active => Theme.ModalAccentBadgeBorder,
                 StepPillState.Done => Theme.BorderStrong,
                 _ => Theme.Border,
             };
             var fg = State switch
             {
-                StepPillState.Active => Theme.Accent,
+                StepPillState.Active => accent,
                 StepPillState.Done => Theme.Text,
                 _ => Theme.TextMuted,
             };
 
-            ThemePainter.FillRounded(e.Graphics, rect, rect.Height / 2, bg);
-            ThemePainter.DrawRounded(e.Graphics, rect, rect.Height / 2, border);
-            TextRenderer.DrawText(e.Graphics, LabelText, Font, ClientRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            ThemePainter.FillRounded(g, rect, rect.Height / 2, bg);
+            ThemePainter.DrawRounded(g, rect, rect.Height / 2, border);
+            if (State == StepPillState.Done)
+            {
+                var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+                var iconSize = Math.Max(10, (int)Math.Round(11 * scale));
+                var textSize = TextRenderer.MeasureText(g, LabelText, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                var gap = Math.Max(3, (int)Math.Round(4 * scale));
+                var totalW = Math.Min(Width - 8, iconSize + gap + textSize.Width);
+                var startX = Math.Max(4, (Width - totalW) / 2);
+                Icons.Draw(g, IconKind.Check, new Rectangle(startX, (Height - iconSize) / 2, iconSize, iconSize), accent, 1.55f);
+                var textRect = new Rectangle(startX + iconSize + gap, 0, Math.Max(1, Width - (startX + iconSize + gap) - 4), Height);
+                TextRenderer.DrawText(g, LabelText, Font, textRect, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+            else
+            {
+                TextRenderer.DrawText(g, LabelText, Font, ClientRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
         }
     }
 
@@ -1132,21 +1331,25 @@ public sealed class OnboardingDialog : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             ThemePainter.PrepareHighQuality(e.Graphics);
+            var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+            var accent = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            ThemePainter.FillRounded(e.Graphics, rect, 9, Theme.Surface);
-            ThemePainter.DrawRounded(e.Graphics, rect, 9, Theme.Border);
+            ThemePainter.FillRounded(e.Graphics, rect, 10, Theme.Surface);
+            ThemePainter.DrawRounded(e.Graphics, rect, 10, Theme.Border);
 
-            var iconBox = new Rectangle(14, (Height - 36) / 2, 36, 36);
-            ThemePainter.FillRounded(e.Graphics, iconBox, 8, Color.FromArgb(30, Theme.Accent));
-            ThemePainter.DrawRounded(e.Graphics, iconBox, 8, Color.FromArgb(90, Theme.Accent));
-            Icons.Draw(e.Graphics, _icon, new Rectangle(iconBox.X + 9, iconBox.Y + 9, 18, 18), Theme.Accent, 1.45f);
+            var badgeSize = Math.Max(28, (int)Math.Round(34 * scale));
+            var iconBox = new Rectangle((int)Math.Round(14 * scale), (Height - badgeSize) / 2, badgeSize, badgeSize);
+            ThemePainter.FillRounded(e.Graphics, iconBox, 8, Theme.ModalAccentBadgeFill);
+            ThemePainter.DrawRounded(e.Graphics, iconBox, 8, Theme.ModalAccentBadgeBorder);
+            var iconSize = Math.Max(14, (int)Math.Round(18 * scale));
+            Icons.Draw(e.Graphics, _icon, new Rectangle(iconBox.X + (badgeSize - iconSize) / 2, iconBox.Y + (badgeSize - iconSize) / 2, iconSize, iconSize), accent, 1.45f);
 
-            var textX = iconBox.Right + 14;
-            var textW = Math.Max(40, Width - textX - 14);
+            var textX = iconBox.Right + (int)Math.Round(14 * scale);
+            var textW = Math.Max(40, Width - textX - (int)Math.Round(14 * scale));
             using var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
             using var descFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
-            TextRenderer.DrawText(e.Graphics, TitleText, titleFont, new Rectangle(textX, 9, textW, 20), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(e.Graphics, DescText, descFont, new Rectangle(textX, 30, textW, 40), Theme.TextMuted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+            TextRenderer.DrawText(e.Graphics, TitleText, titleFont, new Rectangle(textX, 9, textW, 20), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, DescText, descFont, new Rectangle(textX, 30, textW, 40), Theme.TextMuted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
     }
 }

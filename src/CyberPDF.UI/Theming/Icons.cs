@@ -629,6 +629,47 @@ public static class Icons
             case IconKind.ThemeDefault:
             case IconKind.ThemeGray:
             case IconKind.ThemeLight:
+            case IconKind.Close:
+            case IconKind.PreviousPage:
+            case IconKind.NextPage:
+            case IconKind.ChevronUp:
+            case IconKind.ChevronDown:
+            case IconKind.ChevronLeft:
+            case IconKind.ChevronRight:
+            case IconKind.ArrowRight:
+            case IconKind.Dots:
+            case IconKind.Plus:
+            case IconKind.Check:
+            case IconKind.Undo:
+            case IconKind.Redo:
+            case IconKind.Cut:
+            case IconKind.Paste:
+            case IconKind.SelectAll:
+            case IconKind.Delete:
+            case IconKind.Sliders:
+            case IconKind.Palette:
+            case IconKind.Gauge:
+            case IconKind.Shield:
+            case IconKind.Reload:
+            case IconKind.Info:
+            case IconKind.Lock:
+            case IconKind.Document:
+            case IconKind.Gem:
+            case IconKind.BookOpen:
+            case IconKind.GitHub:
+            case IconKind.Bug:
+            case IconKind.Tag:
+            case IconKind.Heart:
+            case IconKind.Star:
+            case IconKind.StarFilled:
+            case IconKind.Help:
+            case IconKind.Keyboard:
+            case IconKind.Recent:
+            case IconKind.ShowHide:
+            case IconKind.Exit:
+            case IconKind.Pin:
+            case IconKind.TrayMinimize:
+            case IconKind.Power:
                 break;
             default:
                 return false;
@@ -759,13 +800,15 @@ public static class Icons
             }
 
             case IconKind.RotateLeft:
-                g.DrawArc(pen, 4f, 4f, 16f, 16f, -148f, -270f);
-                g.DrawLines(pen, [new PointF(3.2f, 4.8f), new PointF(4.4f, 9.2f), new PointF(8.8f, 8.0f)]);
+                // Lucide rotate-ccw: clean counter-clockwise arc with open 90-degree head.
+                g.DrawArc(pen, 4f, 4f, 16f, 16f, 180f, -328f);
+                g.DrawLines(pen, [new PointF(5.22f, 3.2f), new PointF(5.22f, 7.76f), new PointF(9.8f, 7.76f)]);
                 break;
 
             case IconKind.RotateRight:
-                g.DrawArc(pen, 4f, 4f, 16f, 16f, -32f, 270f);
-                g.DrawLines(pen, [new PointF(20.8f, 4.8f), new PointF(19.6f, 9.2f), new PointF(15.2f, 8.0f)]);
+                // Lucide rotate-cw: exact horizontal mirror of RotateLeft.
+                g.DrawArc(pen, 4f, 4f, 16f, 16f, 0f, 328f);
+                g.DrawLines(pen, [new PointF(18.78f, 3.2f), new PointF(18.78f, 7.76f), new PointF(14.2f, 7.76f)]);
                 break;
 
             case IconKind.Hand:
@@ -1011,6 +1054,388 @@ public static class Icons
                 }
                 break;
             }
+
+            case IconKind.Close:
+                g.DrawLine(pen, 6f, 6f, 18f, 18f);
+                g.DrawLine(pen, 18f, 6f, 6f, 18f);
+                break;
+
+            case IconKind.PreviousPage:
+            case IconKind.ChevronLeft:
+                g.DrawLines(pen, [new PointF(15f, 6f), new PointF(9f, 12f), new PointF(15f, 18f)]);
+                break;
+
+            case IconKind.NextPage:
+            case IconKind.ChevronRight:
+                g.DrawLines(pen, [new PointF(9f, 6f), new PointF(15f, 12f), new PointF(9f, 18f)]);
+                break;
+
+            case IconKind.ChevronUp:
+                g.DrawLines(pen, [new PointF(6f, 15f), new PointF(12f, 9f), new PointF(18f, 15f)]);
+                break;
+
+            case IconKind.ChevronDown:
+                g.DrawLines(pen, [new PointF(6f, 9f), new PointF(12f, 15f), new PointF(18f, 9f)]);
+                break;
+
+            case IconKind.ArrowRight:
+                g.DrawLine(pen, 5f, 12f, 19f, 12f);
+                g.DrawLines(pen, [new PointF(13f, 6f), new PointF(19f, 12f), new PointF(13f, 18f)]);
+                break;
+
+            case IconKind.Dots:
+                g.FillEllipse(brush, 3.8f, 10.4f, 3.2f, 3.2f);
+                g.FillEllipse(brush, 10.4f, 10.4f, 3.2f, 3.2f);
+                g.FillEllipse(brush, 17.0f, 10.4f, 3.2f, 3.2f);
+                break;
+
+            case IconKind.Plus:
+                g.DrawLine(pen, 5f, 12f, 19f, 12f);
+                g.DrawLine(pen, 12f, 5f, 12f, 19f);
+                break;
+
+            case IconKind.Check:
+                g.DrawLines(pen, [new PointF(4.8f, 12.6f), new PointF(9.6f, 17.4f), new PointF(19.2f, 7.2f)]);
+                break;
+
+            case IconKind.Undo:
+            {
+                // Lucide undo-2: curved return arrow pointing left.
+                g.DrawLines(pen, [new PointF(9f, 14f), new PointF(4f, 9f), new PointF(9f, 4f)]);
+                using var path = new GraphicsPath();
+                path.AddLine(4f, 9f, 14.5f, 9f);
+                path.AddArc(9.0f, 9f, 11.0f, 11.0f, 270f, 180f);
+                path.AddLine(14.5f, 20f, 11f, 20f);
+                g.DrawPath(pen, path);
+                break;
+            }
+
+            case IconKind.Redo:
+            {
+                // Lucide redo-2: exact horizontal mirror of Undo.
+                g.DrawLines(pen, [new PointF(15f, 14f), new PointF(20f, 9f), new PointF(15f, 4f)]);
+                using var path = new GraphicsPath();
+                path.AddLine(20f, 9f, 9.5f, 9f);
+                path.AddArc(4.0f, 9f, 11.0f, 11.0f, 270f, -180f);
+                path.AddLine(9.5f, 20f, 13f, 20f);
+                g.DrawPath(pen, path);
+                break;
+            }
+
+            case IconKind.Cut:
+                // Lucide scissors.
+                g.DrawEllipse(pen, 3f, 3.2f, 5.6f, 5.6f);
+                g.DrawEllipse(pen, 3f, 15.2f, 5.6f, 5.6f);
+                g.DrawLine(pen, 7.8f, 7.8f, 20f, 20f);
+                g.DrawLine(pen, 7.8f, 16.2f, 12.2f, 11.8f);
+                g.DrawLine(pen, 14.8f, 9.2f, 20f, 4f);
+                break;
+
+            case IconKind.Paste:
+            {
+                // Lucide clipboard-list.
+                DrawRoundedRect(g, pen, 8.2f, 2.4f, 7.6f, 3.8f, 1.3f);
+                using var board = new GraphicsPath();
+                board.AddLine(8.2f, 4.3f, 6.2f, 4.3f);
+                board.AddArc(4f, 4.3f, 4.4f, 4.4f, 270f, -90f);
+                board.AddLine(4f, 6.5f, 4f, 19.4f);
+                board.AddArc(4f, 17.2f, 4.4f, 4.4f, 180f, -90f);
+                board.AddLine(6.2f, 21.6f, 17.8f, 21.6f);
+                board.AddArc(15.6f, 17.2f, 4.4f, 4.4f, 90f, -90f);
+                board.AddLine(20f, 19.4f, 20f, 6.5f);
+                board.AddArc(15.6f, 4.3f, 4.4f, 4.4f, 0f, -90f);
+                board.AddLine(17.8f, 4.3f, 15.8f, 4.3f);
+                g.DrawPath(pen, board);
+                g.DrawLine(thinPen, 8.4f, 11.4f, 15.6f, 11.4f);
+                g.DrawLine(thinPen, 8.4f, 15.6f, 13.4f, 15.6f);
+                break;
+            }
+
+            case IconKind.SelectAll:
+                DrawCornerBracket(g, pen, 3f, 7.8f, 3f, 3f, 7.8f, 3f);
+                DrawCornerBracket(g, pen, 16.2f, 3f, 21f, 3f, 21f, 7.8f);
+                DrawCornerBracket(g, pen, 3f, 16.2f, 3f, 21f, 7.8f, 21f);
+                DrawCornerBracket(g, pen, 16.2f, 21f, 21f, 21f, 21f, 16.2f);
+                g.DrawLine(thinPen, 7.8f, 9.2f, 16.2f, 9.2f);
+                g.DrawLine(thinPen, 7.8f, 14.8f, 14.0f, 14.8f);
+                break;
+
+            case IconKind.Delete:
+            {
+                // Lucide trash-2.
+                g.DrawLine(pen, 3.6f, 6.4f, 20.4f, 6.4f);
+                using var lid = new GraphicsPath();
+                lid.AddLine(8.6f, 6.4f, 8.6f, 4.6f);
+                lid.AddArc(8.6f, 3.0f, 3.2f, 3.2f, 180f, 90f);
+                lid.AddLine(10.2f, 3.0f, 13.8f, 3.0f);
+                lid.AddArc(12.2f, 3.0f, 3.2f, 3.2f, 270f, 90f);
+                lid.AddLine(15.4f, 4.6f, 15.4f, 6.4f);
+                g.DrawPath(pen, lid);
+                using var bin = new GraphicsPath();
+                bin.AddLine(5.6f, 6.4f, 6.6f, 19.2f);
+                bin.AddArc(6.6f, 17.0f, 4.0f, 4.0f, 180f, -90f);
+                bin.AddLine(8.6f, 21.0f, 15.4f, 21.0f);
+                bin.AddArc(13.4f, 17.0f, 4.0f, 4.0f, 90f, -90f);
+                bin.AddLine(17.4f, 19.2f, 18.4f, 6.4f);
+                g.DrawPath(pen, bin);
+                g.DrawLine(thinPen, 10.2f, 10.8f, 10.2f, 16.8f);
+                g.DrawLine(thinPen, 13.8f, 10.8f, 13.8f, 16.8f);
+                break;
+            }
+
+            case IconKind.Sliders:
+                g.DrawLine(pen, 4f, 6.5f, 20f, 6.5f);
+                g.FillEllipse(brush, 12.6f, 4.4f, 4.2f, 4.2f);
+                g.DrawLine(pen, 4f, 12f, 20f, 12f);
+                g.FillEllipse(brush, 7.2f, 9.9f, 4.2f, 4.2f);
+                g.DrawLine(pen, 4f, 17.5f, 20f, 17.5f);
+                g.FillEllipse(brush, 14.4f, 15.4f, 4.2f, 4.2f);
+                break;
+
+            case IconKind.Palette:
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                g.FillEllipse(brush, 7.4f, 7.4f, 2.7f, 2.7f);
+                g.FillEllipse(brush, 13.9f, 7.4f, 2.7f, 2.7f);
+                g.FillEllipse(brush, 10.6f, 13.9f, 2.7f, 2.7f);
+                break;
+
+            case IconKind.Gauge:
+                g.DrawArc(pen, 3.2f, 4.4f, 17.6f, 17.6f, 180f, 180f);
+                g.DrawLine(pen, 12f, 14.6f, 17.2f, 9.6f);
+                g.FillEllipse(brush, 10.5f, 13.1f, 3.0f, 3.0f);
+                break;
+
+            case IconKind.Shield:
+            {
+                using var shield = new GraphicsPath();
+                shield.AddBezier(12f, 2.4f, 15.2f, 4.2f, 17.8f, 4.8f, 19.6f, 5.2f);
+                shield.AddLine(19.6f, 5.2f, 19.6f, 11.4f);
+                shield.AddBezier(19.6f, 16.4f, 16.4f, 19.6f, 12f, 21.6f, 12f, 21.6f);
+                shield.AddBezier(12f, 21.6f, 7.6f, 19.6f, 4.4f, 16.4f, 4.4f, 11.4f);
+                shield.AddLine(4.4f, 11.4f, 4.4f, 5.2f);
+                shield.AddBezier(6.2f, 4.8f, 8.8f, 4.2f, 12f, 2.4f, 12f, 2.4f);
+                shield.CloseFigure();
+                g.DrawPath(pen, shield);
+                break;
+            }
+
+            case IconKind.Reload:
+                // Clean Lucide rotate-cw refresh glyph with matched tangent head.
+                g.DrawArc(pen, 4f, 4f, 16f, 16f, -15f, 298f);
+                g.DrawLines(pen, [new PointF(20.6f, 3.6f), new PointF(19.7f, 8.2f), new PointF(15.2f, 7.6f)]);
+                break;
+
+            case IconKind.Info:
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                g.DrawLine(pen, 12f, 11.2f, 12f, 16.8f);
+                g.FillEllipse(brush, 10.75f, 6.8f, 2.5f, 2.5f);
+                break;
+
+            case IconKind.Lock:
+                DrawRoundedRect(g, pen, 4.2f, 10.8f, 15.6f, 10.4f, 2.4f);
+                g.DrawArc(pen, 7.4f, 3.0f, 9.2f, 9.2f, 180f, 180f);
+                g.DrawLine(pen, 7.4f, 7.6f, 7.4f, 10.8f);
+                g.DrawLine(pen, 16.6f, 7.6f, 16.6f, 10.8f);
+                g.FillEllipse(brush, 10.7f, 14.7f, 2.6f, 2.6f);
+                break;
+
+            case IconKind.Document:
+            {
+                using var doc = new GraphicsPath();
+                doc.AddArc(4.6f, 2.4f, 4.4f, 4.4f, 180f, 90f);
+                doc.AddLine(6.8f, 2.4f, 14.2f, 2.4f);
+                doc.AddLine(14.2f, 2.4f, 19.4f, 7.6f);
+                doc.AddLine(19.4f, 7.6f, 19.4f, 19.4f);
+                doc.AddArc(15.0f, 17.2f, 4.4f, 4.4f, 0f, 90f);
+                doc.AddLine(17.2f, 21.6f, 6.8f, 21.6f);
+                doc.AddArc(4.6f, 17.2f, 4.4f, 4.4f, 90f, 90f);
+                doc.CloseFigure();
+                g.DrawPath(pen, doc);
+                g.DrawLines(thinPen, [new PointF(14.0f, 2.6f), new PointF(14.0f, 7.8f), new PointF(19.2f, 7.8f)]);
+                break;
+            }
+
+            case IconKind.Gem:
+            {
+                using var gem = new GraphicsPath();
+                gem.AddLines([
+                    new PointF(6.2f, 3.6f),
+                    new PointF(17.8f, 3.6f),
+                    new PointF(21.4f, 9.2f),
+                    new PointF(12f, 20.4f),
+                    new PointF(2.6f, 9.2f),
+                ]);
+                gem.CloseFigure();
+                g.DrawPath(pen, gem);
+                g.DrawLine(thinPen, 2.8f, 9.2f, 21.2f, 9.2f);
+                g.DrawLine(thinPen, 8.6f, 3.8f, 12f, 20.2f);
+                g.DrawLine(thinPen, 15.4f, 3.8f, 12f, 20.2f);
+                break;
+            }
+
+            case IconKind.BookOpen:
+            {
+                using var leftPage = new GraphicsPath();
+                leftPage.AddLine(12f, 6.2f, 12f, 20.2f);
+                leftPage.AddBezier(10.0f, 19.0f, 6.8f, 18.6f, 4.2f, 18.6f, 3.2f, 18.8f);
+                leftPage.AddLine(3.2f, 18.8f, 3.2f, 4.8f);
+                leftPage.AddBezier(4.2f, 4.4f, 8.0f, 4.2f, 10.6f, 4.9f, 12f, 6.2f);
+                g.DrawPath(pen, leftPage);
+
+                using var rightPage = new GraphicsPath();
+                rightPage.AddLine(12f, 6.2f, 12f, 20.2f);
+                rightPage.AddBezier(14.0f, 19.0f, 17.2f, 18.6f, 19.8f, 18.6f, 20.8f, 18.8f);
+                rightPage.AddLine(20.8f, 18.8f, 20.8f, 4.8f);
+                rightPage.AddBezier(19.8f, 4.4f, 16.0f, 4.2f, 13.4f, 4.9f, 12f, 6.2f);
+                g.DrawPath(pen, rightPage);
+                break;
+            }
+
+            case IconKind.GitHub:
+                g.DrawArc(pen, 3f, 3f, 18f, 18f, 122f, 296f);
+                g.DrawLines(pen, [
+                    new PointF(9.0f, 20.0f),
+                    new PointF(9.0f, 16.2f),
+                    new PointF(7.2f, 14.4f),
+                    new PointF(7.8f, 9.2f),
+                    new PointF(10.2f, 10.8f),
+                    new PointF(13.8f, 10.8f),
+                    new PointF(16.2f, 9.2f),
+                    new PointF(16.8f, 14.4f),
+                    new PointF(15.0f, 16.2f),
+                    new PointF(15.0f, 20.0f),
+                ]);
+                break;
+
+            case IconKind.Bug:
+                g.DrawEllipse(pen, 6.8f, 7.6f, 10.4f, 12.6f);
+                g.DrawArc(pen, 8.4f, 3.4f, 7.2f, 6.0f, 180f, 180f);
+                g.DrawLine(thinPen, 12f, 7.8f, 12f, 20.0f);
+                g.DrawLine(pen, 3.2f, 10.8f, 6.8f, 12.0f);
+                g.DrawLine(pen, 20.8f, 10.8f, 17.2f, 12.0f);
+                g.DrawLine(pen, 3.2f, 16.6f, 7.2f, 15.2f);
+                g.DrawLine(pen, 20.8f, 16.6f, 16.8f, 15.2f);
+                break;
+
+            case IconKind.Tag:
+            {
+                using var tag = new GraphicsPath();
+                tag.AddArc(3.4f, 3.4f, 4.0f, 4.0f, 180f, 90f);
+                tag.AddLine(5.4f, 3.4f, 12.4f, 3.4f);
+                tag.AddLine(12.4f, 3.4f, 20.6f, 11.6f);
+                tag.AddBezier(21.4f, 12.4f, 21.4f, 13.6f, 20.6f, 14.4f, 20.6f, 14.4f);
+                tag.AddLine(20.6f, 14.4f, 14.4f, 20.6f);
+                tag.AddBezier(13.6f, 21.4f, 12.4f, 21.4f, 11.6f, 20.6f, 11.6f, 20.6f);
+                tag.AddLine(11.6f, 20.6f, 3.4f, 12.4f);
+                tag.CloseFigure();
+                g.DrawPath(pen, tag);
+                g.FillEllipse(brush, 7.0f, 7.0f, 2.8f, 2.8f);
+                break;
+            }
+
+            case IconKind.Heart:
+            {
+                using var heart = new GraphicsPath();
+                heart.AddBezier(12f, 20.2f, 4.8f, 15.4f, 2.8f, 11.0f, 3.4f, 7.6f);
+                heart.AddBezier(3.9f, 4.6f, 8.2f, 3.6f, 12f, 7.2f, 12f, 7.2f);
+                heart.AddBezier(12f, 7.2f, 15.8f, 3.6f, 20.1f, 4.6f, 20.6f, 7.6f);
+                heart.AddBezier(21.2f, 11.0f, 19.2f, 15.4f, 12f, 20.2f, 12f, 20.2f);
+                heart.CloseFigure();
+                g.FillPath(brush, heart);
+                break;
+            }
+
+            case IconKind.Star:
+            case IconKind.StarFilled:
+            {
+                PointF[] points =
+                [
+                    new(12f, 2.4f), new(14.9f, 8.2f), new(21.3f, 9.1f), new(16.7f, 13.6f), new(17.8f, 20.0f),
+                    new(12f, 17.0f), new(6.2f, 20.0f), new(7.3f, 13.6f), new(2.7f, 9.1f), new(9.1f, 8.2f),
+                ];
+                if (kind == IconKind.StarFilled)
+                {
+                    g.FillPolygon(brush, points);
+                }
+                else
+                {
+                    g.DrawPolygon(pen, points);
+                }
+                break;
+            }
+
+            case IconKind.Help:
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                g.DrawArc(pen, 8.8f, 6.6f, 6.4f, 5.4f, 180f, 235f);
+                g.DrawLine(pen, 12f, 12.2f, 12f, 14.0f);
+                g.FillEllipse(brush, 10.75f, 16.2f, 2.5f, 2.5f);
+                break;
+
+            case IconKind.Keyboard:
+                DrawRoundedRect(g, pen, 2.4f, 5.6f, 19.2f, 12.8f, 2.4f);
+                g.FillEllipse(brush, 5.6f, 8.8f, 2.0f, 2.0f);
+                g.FillEllipse(brush, 9.4f, 8.8f, 2.0f, 2.0f);
+                g.FillEllipse(brush, 13.2f, 8.8f, 2.0f, 2.0f);
+                g.FillEllipse(brush, 16.8f, 8.8f, 2.0f, 2.0f);
+                g.FillEllipse(brush, 5.6f, 13.2f, 2.0f, 2.0f);
+                g.DrawLine(thinPen, 9.2f, 14.2f, 14.8f, 14.2f);
+                g.FillEllipse(brush, 16.8f, 13.2f, 2.0f, 2.0f);
+                break;
+
+            case IconKind.Recent:
+                g.DrawEllipse(pen, 3f, 3f, 18f, 18f);
+                g.DrawLine(pen, 12f, 6.8f, 12f, 12f);
+                g.DrawLine(pen, 12f, 12f, 15.8f, 14.4f);
+                break;
+
+            case IconKind.ShowHide:
+                DrawRoundedRect(g, pen, 3f, 4.4f, 18f, 15.2f, 2.4f);
+                g.DrawLine(pen, 3.2f, 9.2f, 20.8f, 9.2f);
+                break;
+
+            case IconKind.Exit:
+            {
+                using var door = new GraphicsPath();
+                door.AddLine(10.0f, 3.6f, 6.0f, 3.6f);
+                door.AddArc(3.6f, 3.6f, 4.4f, 4.4f, 270f, -90f);
+                door.AddLine(3.6f, 5.8f, 3.6f, 18.2f);
+                door.AddArc(3.6f, 16.0f, 4.4f, 4.4f, 180f, -90f);
+                door.AddLine(6.0f, 20.4f, 10.0f, 20.4f);
+                g.DrawPath(pen, door);
+                g.DrawLine(pen, 9.4f, 12f, 20.2f, 12f);
+                g.DrawLines(pen, [new PointF(15.6f, 7.6f), new PointF(20.2f, 12f), new PointF(15.6f, 16.4f)]);
+                break;
+            }
+
+            case IconKind.Pin:
+                g.DrawLine(pen, 7.2f, 3.8f, 16.8f, 3.8f);
+                g.DrawLines(pen, [
+                    new PointF(8.6f, 3.8f),
+                    new PointF(6.6f, 13.0f),
+                    new PointF(17.4f, 13.0f),
+                    new PointF(15.4f, 3.8f),
+                ]);
+                g.DrawLine(pen, 12f, 13.0f, 12f, 20.8f);
+                break;
+
+            case IconKind.TrayMinimize:
+            {
+                using var tray = new GraphicsPath();
+                tray.AddLine(3.8f, 15.2f, 3.8f, 18.0f);
+                tray.AddArc(3.8f, 15.8f, 4.4f, 4.4f, 180f, -90f);
+                tray.AddLine(6.0f, 20.2f, 18.0f, 20.2f);
+                tray.AddArc(15.8f, 15.8f, 4.4f, 4.4f, 90f, -90f);
+                tray.AddLine(20.2f, 18.0f, 20.2f, 15.2f);
+                g.DrawPath(pen, tray);
+                g.DrawLine(pen, 12f, 3.6f, 12f, 15.2f);
+                g.DrawLines(pen, [new PointF(7.6f, 10.8f), new PointF(12f, 15.2f), new PointF(16.4f, 10.8f)]);
+                break;
+            }
+
+            case IconKind.Power:
+                g.DrawArc(pen, 4.2f, 4.8f, 15.6f, 15.6f, -52f, 284f);
+                g.DrawLine(pen, 12f, 2.8f, 12f, 11.4f);
+                break;
         }
 
         g.Restore(state);

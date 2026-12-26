@@ -59,7 +59,9 @@ internal static class ScreenshotProbe
         string? settingsQuery = null,
         bool settingsSaved = false,
         bool propertiesDialog = false,
-        bool passwordDialog = false)
+        bool passwordDialog = false,
+        bool onboardingDialog = false,
+        int? onboardingStep = null)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -342,6 +344,31 @@ internal static class ScreenshotProbe
             }
             modalBitmap.Save(path, ImageFormat.Png);
             modal.Close();
+            return;
+        }
+
+        if (onboardingDialog)
+        {
+            using var onboarding = window.CreateOnboardingDialogForProbe();
+            onboarding.StartPosition = FormStartPosition.Manual;
+            onboarding.Location = window.Location;
+            onboarding.Show(window);
+            if (onboardingStep is int step)
+            {
+                onboarding.SelectStep(step);
+            }
+            await Task.Delay(180);
+            Application.DoEvents();
+            var modalSize = onboarding.ClientSize;
+            using var modalBitmap = new Bitmap(Math.Max(1, modalSize.Width), Math.Max(1, modalSize.Height), PixelFormat.Format32bppArgb);
+            onboarding.DrawToBitmap(modalBitmap, new Rectangle(0, 0, modalBitmap.Width, modalBitmap.Height));
+            var outDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+            }
+            modalBitmap.Save(path, ImageFormat.Png);
+            onboarding.Close();
             return;
         }
 
