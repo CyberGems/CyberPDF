@@ -75,6 +75,7 @@ public sealed class MergeDocumentsDialog : Form
     private int _draggingRow = -1;
     private int _dropInsertIndex = -1;
     private Point _dragStartPoint;
+    private bool _hoverEmptyAction;
 
     private enum RowAction { None, Grip, PageRange, Up, Down, Remove }
 
@@ -166,6 +167,8 @@ public sealed class MergeDocumentsDialog : Form
     public bool OpenMergedDocument => _openAfterToggle.Checked;
 
     internal UndoableTextBox ActiveRangeEditorForTest => _rangeEditor;
+
+    internal Rectangle EmptyActionRectForTest => _items.Count == 0 ? GetEmptyActionRect() : Rectangle.Empty;
 
     protected override CreateParams CreateParams
     {
@@ -852,6 +855,12 @@ public sealed class MergeDocumentsDialog : Form
         _listCard.MouseLeave += (_, _) =>
         {
             _toolTip.Dismiss();
+            if (_hoverEmptyAction)
+            {
+                _hoverEmptyAction = false;
+                _listCard.Cursor = Cursors.Default;
+                _listCard.Invalidate();
+            }
             if (_draggingRow >= 0)
             {
                 return;
@@ -1026,15 +1035,35 @@ public sealed class MergeDocumentsDialog : Form
         {
             var hintRect = Rectangle.Inflate(cardRect, -S(24), -S(20));
             var iconSize = S(28);
-            var iconRect = new Rectangle((w - iconSize) / 2, h / 2 - iconSize - S(4), iconSize, iconSize);
+            var blockTop = Math.Max(S(20), (h - S(118)) / 2);
+            var iconRect = new Rectangle((w - iconSize) / 2, blockTop, iconSize, iconSize);
             Icons.Draw(g, IconKind.Merge, iconRect, Theme.TextMuted, 1.4f);
             TextRenderer.DrawText(
                 g,
                 Strings.Get("MergeEmptyHint"),
                 _noteFont ?? Font,
-                new Rectangle(hintRect.X, h / 2 + S(6), hintRect.Width, S(42)),
+                new Rectangle(hintRect.X, iconRect.Bottom + S(10), hintRect.Width, S(36)),
                 Theme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+
+            var actionRect = GetEmptyActionRect();
+            ThemePainter.FillRounded(g, actionRect, S(7), _hoverEmptyAction ? Theme.Hover : Theme.SurfaceAlt);
+            ThemePainter.DrawRounded(g, actionRect, S(7), _hoverEmptyAction ? Theme.Accent : Theme.BorderStrong, 1f);
+            var plusSize = S(14);
+            var actionText = Strings.Get("MergeAddFiles");
+            var actionFont = _controlFont ?? Font;
+            var textW = TextRenderer.MeasureText(g, actionText, actionFont, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            var totalW = plusSize + S(6) + textW;
+            var startX = actionRect.X + Math.Max(S(10), (actionRect.Width - totalW) / 2);
+            var plusRect = new Rectangle(startX, actionRect.Y + (actionRect.Height - plusSize) / 2, plusSize, plusSize);
+            Icons.Draw(g, IconKind.Plus, plusRect, _hoverEmptyAction ? Theme.Accent : Theme.Text, 1.5f);
+            TextRenderer.DrawText(
+                g,
+                actionText,
+                actionFont,
+                new Rectangle(plusRect.Right + S(6), actionRect.Y, Math.Max(10, actionRect.Right - plusRect.Right - S(10)), actionRect.Height),
+                Theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
         else
         {
@@ -1066,18 +1095,19 @@ public sealed class MergeDocumentsDialog : Form
                 var rangeResult = item.ParseRange();
                 var (upRect, downRect, removeRect) = GetRowActionRects(i, rowRect);
 
-                // Subtle 6-dot vertical grip handle on the left.
-                var gripRect = GetGripRect(rowRect);
-                var gripColor = _items.Count >= 2 && (isDragged || (i == _hoveredRow && _hoveredAction == RowAction.Grip))
-                    ? Theme.Text
-                    : Theme.Blend(Theme.Surface, Theme.TextMuted, _items.Count >= 2 ? 0.55 : 0.25);
-                var dotSize = Math.Max(2, S(2));
-                var colGap = S(4);
-                var rowGap = S(4);
-                var dotsLeft = gripRect.X + (gripRect.Width - (dotSize * 2 + colGap)) / 2;
-                var dotsTop = gripRect.Y + (gripRect.Height - (dotSize * 3 + rowGap * 2)) / 2;
-                using (var dotBrush = new SolidBrush(gripColor))
+                // Subtle 6-dot vertical grip handle on the left (only when reordering applies).
+                if (_items.Count >= 2)
                 {
+                    var gripRect = GetGripRect(rowRect);
+                    var gripColor = isDragged || (i == _hoveredRow && _hoveredAction == RowAction.Grip)
+                        ? Theme.Text
+                        : Theme.Blend(Theme.Surface, Theme.TextMuted, 0.55);
+                    var dotSize = Math.Max(2, S(2));
+                    var colGap = S(4);
+                    var rowGap = S(4);
+                    var dotsLeft = gripRect.X + (gripRect.Width - (dotSize * 2 + colGap)) / 2;
+                    var dotsTop = gripRect.Y + (gripRect.Height - (dotSize * 3 + rowGap * 2)) / 2;
+                    using var dotBrush = new SolidBrush(gripColor);
                     for (var dr = 0; dr < 3; dr++)
                     {
                         for (var dc = 0; dc < 2; dc++)
@@ -1258,6 +1288,18 @@ public sealed class MergeDocumentsDialog : Form
         return (up, down, remove);
     }
 
+    private Rectangle GetEmptyActionRect()
+    {
+        var w = Math.Max(120, _listCard.ClientSize.Width);
+        var h = Math.Max(120, _listCard.ClientSize.Height);
+        var blockTop = Math.Max(S(20), (h - S(118)) / 2);
+        var text = Strings.Get("MergeAddFiles");
+        var textW = TextRenderer.MeasureText(text, _controlFont ?? Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        var btnW = Math.Max(S(136), S(14) + S(6) + textW + S(28));
+        var btnH = S(32);
+        return new Rectangle((w - btnW) / 2, blockTop + S(28) + S(10) + S(36) + S(10), btnW, btnH);
+    }
+
     private Rectangle GetGripRect(Rectangle rowRect)
         => new(rowRect.X + S(4), rowRect.Y + S(8), S(16), Math.Max(16, rowRect.Height - S(16)));
 
@@ -1415,6 +1457,22 @@ public sealed class MergeDocumentsDialog : Form
 
     private void OnListMouseMove(object? sender, MouseEventArgs e)
     {
+        if (_items.Count == 0)
+        {
+            var overEmptyAction = GetEmptyActionRect().Contains(e.Location);
+            if (overEmptyAction != _hoverEmptyAction)
+            {
+                _hoverEmptyAction = overEmptyAction;
+                _listCard.Cursor = overEmptyAction ? Cursors.Hand : Cursors.Default;
+                _listCard.Invalidate();
+            }
+            return;
+        }
+        if (_hoverEmptyAction)
+        {
+            _hoverEmptyAction = false;
+        }
+
         if (_dragCandidateRow >= 0 && (e.Button & MouseButtons.Left) != 0 && _draggingRow < 0)
         {
             if (Math.Abs(e.Y - _dragStartPoint.Y) >= S(5))
@@ -1534,6 +1592,14 @@ public sealed class MergeDocumentsDialog : Form
     {
         if (e.Button != MouseButtons.Left)
         {
+            return;
+        }
+        if (_items.Count == 0)
+        {
+            if (GetEmptyActionRect().Contains(e.Location))
+            {
+                BrowseAndAddFiles();
+            }
             return;
         }
         var (row, action) = HitTestList(e.Location);

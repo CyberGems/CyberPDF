@@ -2044,7 +2044,8 @@ public sealed partial class MainWindow : Form
             .Select(s => new DocumentTabItem(
                 s.FilePath,
                 s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath))
+                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath,
+                IsUnsaved: s.IsUnsavedMerge))
             .ToList();
         var activeIdx = _activeSessionIndex;
         if (_showingStartTab)
@@ -2076,7 +2077,8 @@ public sealed partial class MainWindow : Form
             .Select(s => new DocumentTabItem(
                 s.FilePath,
                 s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath))
+                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath,
+                IsUnsaved: s.IsUnsavedMerge))
             .ToList();
         var activeIdx = _activeSessionIndex;
 

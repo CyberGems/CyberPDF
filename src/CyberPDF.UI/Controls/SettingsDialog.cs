@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms.Automation;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Layout;
 using CyberPDF.Common.Settings;
 using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
@@ -138,6 +140,9 @@ public sealed class SettingsDialog : Form
     private int _activeSection;
     private int _bodyScrollOffset;
     private bool _updatingBodyScroll;
+    private readonly SmoothScrollPhysics _bodySmooth = new(timeConstantMs: 45.0);
+    private readonly System.Windows.Forms.Timer _bodyScrollTimer = new() { Interval = 15 };
+    private long _lastBodyScrollTick;
     private bool _footerHovered;
     private bool _cloaked;
     private bool _hasActivatedOnce;
@@ -215,6 +220,7 @@ public sealed class SettingsDialog : Form
         RebuildFonts();
         RebuildLayout();
         _savePulseTimer.Tick += OnSavePulseTick;
+        _bodyScrollTimer.Tick += OnBodyScrollTick;
         SelectSection(0);
         ResumeLayout(false);
     }
@@ -224,10 +230,10 @@ public sealed class SettingsDialog : Form
         get
         {
             var cp = base.CreateParams;
-            // Fixed-size modal: clip children and composite once off-screen so
-            // cards and controls never draw progressively when opened.
+            // Fixed-size modal: clip children while avoiding WS_EX_COMPOSITED
+            // so scrolling child cards responds smoothly without full-tree stalls.
+            // Opening is already cloaked until OnShown finishes painting.
             cp.Style |= 0x02000000;
-            cp.ExStyle |= 0x02000000;
             return cp;
         }
     }
@@ -802,9 +808,7 @@ public sealed class SettingsDialog : Form
             {
                 return;
             }
-            _bodyScrollOffset = _bodyScrollBar.Value;
-            ApplySectionPositions();
-            _bodyPanel.Invalidate();
+            SetBodyScrollOffset(_bodyScrollBar.Value, syncSmooth: true);
         };
 
         _bodyHost.Controls.Add(_bodyPanel);
@@ -1375,6 +1379,9 @@ public sealed class SettingsDialog : Form
     private void ApplySectionPositions()
     {
         var scrollY = _bodyScrollOffset;
+        List<(Control Control, Rectangle Bounds)>? moves = null;
+        var allHandlesCreated = _bodyPanel.IsHandleCreated;
+
         foreach (var (control, section) in _sectionOf)
         {
             if (section != _activeSection || !_logicalBounds.TryGetValue(control, out var logical))
@@ -1382,7 +1389,63 @@ public sealed class SettingsDialog : Form
                 continue;
             }
             var scaled = S(logical);
-            control.Bounds = new Rectangle(scaled.X, scaled.Y - scrollY, scaled.Width, scaled.Height);
+            var target = new Rectangle(scaled.X, scaled.Y - scrollY, scaled.Width, scaled.Height);
+            if (control.Bounds == target)
+            {
+                continue;
+            }
+            moves ??= new List<(Control, Rectangle)>();
+            moves.Add((control, target));
+            if (!control.IsHandleCreated)
+            {
+                allHandlesCreated = false;
+            }
+        }
+
+        if (moves is null || moves.Count == 0)
+        {
+            return;
+        }
+
+        _bodyPanel.SuspendLayout();
+        try
+        {
+            if (allHandlesCreated)
+            {
+                var hdwp = BeginDeferWindowPos(moves.Count);
+                if (hdwp != IntPtr.Zero)
+                {
+                    foreach (var (control, target) in moves)
+                    {
+                        hdwp = DeferWindowPos(
+                            hdwp,
+                            control.Handle,
+                            IntPtr.Zero,
+                            target.X,
+                            target.Y,
+                            target.Width,
+                            target.Height,
+                            SwpNoZOrder | SwpNoActivate);
+                        if (hdwp == IntPtr.Zero)
+                        {
+                            break;
+                        }
+                    }
+                    if (hdwp != IntPtr.Zero && EndDeferWindowPos(hdwp))
+                    {
+                        return;
+                    }
+                }
+            }
+
+            foreach (var (control, target) in moves)
+            {
+                control.Bounds = target;
+            }
+        }
+        finally
+        {
+            _bodyPanel.ResumeLayout(false);
         }
     }
 
@@ -1402,6 +1465,8 @@ public sealed class SettingsDialog : Form
             if (_bodyScrollOffset > maxOffset)
             {
                 _bodyScrollOffset = maxOffset;
+                _bodySmooth.Sync(_bodyScrollOffset);
+                _bodyScrollTimer.Stop();
                 ApplySectionPositions();
             }
             _bodyScrollBar.Value = _bodyScrollOffset;
@@ -1430,18 +1495,96 @@ public sealed class SettingsDialog : Form
         {
             _bodyScrollOffset = scaledBottom + pad - viewHeight;
         }
+        _bodySmooth.Sync(_bodyScrollOffset);
+        _bodyScrollTimer.Stop();
         UpdateBodyScroll();
         ApplySectionPositions();
         _bodyPanel.Invalidate();
     }
 
-    private void BodyMouseWheel(object? sender, MouseEventArgs e)
+    protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if (!_bodyScrollBar.Visible)
+        base.OnMouseWheel(e);
+        if (e is HandledMouseEventArgs { Handled: true } || _searchActive || !_bodyScrollBar.Visible)
         {
             return;
         }
-        _bodyScrollBar.ScrollBy(-Math.Sign(e.Delta) * S(52));
+        if (_bodyHost.IsHandleCreated && _bodyHost.ClientRectangle.Contains(_bodyHost.PointToClient(Cursor.Position)))
+        {
+            BodyMouseWheel(this, e);
+        }
+    }
+
+    private void SetBodyScrollOffset(int offset, bool syncSmooth)
+    {
+        var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
+        var clamped = Math.Clamp(offset, 0, maxOffset);
+        if (syncSmooth)
+        {
+            _bodySmooth.Sync(clamped);
+            _bodyScrollTimer.Stop();
+        }
+        if (clamped == _bodyScrollOffset)
+        {
+            return;
+        }
+        _bodyScrollOffset = clamped;
+        _updatingBodyScroll = true;
+        try
+        {
+            _bodyScrollBar.Value = clamped;
+        }
+        finally
+        {
+            _updatingBodyScroll = false;
+        }
+        ApplySectionPositions();
+        _bodyPanel.Invalidate(false);
+    }
+
+    private void OnBodyScrollTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !_bodySmooth.IsActive || !_bodyScrollBar.Visible || _searchActive)
+        {
+            _bodyScrollTimer.Stop();
+            return;
+        }
+        var now = Stopwatch.GetTimestamp();
+        var elapsedMs = (now - _lastBodyScrollTick) * 1000.0 / Stopwatch.Frequency;
+        _lastBodyScrollTick = now;
+
+        var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
+        var next = _bodySmooth.Step(elapsedMs, 0, maxOffset);
+        SetBodyScrollOffset(next, syncSmooth: false);
+        if (!_bodySmooth.IsActive)
+        {
+            _bodyScrollTimer.Stop();
+        }
+    }
+
+    private void BodyMouseWheel(object? sender, MouseEventArgs e)
+    {
+        if (e is HandledMouseEventArgs { Handled: true })
+        {
+            return;
+        }
+        if (!_bodyScrollBar.Visible || _searchActive || e.Delta == 0)
+        {
+            return;
+        }
+        if (e is HandledMouseEventArgs handled)
+        {
+            handled.Handled = true;
+        }
+        var maxOffset = Math.Max(0, _bodyScrollBar.Maximum - _bodyScrollBar.LargeChange);
+        var impulse = SmoothScrollPhysics.WheelDeltaToPixels(e.Delta, S(56));
+        var next = _bodySmooth.AddImpulse(impulse, _bodyScrollOffset, 0, maxOffset, immediate: Math.Abs(e.Delta) < 40);
+        SetBodyScrollOffset(next, syncSmooth: false);
+        if (_bodySmooth.IsActive && IsHandleCreated && !IsDisposed && !_bodyScrollTimer.Enabled)
+        {
+            _lastBodyScrollTick = Stopwatch.GetTimestamp();
+            _bodyScrollTimer.Start();
+        }
     }
 
     // --- Custom Painting ----------------------------------------------------
@@ -1650,6 +1793,8 @@ public sealed class SettingsDialog : Form
     {
         _activeSection = Math.Clamp(index, 0, SectionCount - 1);
         _bodyScrollOffset = 0;
+        _bodySmooth.Sync(0);
+        _bodyScrollTimer.Stop();
         ApplySectionVisibility();
         ApplySectionPositions();
         UpdateBodyScroll();
@@ -1754,6 +1899,8 @@ public sealed class SettingsDialog : Form
                 _bodyPanel.Visible = true;
                 _activeSection = Math.Clamp(_sectionBeforeSearch, 0, SectionCount - 1);
                 _bodyScrollOffset = _bodyScrollBeforeSearch;
+                _bodySmooth.Sync(_bodyScrollOffset);
+                _bodyScrollTimer.Stop();
                 ApplySectionVisibility();
                 ApplySectionPositions();
                 UpdateBodyScroll();
@@ -2194,6 +2341,8 @@ public sealed class SettingsDialog : Form
         {
             _savePulseTimer.Stop();
             _savePulseTimer.Dispose();
+            _bodyScrollTimer.Stop();
+            _bodyScrollTimer.Dispose();
             _toolTip.Dispose();
             DisposeFonts();
             UncloakIfNeeded();
@@ -2260,11 +2409,32 @@ public sealed class SettingsDialog : Form
         SendMessage(Handle, 0x00A1, 2, IntPtr.Zero);
     }
 
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr BeginDeferWindowPos(int numWindows);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DeferWindowPos(
+        IntPtr hWinPosInfo,
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EndDeferWindowPos(IntPtr hWinPosInfo);
 
     // --- Styled modal sub-controls ------------------------------------------
 
