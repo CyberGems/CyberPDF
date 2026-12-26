@@ -180,9 +180,7 @@ public sealed class CloseConfirmDialog : Form
         try
         {
             PerformLayout();
-            Invalidate(true);
             Update();
-            DwmWindow.Flush();
         }
         finally
         {

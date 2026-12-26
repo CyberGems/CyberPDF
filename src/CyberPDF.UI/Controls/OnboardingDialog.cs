@@ -80,6 +80,9 @@ public sealed class OnboardingDialog : Form
     private int _restoreTitleY;
     private int _rememberTitleY;
     private bool _showDefaultPdfHint;
+    private bool? _isDefaultPdfCached;
+    private bool _hasActivatedOnce;
+    private bool _cloaked;
     private int _activeStep;
 
     public OnboardingDialog(
@@ -127,7 +130,6 @@ public sealed class OnboardingDialog : Form
         Controls.Add(_footer);
 
         SelectStep(0);
-        RefreshContent();
     }
 
     public int CurrentStep => _activeStep;
@@ -143,7 +145,8 @@ public sealed class OnboardingDialog : Form
         }
         if (_activeStep == 1)
         {
-            _defaultPdfHint.Visible = _showDefaultPdfHint && !PdfAssociationService.IsDefaultPdfHandler();
+            _isDefaultPdfCached ??= PdfAssociationService.IsDefaultPdfHandler();
+            _defaultPdfHint.Visible = _showDefaultPdfHint && !_isDefaultPdfCached.Value;
         }
         RefreshContent();
         if (changed)
@@ -406,6 +409,7 @@ public sealed class OnboardingDialog : Form
         {
             var result = PdfAssociationService.SetAsDefaultPdfHandler();
             _showDefaultPdfHint = result == DefaultPdfResult.OpenedWindowsSettings;
+            _isDefaultPdfCached = null;
             RefreshContent();
         };
         RegisterControl(_defaultPdfBtn, step: 1);
@@ -841,7 +845,11 @@ public sealed class OnboardingDialog : Form
         _defaultPdfTitle.ForeColor = Theme.Text;
         _defaultPdfDesc.Text = Strings.Get("OnboardingDefaultPdfDesc");
         _defaultPdfDesc.ForeColor = Theme.TextMuted;
-        var isDefaultPdf = PdfAssociationService.IsDefaultPdfHandler();
+        if (_activeStep == 1)
+        {
+            _isDefaultPdfCached ??= PdfAssociationService.IsDefaultPdfHandler();
+        }
+        var isDefaultPdf = _isDefaultPdfCached ?? false;
         _defaultPdfBtn.Text = isDefaultPdf ? Strings.Get("DefaultPdfActive") : Strings.Get("SetDefaultPdf");
         _defaultPdfBtn.Icon = isDefaultPdf ? IconKind.Check : IconKind.None;
         _defaultPdfBtn.IsActive = isDefaultPdf;
@@ -919,6 +927,13 @@ public sealed class OnboardingDialog : Form
         Close();
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DwmWindow.TrySetTransitionsForcedDisabled(Handle, disabled: true);
+        _cloaked = DwmWindow.TrySetCloaked(Handle, true);
+    }
+
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
@@ -928,9 +943,56 @@ public sealed class OnboardingDialog : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        RefreshContent();
-        LayoutChrome();
+        try
+        {
+            LayoutChrome();
+            FitToWorkArea();
+            Update();
+        }
+        finally
+        {
+            RevealModal();
+        }
         FocusActiveStepControl();
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (!_hasActivatedOnce)
+        {
+            _hasActivatedOnce = true;
+            return;
+        }
+        if (_activeStep == 1)
+        {
+            _isDefaultPdfCached = null;
+            RefreshContent();
+        }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        UncloakIfNeeded();
+        base.OnFormClosing(e);
+    }
+
+    private void RevealModal()
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ModalBackdrop.RevealWithDialog(this);
+        }
+        _cloaked = false;
+    }
+
+    private void UncloakIfNeeded()
+    {
+        if (_cloaked && IsHandleCreated && !IsDisposed)
+        {
+            DwmWindow.TrySetCloaked(Handle, false);
+        }
+        _cloaked = false;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -964,6 +1026,7 @@ public sealed class OnboardingDialog : Form
     {
         if (disposing)
         {
+            UncloakIfNeeded();
             _toolTip.Dispose();
         }
         base.Dispose(disposing);
