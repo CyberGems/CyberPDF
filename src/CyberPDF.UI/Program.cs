@@ -136,7 +136,14 @@ internal static class Program
             {
                 window.QueueExplorerMergeFiles(requestedFiles);
             }
-            else if (!isMergeLaunch && shotPath is null && !diag && requestedFiles.Count > 1)
+            else if (shotPath is not null)
+            {
+                foreach (var file in ScreenshotProbe.TargetFiles(args))
+                {
+                    window.OpenDocument(file);
+                }
+            }
+            else if (!isMergeLaunch && !diag && requestedFiles.Count > 1)
             {
                 foreach (var file in requestedFiles)
                 {

@@ -32,9 +32,15 @@ internal static class ScreenshotProbe
 
     public static string? TargetFile(string[] args)
     {
+        var files = TargetFiles(args);
+        return files.Count > 0 ? files[0] : null;
+    }
+
+    public static IReadOnlyList<string> TargetFiles(string[] args)
+    {
         var output = OutputPath(args);
-        return args.FirstOrDefault(a =>
-            a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(a) && a != output);
+        return args.Where(a =>
+            a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(a) && a != output).ToList();
     }
 
     /// <summary>

@@ -279,7 +279,10 @@ public sealed class TabStrip : Control
 
         LayoutRegions();
 
-        var tabH = Height - Scaled(3);
+        var activeTop = Scaled(2);
+        var activeH = Height - activeTop;
+        var inactiveTop = Scaled(6);
+        var inactiveH = Height - inactiveTop;
         var iconSize = Scaled(13);
         var closeSize = Scaled(16);
 
@@ -312,21 +315,23 @@ public sealed class TabStrip : Control
             var visualX = startX + ((targetX - startX) * slideProgress);
             _visualX[tabIndex] = visualX;
 
+            var isActive = tabIndex == _activeIndex;
+            var isHovered = tabIndex == _hoverTab && !dragging;
+            var tabTop = isActive ? activeTop : inactiveTop;
+            var tabHeight = isActive ? activeH : inactiveH;
+
             var isDragSource = dragging && tabIndex == _drag!.Value.Index;
             var rect = isDragSource
                 ? Rectangle.Empty
                 : new Rectangle(
                     (int)Math.Round(visualX) - _scrollOffset,
-                    Scaled(3),
+                    tabTop,
                     TabWidth - Scaled(2),
-                    tabH);
+                    tabHeight);
             if (!rect.IsEmpty && rect.Right >= _viewport.Left && rect.Left <= _viewport.Right)
             {
                 _tabRects[tabIndex] = rect;
             }
-
-            var isActive = tabIndex == _activeIndex;
-            var isHovered = tabIndex == _hoverTab && !dragging;
 
             if (isActive)
             {
@@ -337,14 +342,15 @@ public sealed class TabStrip : Control
             }
             else if (isHovered)
             {
-                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.Hover);
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.TabInactiveHoverFill);
+                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.Border);
             }
             else
             {
-                // Inactive tabs carry the elegant outline: a quiet fill plus a
-                // hairline that keeps every tab defined against the strip.
-                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.SurfaceAlt);
-                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.Border);
+                // Inactive tabs sit slightly shorter with a softer wash so the
+                // active tab stands proud without losing the hairline contour.
+                ThemePainter.FillRoundedTop(g, rect, Scaled(6), Theme.TabInactiveFill);
+                ThemePainter.DrawRoundedTop(g, rect, Scaled(6), Theme.TabInactiveBorder);
             }
 
             var docIconRect = new Rectangle(
@@ -401,10 +407,15 @@ public sealed class TabStrip : Control
                 dragGhost.MouseX - dragGhost.GrabOffset,
                 _viewport.Left,
                 Math.Max(_viewport.Left, _viewport.Right - TabWidth + Scaled(2)));
-            var ghostRect = new Rectangle(ghostLeft, Scaled(3), TabWidth - Scaled(2), tabH);
+            var ghostIndex = dragGhost.Index;
+            var ghostIsActive = _activeIndex == ghostIndex;
+            var ghostRect = new Rectangle(
+                ghostLeft,
+                ghostIsActive ? activeTop : inactiveTop,
+                TabWidth - Scaled(2),
+                ghostIsActive ? activeH : inactiveH);
             ThemePainter.FillRoundedTop(g, ghostRect, Scaled(6), Theme.Hover);
             ThemePainter.DrawRoundedTop(g, ghostRect, Scaled(6), Theme.Accent, 1.6f);
-            var ghostIndex = dragGhost.Index;
             var docIconRect = new Rectangle(
                 ghostRect.X + Scaled(8),
                 ghostRect.Y + (ghostRect.Height - iconSize) / 2,

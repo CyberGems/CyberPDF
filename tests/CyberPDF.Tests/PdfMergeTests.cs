@@ -360,4 +360,102 @@ public sealed class PdfMergeTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void MergeDocumentsDialogPreselectsOpenTabsAndPersistsOpenAfterSave()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-merge-prefs-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var a = Path.Combine(tempDir, "a.pdf");
+            var b = Path.Combine(tempDir, "b.pdf");
+            WriteMinimalPdf(a, "A");
+            WriteMinimalPdf(b, "B");
+
+            var settingsPath = Path.Combine(tempDir, "settings.json");
+            var store = new SettingsStore(settingsPath);
+            var defaults = new AppSettings();
+            Assert.True(defaults.MergeOpenAfterSave);
+            defaults.MergeOpenAfterSave = false;
+            store.Save(defaults);
+            var loaded = store.Load();
+            Assert.False(loaded.MergeOpenAfterSave);
+
+            RunOnSta(() =>
+            {
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var dialog = new MergeDocumentsDialog(engine, [a, b], initialPaths: null, openMergedAfterSave: loaded.MergeOpenAfterSave);
+                var addTabsButton = (ToolButton)typeof(MergeDocumentsDialog)
+                    .GetField("_addTabsButton", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(dialog)!;
+                var mergeButton = (KeyHintButton)typeof(MergeDocumentsDialog)
+                    .GetField("_mergeButton", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(dialog)!;
+
+                Assert.Equal([a, b], dialog.SelectedPaths);
+                Assert.False(addTabsButton.Enabled);
+                Assert.True(mergeButton.Enabled);
+                Assert.False(dialog.OpenMergedDocument);
+
+                dialog.RemoveItemForTest(0);
+                Assert.True(addTabsButton.Enabled);
+                Assert.False(mergeButton.Enabled);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TabStripDrawsInactiveTabsShorterWithSofterFillAcrossAllThemes()
+    {
+        static double Luminance(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
+
+        RunOnSta(() =>
+        {
+            var previousTheme = Theme.CurrentTheme;
+            try
+            {
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    var bgLum = Luminance(Theme.Bg);
+                    var inactiveLum = Luminance(Theme.TabInactiveFill);
+                    var surfaceAltLum = Luminance(Theme.SurfaceAlt);
+                    var minLum = Math.Min(bgLum, surfaceAltLum);
+                    var maxLum = Math.Max(bgLum, surfaceAltLum);
+                    Assert.True(
+                        inactiveLum > minLum && inactiveLum < maxLum,
+                        $"Expected TabInactiveFill ({inactiveLum}) between Bg ({bgLum}) and SurfaceAlt ({surfaceAltLum}) for {theme}.");
+
+                    using var strip = new TabStrip { Size = new Size(700, 32) };
+                    strip.SetTabs(
+                        [
+                            new DocumentTabItem("k1", "Inactive.pdf", @"C:\docs\Inactive.pdf"),
+                            new DocumentTabItem("k2", "Active.pdf", @"C:\docs\Active.pdf"),
+                        ],
+                        activeIndex: 1);
+                    using var bmp = new Bitmap(strip.Width, strip.Height);
+                    strip.DrawToBitmap(bmp, new Rectangle(0, 0, strip.Width, strip.Height));
+
+                    var tabRects = (List<Rectangle>)typeof(TabStrip)
+                        .GetField("_tabRects", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .GetValue(strip)!;
+                    Assert.Equal(2, tabRects.Count);
+                    var inactive = tabRects[0];
+                    var active = tabRects[1];
+                    Assert.True(inactive.Height < active.Height, $"Expected inactive height {inactive.Height} < active height {active.Height}.");
+                    Assert.True(inactive.Top > active.Top, $"Expected inactive top {inactive.Top} > active top {active.Top}.");
+                    Assert.Equal(active.Bottom, inactive.Bottom);
+                }
+            }
+            finally
+            {
+                Theme.Apply(previousTheme);
+            }
+        });
+    }
 }

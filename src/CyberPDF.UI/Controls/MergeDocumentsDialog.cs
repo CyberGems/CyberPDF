@@ -99,7 +99,8 @@ public sealed class MergeDocumentsDialog : Form
     public MergeDocumentsDialog(
         PdfEngine engine,
         IReadOnlyList<string> openTabPaths,
-        IReadOnlyList<string>? initialPaths = null)
+        IReadOnlyList<string>? initialPaths = null,
+        bool openMergedAfterSave = true)
     {
         _engine = engine;
         _openTabPaths = openTabPaths
@@ -133,6 +134,7 @@ public sealed class MergeDocumentsDialog : Form
         BuildHeader();
         BuildBody();
         BuildFooter();
+        _openAfterToggle.Checked = openMergedAfterSave;
         Controls.Add(_body);
         Controls.Add(_header);
         Controls.Add(_footer);
@@ -148,6 +150,10 @@ public sealed class MergeDocumentsDialog : Form
         if (initialPaths is { Count: > 0 })
         {
             AddFiles(initialPaths);
+        }
+        else if (initialPaths is null && _openTabPaths.Count > 0)
+        {
+            AddFiles(_openTabPaths);
         }
         UpdateState();
     }

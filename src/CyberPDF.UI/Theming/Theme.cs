@@ -557,6 +557,27 @@ public static class Theme
     public static Color SearchMatchActive => FromHex(Current.SearchMatchActive);
 
     /// <summary>Paper color. Always white, in every theme: it is the document.</summary>
+    /// <summary>Quiet fill for resting inactive document tabs.</summary>
+    public static Color TabInactiveFill => CurrentTheme switch
+    {
+        AppTheme.Light => Blend(Bg, SurfaceAlt, 0.45),
+        _ => Blend(Bg, SurfaceAlt, 0.34),
+    };
+
+    /// <summary>Fill for hovered inactive document tabs.</summary>
+    public static Color TabInactiveHoverFill => CurrentTheme switch
+    {
+        AppTheme.Light => Blend(Bg, Hover, 0.78),
+        _ => Blend(Bg, Hover, 0.72),
+    };
+
+    /// <summary>Subtle outline for resting inactive document tabs.</summary>
+    public static Color TabInactiveBorder => CurrentTheme switch
+    {
+        AppTheme.Light => Blend(Bg, Border, 0.72),
+        _ => Blend(Bg, Border, 0.60),
+    };
+
     public static Color Paper => Color.White;
 
     /// <summary>Inverted paper color when dark reading filter is active.</summary>
