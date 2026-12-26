@@ -61,9 +61,22 @@ internal static class ScreenshotProbe
         bool propertiesDialog = false,
         bool passwordDialog = false,
         bool onboardingDialog = false,
-        int? onboardingStep = null)
+        int? onboardingStep = null,
+        int? requestedWidth = null,
+        bool toolbarOverflow = false)
     {
         Theme.Apply(Theme.CurrentTheme);
+
+        if (requestedWidth is int w)
+        {
+            if (window.WindowState != FormWindowState.Normal)
+            {
+                window.WindowState = FormWindowState.Normal;
+            }
+            window.Width = Math.Max(window.MinimumSize.Width, w);
+            Application.DoEvents();
+            await Task.Delay(150);
+        }
 
         if (window.MaximizeProbeRequested)
         {
@@ -435,6 +448,45 @@ internal static class ScreenshotProbe
             // asynchronous, so the wait below doubles as the settle time.
             window.DocumentViewer.SelectAllOnCurrentPage();
             await Task.Delay(2500);
+        }
+        else if (toolbarOverflow)
+        {
+            if (window.HasDocument)
+            {
+                await Task.Delay(2500);
+            }
+            else
+            {
+                await Task.Delay(250);
+            }
+            Application.DoEvents();
+            window.ShowToolbarOverflowForTest();
+            await Task.Delay(250);
+            Application.DoEvents();
+
+            var overflowDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(overflowDir))
+            {
+                Directory.CreateDirectory(overflowDir);
+            }
+            var mainSize = window.ClientSize;
+            using var mainBitmap = new Bitmap(Math.Max(1, mainSize.Width), Math.Max(1, mainSize.Height), PixelFormat.Format32bppArgb);
+            window.DrawToBitmap(mainBitmap, new Rectangle(0, 0, mainBitmap.Width, mainBitmap.Height));
+            mainBitmap.Save(path, ImageFormat.Png);
+            Console.WriteLine($"saved {Path.GetFullPath(path)} ({mainBitmap.Width}x{mainBitmap.Height})");
+
+            if (window.ActiveToolbarOverflowMenuForTest is { IsDisposed: false, Visible: true } menu)
+            {
+                var menuPath = Path.Combine(
+                    overflowDir ?? ".",
+                    $"overflow-menu-{Path.GetFileNameWithoutExtension(path)}.png");
+                using var menuBitmap = new Bitmap(Math.Max(1, menu.Width), Math.Max(1, menu.Height), PixelFormat.Format32bppArgb);
+                menu.DrawToBitmap(menuBitmap, new Rectangle(0, 0, menuBitmap.Width, menuBitmap.Height));
+                menuBitmap.Save(menuPath, ImageFormat.Png);
+                Console.WriteLine($"saved {Path.GetFullPath(menuPath)} ({menuBitmap.Width}x{menuBitmap.Height})");
+                menu.Close();
+            }
+            return;
         }
         else if (window.HasDocument)
         {

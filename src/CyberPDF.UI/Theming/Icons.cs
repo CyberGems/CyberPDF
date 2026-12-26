@@ -636,6 +636,7 @@ public static class Icons
             case IconKind.ChevronDown:
             case IconKind.ChevronLeft:
             case IconKind.ChevronRight:
+            case IconKind.ChevronsRight:
             case IconKind.ArrowRight:
             case IconKind.Dots:
             case IconKind.Plus:
@@ -1070,6 +1071,11 @@ public static class Icons
                 g.DrawLines(pen, [new PointF(9f, 6f), new PointF(15f, 12f), new PointF(9f, 18f)]);
                 break;
 
+            case IconKind.ChevronsRight:
+                g.DrawLines(pen, [new PointF(6f, 17f), new PointF(11f, 12f), new PointF(6f, 7f)]);
+                g.DrawLines(pen, [new PointF(13f, 17f), new PointF(18f, 12f), new PointF(13f, 7f)]);
+                break;
+
             case IconKind.ChevronUp:
                 g.DrawLines(pen, [new PointF(6f, 15f), new PointF(12f, 9f), new PointF(18f, 15f)]);
                 break;
@@ -1489,6 +1495,7 @@ public enum IconKind
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ChevronsRight,
     ArrowRight,
     Search,
     SidePanel,

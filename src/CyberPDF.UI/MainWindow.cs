@@ -35,6 +35,14 @@ public sealed partial class MainWindow : Form
     private bool _brandHovered;
     private readonly TabStrip _tabStrip = new();
     private readonly BufferedPanel _toolbar = new();
+    private readonly BufferedFlowLayoutPanel _toolbarFlow = new();
+    private readonly BufferedPanel _toolbarOverflowHost = new();
+    private readonly ToolButton _toolbarOverflowButton = new();
+    private readonly List<ToolbarEntry> _toolbarEntries = new();
+    private int[] _overflowEntryIndices = [];
+    private ThemedContextMenu? _activeToolbarOverflowMenu;
+
+    private sealed record ToolbarEntry(Control Control, bool IsSeparator, Func<ContextMenuItem>? MenuItemFactory);
     private readonly BufferedPanel _statusBar = new();
     private readonly BufferedPanel _contentHost = new();
     private readonly PageViewer _viewer;
@@ -360,14 +368,32 @@ public sealed partial class MainWindow : Form
             e.Graphics.DrawLine(pen, 0, _toolbar.Height - 1, _toolbar.Width, _toolbar.Height - 1);
         };
 
-        var flow = new BufferedFlowLayoutPanel
+        _toolbarFlow.Dock = DockStyle.Fill;
+        _toolbarFlow.FlowDirection = FlowDirection.LeftToRight;
+        _toolbarFlow.WrapContents = false;
+        _toolbarFlow.Padding = new Padding(8, 6, 8, 5);
+        _toolbarFlow.BackColor = Theme.Surface;
+
+        _toolbarOverflowHost.Dock = DockStyle.Right;
+        _toolbarOverflowHost.Width = 46;
+        _toolbarOverflowHost.BackColor = Theme.Surface;
+        _toolbarOverflowHost.Visible = false;
+        _toolbarOverflowHost.Paint += (_, e) =>
         {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(8, 6, 8, 5),
-            BackColor = Theme.Surface,
+            var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+            var x = Math.Max(1, (int)Math.Round(2 * scale));
+            var padY = Math.Max(4, (int)Math.Round(9 * scale));
+            using var pen = new Pen(Theme.Border, 1f);
+            e.Graphics.DrawLine(pen, x, padY, x, Math.Max(padY + 1, _toolbarOverflowHost.Height - padY - 1));
         };
+
+        _toolbarOverflowButton.Icon = IconKind.ChevronsRight;
+        _toolbarOverflowButton.BackColor = Theme.Surface;
+        _toolbarOverflowButton.CornerRadius = 6;
+        _toolbarOverflowButton.Size = new Size(34, 32);
+        _toolbarOverflowButton.AccessibleName = Strings.Get("ToolbarOverflow");
+        _toolbarOverflowButton.Click += (_, _) => ShowToolbarOverflowMenu();
+        _toolbarOverflowHost.Controls.Add(_toolbarOverflowButton);
 
         ConfigureButton(_openButton, IconKind.Open, Strings.Get("Open"), OpenFile);
         ConfigureButton(_zoomOutButton, IconKind.ZoomOut, null, () => ChangeZoom(1 / 1.25f));
@@ -404,32 +430,171 @@ public sealed partial class MainWindow : Form
         ConfigureButton(_printButton, IconKind.Print, null, PrintDocument);
         ConfigureButton(_sidePanelButton, IconKind.SidePanel, null, ToggleSidePanel);
 
-        flow.Controls.Add(_openButton);
-        flow.Controls.Add(_sidePanelButton);
-        flow.Controls.Add(Separator());
-        flow.Controls.Add(_zoomOutButton);
-        flow.Controls.Add(_zoomInButton);
-        flow.Controls.Add(_fitWidthButton);
-        flow.Controls.Add(_fitPageButton);
-        flow.Controls.Add(_viewModeButton);
-        flow.Controls.Add(_darkPageButton);
-        flow.Controls.Add(Separator());
-        flow.Controls.Add(_rotateLeftButton);
-        flow.Controls.Add(_rotateRightButton);
-        flow.Controls.Add(Separator());
-        flow.Controls.Add(_handToolButton);
-        flow.Controls.Add(_selectToolButton);
-        flow.Controls.Add(Separator());
-        flow.Controls.Add(_copyButton);
-        flow.Controls.Add(_highlightButton);
-        flow.Controls.Add(_bookmarkButton);
-        flow.Controls.Add(Separator());
-        flow.Controls.Add(_searchButton);
-        flow.Controls.Add(_saveAsButton);
-        flow.Controls.Add(_printButton);
+        void AddToolbarButton(Control control, Func<ContextMenuItem> factory)
+        {
+            _toolbarFlow.Controls.Add(control);
+            _toolbarEntries.Add(new ToolbarEntry(control, IsSeparator: false, factory));
+        }
 
-        _toolbar.Controls.Add(flow);
+        void AddToolbarSeparator()
+        {
+            var sep = Separator();
+            _toolbarFlow.Controls.Add(sep);
+            _toolbarEntries.Add(new ToolbarEntry(sep, IsSeparator: true, null));
+        }
+
+        AddToolbarButton(_openButton, () => new ContextMenuItem(Strings.Get("Open"), OpenFile, IconKind.Open, true) { InputGestureText = "Ctrl+O" });
+        AddToolbarButton(_sidePanelButton, () => new ContextMenuItem(Strings.Get("ToggleSidePanel"), ToggleSidePanel, _sidePanel.Visible ? IconKind.Check : IconKind.SidePanel, _sidePanelButton.Enabled) { InputGestureText = "F4" });
+        AddToolbarSeparator();
+        AddToolbarButton(_zoomOutButton, () => new ContextMenuItem(Strings.Get("ZoomOut"), () => ChangeZoom(1 / 1.25f), IconKind.ZoomOut, _zoomOutButton.Enabled) { InputGestureText = "Ctrl+-" });
+        AddToolbarButton(_zoomInButton, () => new ContextMenuItem(Strings.Get("ZoomIn"), () => ChangeZoom(1.25f), IconKind.ZoomIn, _zoomInButton.Enabled) { InputGestureText = "Ctrl++" });
+        AddToolbarButton(_fitWidthButton, () => new ContextMenuItem(Strings.Get("FitWidth"), FitWidth, _fitWidthButton.IsActive ? IconKind.Check : IconKind.FitWidth, _fitWidthButton.Enabled) { InputGestureText = "Alt+W" });
+        AddToolbarButton(_fitPageButton, () => new ContextMenuItem(Strings.Get("FitPage"), FitPage, _fitPageButton.IsActive ? IconKind.Check : IconKind.FitPage, _fitPageButton.Enabled) { InputGestureText = "Alt+P" });
+        AddToolbarButton(_viewModeButton, () => new ContextMenuItem(Strings.Get("ViewMode"), null, _viewModeButton.Icon, _viewModeButton.Enabled, children: BuildViewModeMenuItems()));
+        AddToolbarButton(_darkPageButton, () => new ContextMenuItem(Strings.Get("DarkPageMode"), ToggleDarkPageMode, _darkPageButton.IsActive ? IconKind.Check : IconKind.InvertColors, _darkPageButton.Enabled) { InputGestureText = "Alt+N" });
+        AddToolbarSeparator();
+        AddToolbarButton(_rotateLeftButton, () => new ContextMenuItem(Strings.Get("RotateLeft"), () => Rotate(-90), IconKind.RotateLeft, _rotateLeftButton.Enabled) { InputGestureText = "Alt+R" });
+        AddToolbarButton(_rotateRightButton, () => new ContextMenuItem(Strings.Get("RotateRight"), () => Rotate(90), IconKind.RotateRight, _rotateRightButton.Enabled) { InputGestureText = "Ctrl+R" });
+        AddToolbarSeparator();
+        AddToolbarButton(_handToolButton, () => new ContextMenuItem(Strings.Get("HandTool"), () => SetActiveTool(ViewerTool.Pan), _handToolButton.IsActive ? IconKind.Check : IconKind.Hand, _handToolButton.Enabled) { InputGestureText = "Alt+H" });
+        AddToolbarButton(_selectToolButton, () => new ContextMenuItem(Strings.Get("SelectTool"), () => SetActiveTool(ViewerTool.Select), _selectToolButton.IsActive ? IconKind.Check : IconKind.TextCursor, _selectToolButton.Enabled) { InputGestureText = "Alt+S" });
+        AddToolbarSeparator();
+        AddToolbarButton(_copyButton, () => new ContextMenuItem(Strings.Get("Copy"), CopySelection, IconKind.Copy, _copyButton.Enabled) { InputGestureText = "Ctrl+C" });
+        AddToolbarButton(_highlightButton, () => new ContextMenuItem(Strings.Get("Highlight"), null, IconKind.Highlight, _highlightButton.Enabled, Theme.HighlightColor(_settings.HighlightColor), children: BuildHighlightColorMenuItems()));
+        AddToolbarButton(_bookmarkButton, () => new ContextMenuItem(
+            IsCurrentPageBookmarked() ? Strings.Get("RemoveBookmark") : Strings.Get("AddBookmark"),
+            ToggleCurrentPageBookmark,
+            IsCurrentPageBookmarked() ? IconKind.BookmarkFilled : IconKind.Bookmark,
+            _bookmarkButton.Enabled)
+        { InputGestureText = "Ctrl+B" });
+        AddToolbarSeparator();
+        AddToolbarButton(_searchButton, () => new ContextMenuItem(Strings.Get("Search"), OpenSearch, _searchButton.IsActive ? IconKind.Check : IconKind.Search, _searchButton.Enabled) { InputGestureText = "Ctrl+F" });
+        AddToolbarButton(_saveAsButton, () => new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, _saveAsButton.Enabled) { InputGestureText = "Ctrl+S" });
+        AddToolbarButton(_printButton, () => new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, _printButton.Enabled) { InputGestureText = "Ctrl+P" });
+
+        // Add Fill before Right so WinForms lays _toolbarFlow out against _toolbarOverflowHost.
+        _toolbar.Controls.Add(_toolbarFlow);
+        _toolbar.Controls.Add(_toolbarOverflowHost);
+        _toolbar.SizeChanged += (_, _) => UpdateToolbarOverflowLayout();
     }
+
+    private void UpdateToolbarOverflowLayout()
+    {
+        if (IsDisposed || _toolbar.ClientSize.Width <= 0 || _toolbarEntries.Count == 0)
+        {
+            return;
+        }
+
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        int S(int px) => Math.Max(1, (int)Math.Round(px * scale));
+
+        var hostWidth = S(46);
+        if (_toolbarOverflowHost.Width != hostWidth)
+        {
+            _toolbarOverflowHost.Width = hostWidth;
+        }
+        var btnSize = new Size(S(34), S(32));
+        var btnBounds = new Rectangle(S(6), _toolbarFlow.Padding.Top, btnSize.Width, btnSize.Height);
+        if (_toolbarOverflowButton.Bounds != btnBounds)
+        {
+            _toolbarOverflowButton.Bounds = btnBounds;
+        }
+
+        var items = new ToolbarLayoutItem[_toolbarEntries.Count];
+        for (var i = 0; i < _toolbarEntries.Count; i++)
+        {
+            var entry = _toolbarEntries[i];
+            items[i] = new ToolbarLayoutItem(entry.Control.Width + entry.Control.Margin.Horizontal, entry.IsSeparator);
+        }
+
+        // Measure against _toolbar.ClientSize.Width (not _toolbarFlow.ClientSize.Width)
+        // so toggling _toolbarOverflowHost.Visible cannot oscillate.
+        var availableWidth = Math.Max(0, _toolbar.ClientSize.Width - _toolbarFlow.Padding.Horizontal);
+        var plan = ToolbarOverflowLayout.Compute(items, availableWidth, hostWidth);
+
+        _toolbarFlow.SuspendLayout();
+        try
+        {
+            for (var i = 0; i < _toolbarEntries.Count; i++)
+            {
+                var ctrl = _toolbarEntries[i].Control;
+                if (ctrl.Visible != plan.VisibleFlags[i])
+                {
+                    ctrl.Visible = plan.VisibleFlags[i];
+                }
+            }
+        }
+        finally
+        {
+            _toolbarFlow.ResumeLayout(true);
+        }
+
+        _overflowEntryIndices = plan.OverflowIndices;
+        if (_toolbarOverflowHost.Visible != plan.HasOverflow)
+        {
+            _toolbarOverflowHost.Visible = plan.HasOverflow;
+        }
+        if (!plan.HasOverflow && _activeToolbarOverflowMenu is { IsDisposed: false, Visible: true } openMenu)
+        {
+            openMenu.Close();
+        }
+    }
+
+    internal IReadOnlyList<ContextMenuItem> BuildToolbarOverflowItems()
+    {
+        if (_overflowEntryIndices.Length == 0)
+        {
+            return [];
+        }
+
+        var items = new List<ContextMenuItem>(_overflowEntryIndices.Length);
+        foreach (var index in _overflowEntryIndices)
+        {
+            if (index < 0 || index >= _toolbarEntries.Count)
+            {
+                continue;
+            }
+            var entry = _toolbarEntries[index];
+            items.Add(entry.IsSeparator ? ContextMenuItem.Separator() : entry.MenuItemFactory!());
+        }
+        return items;
+    }
+
+    private void ShowToolbarOverflowMenu()
+    {
+        var items = BuildToolbarOverflowItems();
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        if (_activeToolbarOverflowMenu is { IsDisposed: false, Visible: true } existing)
+        {
+            existing.Close();
+            return;
+        }
+
+        var menu = ThemedContextMenu.Create(items.ToArray());
+        _activeToolbarOverflowMenu = menu;
+        _toolbarOverflowButton.IsActive = true;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeToolbarOverflowMenu, menu))
+            {
+                _activeToolbarOverflowMenu = null;
+                if (!_toolbarOverflowButton.IsDisposed)
+                {
+                    _toolbarOverflowButton.IsActive = false;
+                }
+            }
+        };
+        var anchor = _toolbarOverflowButton.PointToScreen(new Point(_toolbarOverflowButton.Width - menu.PreferredSize.Width, _toolbarOverflowButton.Height + 2));
+        menu.ShowClamped(anchor);
+    }
+
+    internal ThemedContextMenu? ActiveToolbarOverflowMenuForTest => _activeToolbarOverflowMenu;
+
+    internal void ShowToolbarOverflowForTest() => ShowToolbarOverflowMenu();
 
     private static Panel Separator() => new Panel
     {
@@ -1179,6 +1344,7 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_copyButton, () => Strings.Get("Copy"), () => "Ctrl+C");
         _toolTip.Attach(_highlightButton, () => $"{Strings.Get("Highlight")} ({GetHighlightColorName(_settings.HighlightColor)})", () => "Alt+L");
         _toolTip.Attach(_moreButton, () => Strings.Get("MoreOptions"), () => "Alt+M");
+        _toolTip.Attach(_toolbarOverflowButton, () => Strings.Get("ToolbarOverflow"), null);
         _toolTip.Attach(_bookmarkButton, () => IsCurrentPageBookmarked() ? Strings.Get("RemoveBookmark") : Strings.Get("AddBookmark"), () => "Ctrl+B");
         _toolTip.Attach(_prevPageButton, () => Strings.Get("PreviousPage"), null);
         _toolTip.Attach(_nextPageButton, () => Strings.Get("NextPage"), null);
@@ -2596,15 +2762,10 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    private void ShowHighlightColorMenu()
+    private List<ContextMenuItem> BuildHighlightColorMenuItems()
     {
-        if (_document is null || _showingStartTab)
-        {
-            return;
-        }
-
         var current = HighlightColors.Normalize(_settings.HighlightColor);
-        var items = new List<ContextMenuItem>();
+        var items = new List<ContextMenuItem>(HighlightColors.All.Length);
         foreach (var color in HighlightColors.All)
         {
             var chosen = color;
@@ -2615,8 +2776,17 @@ public sealed partial class MainWindow : Form
                 true,
                 Theme.HighlightColor(chosen)));
         }
+        return items;
+    }
 
-        var menu = ThemedContextMenu.Create(items.ToArray());
+    private void ShowHighlightColorMenu()
+    {
+        if (_document is null || _showingStartTab)
+        {
+            return;
+        }
+
+        var menu = ThemedContextMenu.Create(BuildHighlightColorMenuItems().ToArray());
         var anchor = _highlightButton.PointToScreen(new Point(0, _highlightButton.Height));
         menu.ShowClamped(anchor);
     }
@@ -3053,17 +3223,24 @@ public sealed partial class MainWindow : Form
         CloseTab(_activeSessionIndex);
     }
 
+    private IReadOnlyList<ContextMenuItem> BuildViewModeMenuItems()
+    {
+        var mode = _viewer.LayoutMode;
+        return
+        [
+            new ContextMenuItem(Strings.Get("ViewContinuous"), () => SetViewMode(PageLayoutMode.Continuous), mode == PageLayoutMode.Continuous ? IconKind.Check : IconKind.ContinuousPage),
+            new ContextMenuItem(Strings.Get("ViewSinglePage"), () => SetViewMode(PageLayoutMode.SinglePage), mode == PageLayoutMode.SinglePage ? IconKind.Check : IconKind.SinglePage),
+            new ContextMenuItem(Strings.Get("ViewTwoPages"), () => SetViewMode(PageLayoutMode.TwoPage), mode == PageLayoutMode.TwoPage ? IconKind.Check : IconKind.TwoPages),
+        ];
+    }
+
     private void ShowViewModeMenu()
     {
         if (_document is null)
         {
             return;
         }
-        var mode = _viewer.LayoutMode;
-        var menu = ThemedContextMenu.Create(
-            new ContextMenuItem(Strings.Get("ViewContinuous"), () => SetViewMode(PageLayoutMode.Continuous), mode == PageLayoutMode.Continuous ? IconKind.Check : IconKind.ContinuousPage),
-            new ContextMenuItem(Strings.Get("ViewSinglePage"), () => SetViewMode(PageLayoutMode.SinglePage), mode == PageLayoutMode.SinglePage ? IconKind.Check : IconKind.SinglePage),
-            new ContextMenuItem(Strings.Get("ViewTwoPages"), () => SetViewMode(PageLayoutMode.TwoPage), mode == PageLayoutMode.TwoPage ? IconKind.Check : IconKind.TwoPages));
+        var menu = ThemedContextMenu.Create(BuildViewModeMenuItems().ToArray());
         var anchor = _viewModeButton.PointToScreen(new Point(0, _viewModeButton.Height));
         menu.ShowClamped(anchor);
     }
@@ -3351,6 +3528,7 @@ public sealed partial class MainWindow : Form
             : Strings.Get("Maximize");
         _closeButton.AccessibleName = Strings.Get("CloseWindow");
         _moreButton.AccessibleName = Strings.Get("MoreOptions");
+        _toolbarOverflowButton.AccessibleName = Strings.Get("ToolbarOverflow");
         _prevPageButton.AccessibleName = Strings.Get("PreviousPage");
         _nextPageButton.AccessibleName = Strings.Get("NextPage");
         _searchCloseButton.AccessibleName = Strings.Get("SearchClear");
@@ -3432,6 +3610,10 @@ public sealed partial class MainWindow : Form
         _maximizeButton.BackColor = Theme.Bg;
         _closeButton.BackColor = Theme.Bg;
         _toolbar.BackColor = Theme.Surface;
+        _toolbarOverflowHost.BackColor = Theme.Surface;
+        _toolbarOverflowHost.Invalidate();
+        _toolbarOverflowButton.BackColor = Theme.Surface;
+        _toolbarOverflowButton.Invalidate();
         _statusBar.BackColor = Theme.Surface;
         _contentHost.BackColor = Theme.Canvas;
         _pageLabel.BackColor = Theme.Surface;
@@ -4313,6 +4495,7 @@ public sealed partial class MainWindow : Form
                 }
             }
         }
+        UpdateToolbarOverflowLayout();
     }
 
     private const int WsClipChildren = 0x02000000;

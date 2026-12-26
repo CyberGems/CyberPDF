@@ -155,6 +155,12 @@ internal static class Program
                 && int.TryParse(onboardingStepArg.AsSpan("--onboarding-step=".Length), CultureInfo.InvariantCulture, out var parsedOnboardingStep)
                     ? parsedOnboardingStep
                     : null;
+            var widthArg = args.FirstOrDefault(a => a.StartsWith("--width=", StringComparison.OrdinalIgnoreCase));
+            int? requestedWidth = widthArg is not null
+                && int.TryParse(widthArg.AsSpan("--width=".Length), CultureInfo.InvariantCulture, out var parsedWidth)
+                    ? parsedWidth
+                    : null;
+            var toolbarOverflow = args.Any(a => a.Equals("--toolbar-overflow", StringComparison.OrdinalIgnoreCase));
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -186,7 +192,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow);
                 window.Close();
             };
         }
