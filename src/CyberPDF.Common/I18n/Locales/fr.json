@@ -364,5 +364,13 @@
   "MergeError": "Impossible de fusionner les fichiers PDF sélectionnés.",
   "MergeCompletedStatus": "{0} fichiers ({1} pages) fusionnés dans {2}.",
   "MergedReadyToSaveStatus": "{0} fichiers ({1} pages) fusionnés. Appuyez sur Ctrl+S pour enregistrer.",
-  "TabUnsavedTag": "Non enregistré"
+  "TabUnsavedTag": "Non enregistré",
+  "UnsavedCloseTitle": "Modifications non enregistrées",
+  "UnsavedCloseSingleDesc": "« {0} » n'a pas encore été enregistré. Enregistrer avant de fermer ?",
+  "UnsavedCloseManyDesc": "{0} onglets contiennent des modifications non enregistrées. Enregistrer avant de fermer ?",
+  "UnsavedSaveButton": "Enregistrer...",
+  "UnsavedDiscardButton": "Ignorer",
+  "UnsavedDiscardAllButton": "Tout ignorer",
+  "PageReorderedStatus": "Page {0} déplacée en position {1}. Appuyez sur Ctrl+S pour enregistrer.",
+  "PageReorderError": "Impossible de réorganiser les pages de ce PDF."
 }

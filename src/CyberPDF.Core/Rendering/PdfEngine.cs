@@ -170,6 +170,23 @@ public sealed class PdfEngine : IDisposable
     }
 
     /// <summary>
+    /// Reorders pages in an open PDF into <paramref name="outputPath"/> on the
+    /// dedicated PDFium thread and returns the reopened document.
+    /// </summary>
+    public bool ReorderPages(
+        PdfDocument sourceDocument,
+        int fromIndex,
+        int toIndex,
+        string outputPath,
+        Action<PdfReorderResult> completed,
+        Action<Exception>? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceDocument);
+        ArgumentNullException.ThrowIfNull(completed);
+        return Enqueue(new ReorderPagesWorkItem(sourceDocument, fromIndex, toIndex, outputPath, completed, onError));
+    }
+
+    /// <summary>
     /// Destroys the document on the PDFium thread, after every request already
     /// queued for it. Closing from the UI thread would race the renderer.
     /// </summary>
@@ -819,6 +836,60 @@ public sealed class PdfEngine : IDisposable
                 else
                 {
                     _completed(PdfMergeResult.Fail(_outputPath, PdfOpenError.Unknown, error.Message));
+                }
+            }
+        }
+    }
+
+    private sealed class ReorderPagesWorkItem : WorkItem
+    {
+        private readonly PdfDocument _sourceDocument;
+        private readonly int _fromIndex;
+        private readonly int _toIndex;
+        private readonly string _outputPath;
+        private readonly Action<PdfReorderResult> _completed;
+        private readonly Action<Exception>? _onError;
+
+        public ReorderPagesWorkItem(
+            PdfDocument sourceDocument,
+            int fromIndex,
+            int toIndex,
+            string outputPath,
+            Action<PdfReorderResult> completed,
+            Action<Exception>? onError)
+        {
+            _sourceDocument = sourceDocument;
+            _fromIndex = fromIndex;
+            _toIndex = toIndex;
+            _outputPath = outputPath;
+            _completed = completed;
+            _onError = onError;
+        }
+
+        public override void Run(PdfEngine engine)
+        {
+            var result = PdfMerger.ReorderPages(_sourceDocument, _fromIndex, _toIndex, _outputPath);
+            if (TrySettle())
+            {
+                _completed(result);
+            }
+            else if (result.Document is not null)
+            {
+                result.Document.Dispose();
+            }
+        }
+
+        public override void Fail(Exception error)
+        {
+            if (TrySettle())
+            {
+                if (_onError is not null)
+                {
+                    _onError(error);
+                }
+                else
+                {
+                    _completed(PdfReorderResult.Fail(error.Message));
                 }
             }
         }

@@ -173,6 +173,8 @@ public sealed partial class MainWindow : Form
     private bool _fitPageActive;
     private bool _forceExit;
     private bool _closePromptOpen;
+    private bool _reorderingPages;
+    private bool _suppressSidePanelModePersist;
     private long _titleLastClickTick;
     private Point _titleLastClickPoint;
     private string? _linkHoverPreview;
@@ -1523,10 +1525,15 @@ public sealed partial class MainWindow : Form
             }
         };
         _sidePanel.PageRequested += (_, page) => _viewer.ScrollToPage(page);
+        _sidePanel.PageReorderRequested += (_, move) => ReorderActiveDocumentPages(move.FromPage, move.ToPage);
         _sidePanel.PersonalBookmarkDeleteRequested += (_, page) => RemovePersonalBookmark(page);
         _sidePanel.PersonalBookmarkRenameRequested += (_, args) => RenamePersonalBookmark(args.PageIndex, args.NewLabel);
         _sidePanel.ModeChanged += (_, _) =>
         {
+            if (_suppressSidePanelModePersist)
+            {
+                return;
+            }
             _settings.SidePanelTab = _sidePanel.Mode;
             if (_documentPath is not null)
             {
@@ -1750,7 +1757,24 @@ public sealed partial class MainWindow : Form
             ? state
             : null;
         var panelOpen = stored?.SidePanelOpen ?? _settings.SidePanelOpen;
-        if (panelOpen)
+        if (isPendingUnsavedMerge)
+        {
+            var previousTab = _settings.SidePanelTab;
+            _suppressSidePanelModePersist = true;
+            try
+            {
+                _settings.SidePanelTab = 0;
+                SetSidePanelVisible(true, persist: false);
+                _sidePanel.SetTab(0);
+                _sidePanel.EnsureAround(0);
+            }
+            finally
+            {
+                _settings.SidePanelTab = previousTab;
+                _suppressSidePanelModePersist = false;
+            }
+        }
+        else if (panelOpen)
         {
             if (stored?.SidePanelTab is int tab)
             {
@@ -1818,11 +1842,11 @@ public sealed partial class MainWindow : Form
         }
         else
         {
-            _settings.SessionDocuments = _sessions.Where(s => !s.IsUnsavedMerge).Select(s => s.FilePath).ToList();
+            _settings.SessionDocuments = _sessions.Where(s => !s.IsUnsaved).Select(s => s.FilePath).ToList();
             _settings.SessionActiveDocument = !_showingStartTab
                 && _activeSessionIndex >= 0
                 && _activeSessionIndex < _sessions.Count
-                && !_sessions[_activeSessionIndex].IsUnsavedMerge
+                && !_sessions[_activeSessionIndex].IsUnsaved
                     ? _sessions[_activeSessionIndex].FilePath
                     : null;
         }
@@ -1904,7 +1928,14 @@ public sealed partial class MainWindow : Form
         }
 
         Text = $"{target.DisplayTitle ?? Path.GetFileName(target.FilePath)} — {Strings.Get("AppTitle")}";
-        if (target.IsUnsavedMerge)
+        if (target.PendingAnnotations is { } pendingAnnotations)
+        {
+            _currentAnnotations = pendingAnnotations;
+            _viewer.SetHighlights(_currentAnnotations.Highlights);
+            _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
+            UpdateBookmarkButtonState();
+        }
+        else if (target.IsUnsaved)
         {
             ClearDocumentAnnotations();
         }
@@ -1971,11 +2002,17 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    private void CloseTab(int index)
+    private bool CloseTab(int index, bool skipUnsavedPrompt = false)
     {
         if (index < 0 || index >= _sessions.Count)
         {
-            return;
+            return false;
+        }
+
+        var closing = _sessions[index];
+        if (!skipUnsavedPrompt && !ConfirmAndResolveUnsavedBeforeClose([closing]))
+        {
+            return false;
         }
 
         if (index == _activeSessionIndex && !_showingStartTab)
@@ -1984,9 +2021,8 @@ public sealed partial class MainWindow : Form
             SaveViewState();
         }
 
-        var closing = _sessions[index];
         _sessions.RemoveAt(index);
-        if (!closing.IsUnsavedMerge)
+        if (!closing.IsUnsaved)
         {
             _closedPaths.Insert(0, closing.FilePath);
             while (_closedPaths.Count > 10)
@@ -2019,7 +2055,7 @@ public sealed partial class MainWindow : Form
             UpdateCommandStates();
             UpdateStatus();
             PersistSession();
-            return;
+            return true;
         }
 
         if (_showingStartTab)
@@ -2030,12 +2066,13 @@ public sealed partial class MainWindow : Form
             }
             SyncTabStrip();
             PersistSession();
-            return;
+            return true;
         }
 
         var nextIndex = Math.Clamp(index, 0, _sessions.Count - 1);
         _activeSessionIndex = -1;
         ActivateSession(nextIndex);
+        return true;
     }
 
     private void SyncTabStrip()
@@ -2044,8 +2081,8 @@ public sealed partial class MainWindow : Form
             .Select(s => new DocumentTabItem(
                 s.FilePath,
                 s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                s.IsUnsavedMerge ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath,
-                IsUnsaved: s.IsUnsavedMerge))
+                s.IsUnsaved ? (s.DisplayTitle ?? Strings.Get("MergedDocumentTitle")) : s.FilePath,
+                IsUnsaved: s.IsUnsaved))
             .ToList();
         var activeIdx = _activeSessionIndex;
         if (_showingStartTab)
@@ -2061,8 +2098,8 @@ public sealed partial class MainWindow : Form
                 .Select(s => new DocumentTabItem(
                     s.FilePath,
                     s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                    s.IsUnsavedMerge ? Strings.Get("TabUnsavedTag") : s.FilePath,
-                    IsUnsaved: s.IsUnsavedMerge))
+                    s.IsUnsaved ? Strings.Get("TabUnsavedTag") : s.FilePath,
+                    IsUnsaved: s.IsUnsaved))
                 .ToList();
             switcher.UpdateTabs(switcherItems, _activeSessionIndex);
         }
@@ -2084,8 +2121,8 @@ public sealed partial class MainWindow : Form
             .Select(s => new DocumentTabItem(
                 s.FilePath,
                 s.DisplayTitle ?? Path.GetFileName(s.FilePath),
-                s.IsUnsavedMerge ? Strings.Get("TabUnsavedTag") : s.FilePath,
-                IsUnsaved: s.IsUnsavedMerge))
+                s.IsUnsaved ? Strings.Get("TabUnsavedTag") : s.FilePath,
+                IsUnsaved: s.IsUnsaved))
             .ToList();
         var activeIdx = _activeSessionIndex;
 
@@ -2119,20 +2156,29 @@ public sealed partial class MainWindow : Form
     /// <summary>Closes every open tab, ending on the start tab.</summary>
     private void CloseAllTabs()
     {
+        if (!ConfirmAndResolveUnsavedBeforeClose(_sessions))
+        {
+            return;
+        }
         for (var index = _sessions.Count - 1; index >= 0; index--)
         {
-            CloseTab(index);
+            CloseTab(index, skipUnsavedPrompt: true);
         }
     }
 
     /// <summary>Closes every tab except the one at the index.</summary>
     private void CloseAllTabsExcept(int keepIndex)
     {
+        var targets = _sessions.Where((_, i) => i != keepIndex).ToList();
+        if (!ConfirmAndResolveUnsavedBeforeClose(targets))
+        {
+            return;
+        }
         for (var index = _sessions.Count - 1; index >= 0; index--)
         {
             if (index != keepIndex)
             {
-                CloseTab(index);
+                CloseTab(index, skipUnsavedPrompt: true);
             }
         }
         if (keepIndex >= 0 && keepIndex < _sessions.Count && _activeSessionIndex != keepIndex)
@@ -2144,9 +2190,14 @@ public sealed partial class MainWindow : Form
     /// <summary>Closes every tab to the right of the index.</summary>
     private void CloseTabsToTheRight(int index)
     {
+        var targets = _sessions.Where((_, i) => i > index).ToList();
+        if (!ConfirmAndResolveUnsavedBeforeClose(targets))
+        {
+            return;
+        }
         for (var toClose = _sessions.Count - 1; toClose > index && toClose >= 0; toClose--)
         {
-            CloseTab(toClose);
+            CloseTab(toClose, skipUnsavedPrompt: true);
         }
     }
 
@@ -3312,7 +3363,7 @@ public sealed partial class MainWindow : Form
 
     private List<string> GetOpenRegularTabPaths()
         => _sessions
-            .Where(s => !s.IsUnsavedMerge && File.Exists(s.FilePath))
+            .Where(s => !s.IsUnsaved && File.Exists(s.FilePath))
             .Select(s => s.FilePath)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -3485,17 +3536,176 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    private void ReorderActiveDocumentPages(int fromIndex, int toIndex)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+        if (fromIndex == toIndex || (uint)fromIndex >= (uint)_document.PageCount || (uint)toIndex >= (uint)_document.PageCount)
+        {
+            return;
+        }
+
+        var session = _sessions[_activeSessionIndex];
+        var oldDoc = session.Document;
+        var tempDir = Path.Combine(Path.GetTempPath(), "CyberPDF");
+        Directory.CreateDirectory(tempDir);
+        var tempPath = NormalizePath(Path.Combine(tempDir, $"reordered-{Guid.NewGuid():N}.pdf"));
+
+        _reorderingPages = true;
+        var queued = _engine.ReorderPages(
+            oldDoc,
+            fromIndex,
+            toIndex,
+            tempPath,
+            result =>
+            {
+                if (IsDisposed)
+                {
+                    result.Document?.Dispose();
+                    TryDeleteFile(tempPath);
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    _reorderingPages = false;
+                    if (IsDisposed)
+                    {
+                        result.Document?.Dispose();
+                        TryDeleteFile(tempPath);
+                        return;
+                    }
+                    if (!result.Success || result.Document is null || string.IsNullOrWhiteSpace(result.OutputPath))
+                    {
+                        TryDeleteFile(tempPath);
+                        MessageBox.Show(this, Strings.Get("PageReorderError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                        return;
+                    }
+                    if (!ReferenceEquals(_document, oldDoc) || !_sessions.Contains(session))
+                    {
+                        _engine.CloseDocument(result.Document);
+                        TryDeleteFile(result.OutputPath);
+                        return;
+                    }
+
+                    var savedZoom = _viewer.Zoom;
+                    var savedRotation = _viewer.Rotation;
+                    var savedLayout = _viewer.LayoutMode;
+                    var savedDark = _viewer.DarkPageMode;
+                    var savedPanelScroll = _sidePanel.ScrollValue;
+
+                    foreach (var bookmark in _currentAnnotations.Bookmarks)
+                    {
+                        bookmark.PageIndex = PdfPageOrder.MapPageIndex(bookmark.PageIndex, fromIndex, toIndex);
+                    }
+                    _currentAnnotations.Bookmarks.Sort((a, b) => a.PageIndex.CompareTo(b.PageIndex));
+                    foreach (var highlight in _currentAnnotations.Highlights)
+                    {
+                        highlight.PageIndex = PdfPageOrder.MapPageIndex(highlight.PageIndex, fromIndex, toIndex);
+                    }
+
+                    if (!session.IsUnsavedMerge && session.OriginalSavePath is null)
+                    {
+                        session.OriginalSavePath = session.FilePath;
+                        session.DisplayTitle = Path.GetFileName(session.FilePath);
+                    }
+                    var oldTemp = session.TempFilePath;
+                    session.Document = result.Document;
+                    session.FilePath = result.OutputPath;
+                    session.TempFilePath = result.OutputPath;
+                    session.HasUnsavedChanges = true;
+                    session.PendingAnnotations = _currentAnnotations;
+                    if (oldTemp is not null && !string.Equals(oldTemp, result.OutputPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ScheduleTempFileDelete(oldTemp);
+                    }
+
+                    _document = result.Document;
+                    _documentPath = result.OutputPath;
+                    _viewer.SetDocument(_document, dropCache: true);
+                    _viewer.SetLayoutMode(savedLayout);
+                    _viewer.SetDarkPageMode(savedDark);
+                    _viewer.SetRotation(savedRotation);
+                    _viewer.SetZoom(savedZoom);
+                    _viewer.SetHighlights(_currentAnnotations.Highlights);
+                    _viewer.ScrollToPage(toIndex);
+
+                    _sidePanel.SetDocument(_document);
+                    _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
+                    _sidePanel.SetRotation(savedRotation);
+                    _sidePanel.SetDarkPageMode(savedDark);
+                    _sidePanel.ScrollValue = savedPanelScroll;
+                    _sidePanel.SetCurrentPage(toIndex);
+                    _sidePanel.EnsureAround(toIndex);
+
+                    _engine.CloseDocument(oldDoc);
+                    SaveCurrentSessionToMemory();
+                    SyncTabStrip();
+                    SyncScrollBar();
+                    UpdateCommandStates();
+                    UpdateStatus(Strings.Format("PageReorderedStatus", fromIndex + 1, toIndex + 1));
+                });
+            },
+            _ =>
+            {
+                if (IsDisposed)
+                {
+                    TryDeleteFile(tempPath);
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    _reorderingPages = false;
+                    TryDeleteFile(tempPath);
+                    if (!IsDisposed)
+                    {
+                        MessageBox.Show(this, Strings.Get("PageReorderError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                    }
+                });
+            });
+
+        if (!queued)
+        {
+            _reorderingPages = false;
+            TryDeleteFile(tempPath);
+        }
+    }
+
     private void SaveAsDocument()
     {
         if (_document is null || _showingStartTab || string.IsNullOrWhiteSpace(_documentPath))
         {
             return;
         }
-
         var activeSession = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
             ? _sessions[_activeSessionIndex]
             : null;
-        var isUnsavedMerge = activeSession?.IsUnsavedMerge == true;
+        if (activeSession is not null)
+        {
+            SaveSessionAs(activeSession, reopenIfActive: true);
+        }
+    }
+
+    private bool SaveSessionAs(DocumentSession session, bool reopenIfActive)
+    {
+        if (string.IsNullOrWhiteSpace(session.FilePath) || !File.Exists(session.FilePath))
+        {
+            return false;
+        }
+
+        var isUnsavedMerge = session.IsUnsavedMerge;
+        var isUnsaved = session.IsUnsaved;
+        var suggestedPath = session.OriginalSavePath ?? session.FilePath;
+        var isActive = _activeSessionIndex >= 0
+            && _activeSessionIndex < _sessions.Count
+            && ReferenceEquals(_sessions[_activeSessionIndex], session);
 
         using var dialog = new SaveFileDialog
         {
@@ -3505,44 +3715,34 @@ public sealed partial class MainWindow : Form
             AddExtension = true,
             OverwritePrompt = true,
             InitialDirectory = isUnsavedMerge
-                ? (activeSession!.SuggestedSaveDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
-                : Path.GetDirectoryName(_documentPath),
+                ? (session.SuggestedSaveDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+                : Path.GetDirectoryName(suggestedPath),
             FileName = isUnsavedMerge
                 ? Strings.Get("MergedFileName")
-                : Path.GetFileName(_documentPath),
+                : Path.GetFileName(suggestedPath),
         };
         if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
         {
-            return;
+            return false;
         }
 
         try
         {
-            if (!DocumentSaver.SaveCopy(_documentPath, dialog.FileName))
+            if (string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(dialog.FileName), StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return false;
+            }
+            if (!DocumentSaver.SaveCopy(session.FilePath, dialog.FileName))
+            {
+                return false;
             }
 
-            if (isUnsavedMerge && activeSession is not null)
-            {
-                var oldTemp = activeSession.TempFilePath;
-                activeSession.IsUnsavedMerge = false;
-                activeSession.DisplayTitle = null;
-                activeSession.TempFilePath = null;
-                if (oldTemp is not null)
-                {
-                    ScheduleTempFileDelete(oldTemp);
-                }
-                OpenDocument(dialog.FileName, forceReload: true);
-                UpdateStatus(Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName)));
-                return;
-            }
-
-            if (_currentAnnotations.Highlights.Count > 0 || _currentAnnotations.Bookmarks.Count > 0)
+            var annotationsToSave = session.PendingAnnotations ?? (isActive ? _currentAnnotations : null);
+            if (annotationsToSave is not null && (annotationsToSave.Highlights.Count > 0 || annotationsToSave.Bookmarks.Count > 0))
             {
                 var copy = new DocumentAnnotations
                 {
-                    Highlights = _currentAnnotations.Highlights
+                    Highlights = annotationsToSave.Highlights
                         .Select(h => new TextHighlight
                         {
                             Id = h.Id,
@@ -3553,7 +3753,7 @@ public sealed partial class MainWindow : Form
                             Snippet = h.Snippet,
                         })
                         .ToList(),
-                    Bookmarks = _currentAnnotations.Bookmarks
+                    Bookmarks = annotationsToSave.Bookmarks
                         .Select(b => new PersonalBookmark
                         {
                             PageIndex = b.PageIndex,
@@ -3569,13 +3769,57 @@ public sealed partial class MainWindow : Form
                 }
             }
 
+            if (isUnsaved)
+            {
+                var oldTemp = session.TempFilePath;
+                session.IsUnsavedMerge = false;
+                session.HasUnsavedChanges = false;
+                session.DisplayTitle = null;
+                session.OriginalSavePath = null;
+                session.PendingAnnotations = null;
+                session.TempFilePath = null;
+                if (oldTemp is not null)
+                {
+                    ScheduleTempFileDelete(oldTemp);
+                }
+                if (reopenIfActive && isActive)
+                {
+                    OpenDocument(dialog.FileName, forceReload: true);
+                }
+            }
+
             UpdateStatus(Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName)));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Core.Diagnostics.AppLog.Warn($"Save As failed: {ex.Message}");
             MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SaveAs"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
+    }
+
+    private bool ConfirmAndResolveUnsavedBeforeClose(IReadOnlyList<DocumentSession> sessionsToClose)
+    {
+        if (_suppressPersistenceOnClose)
+        {
+            return true;
+        }
+        var unsaved = sessionsToClose.Where(s => s.IsUnsaved).ToList();
+        if (unsaved.Count == 0)
+        {
+            return true;
+        }
+
+        var firstTitle = unsaved[0].DisplayTitle ?? Path.GetFileName(unsaved[0].FilePath);
+        using var dialog = new UnsavedDocumentDialog(firstTitle, unsaved.Count);
+        ModalBackdrop.ShowDialog(this, dialog);
+        return dialog.Choice switch
+        {
+            UnsavedDocumentChoice.Discard => true,
+            UnsavedDocumentChoice.Save => unsaved.All(s => SaveSessionAs(s, reopenIfActive: false)),
+            _ => false,
+        };
     }
 
     private void ReloadDocument()
@@ -3824,7 +4068,7 @@ public sealed partial class MainWindow : Form
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: BuildMoreHelpItems()),
             ContextMenuItem.Separator(),
-            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), ForceExitApplication, IconKind.Exit),
+            ContextMenuItem.DangerItem(Strings.Get("ExitApp"), RequestExit, IconKind.Exit),
         ];
     }
 
@@ -4213,7 +4457,7 @@ public sealed partial class MainWindow : Form
 
     private void RememberRecent(string path)
     {
-        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsavedMerge)
+        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsaved)
         {
             return;
         }
@@ -4233,7 +4477,7 @@ public sealed partial class MainWindow : Form
         {
             return;
         }
-        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsavedMerge)
+        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count && _sessions[_activeSessionIndex].IsUnsaved)
         {
             return;
         }
@@ -5390,9 +5634,22 @@ public sealed partial class MainWindow : Form
             ShowSettingsDialog,
             autoCheckUpdates => ShowAboutDialog(autoCheckUpdates),
             CheckForUpdatesFromTray,
-            ForceExitApplication,
+            RequestExit,
             onShortcuts: ShowKeyboardShortcutsDialog);
         UpdateTrayTooltip();
+    }
+
+    private void RequestExit()
+    {
+        if (!_suppressPersistenceOnClose && _sessions.Any(s => s.IsUnsaved))
+        {
+            ShowFromTray();
+            if (!ConfirmAndResolveUnsavedBeforeClose(_sessions))
+            {
+                return;
+            }
+        }
+        ForceExitApplication();
     }
 
     private void ForceExitApplication()
@@ -5432,6 +5689,10 @@ public sealed partial class MainWindow : Form
             }
             else
             {
+                if (!ConfirmAndResolveUnsavedBeforeClose(_sessions))
+                {
+                    return;
+                }
                 ForceExitApplication();
             }
         }
@@ -5515,6 +5776,18 @@ public sealed partial class MainWindow : Form
             {
                 e.Cancel = true;
                 BeginInvoke(PromptCloseBehavior);
+                return;
+            }
+            if (behavior == CloseBehaviors.Quit && _sessions.Any(s => s.IsUnsaved))
+            {
+                e.Cancel = true;
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed && ConfirmAndResolveUnsavedBeforeClose(_sessions))
+                    {
+                        ForceExitApplication();
+                    }
+                });
                 return;
             }
         }
@@ -5678,7 +5951,7 @@ public sealed partial class MainWindow : Form
 
     private sealed class DocumentSession
     {
-        public required PdfDocument Document { get; init; }
+        public required PdfDocument Document { get; set; }
 
         public required string FilePath { get; set; }
 
@@ -5704,10 +5977,18 @@ public sealed partial class MainWindow : Form
 
         public bool IsUnsavedMerge { get; set; }
 
+        public bool HasUnsavedChanges { get; set; }
+
+        public bool IsUnsaved => IsUnsavedMerge || HasUnsavedChanges;
+
         public string? DisplayTitle { get; set; }
+
+        public string? OriginalSavePath { get; set; }
 
         public string? SuggestedSaveDirectory { get; set; }
 
         public string? TempFilePath { get; set; }
+
+        public DocumentAnnotations? PendingAnnotations { get; set; }
     }
 }

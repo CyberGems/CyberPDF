@@ -364,5 +364,13 @@
   "MergeError": "Die ausgewählten PDF-Dateien konnten nicht zusammengeführt werden.",
   "MergeCompletedStatus": "{0} Dateien ({1} Seiten) in {2} zusammengeführt.",
   "MergedReadyToSaveStatus": "{0} Dateien ({1} Seiten) zusammengeführt. Drücke Strg+S zum Speichern.",
-  "TabUnsavedTag": "Ungespeichert"
+  "TabUnsavedTag": "Ungespeichert",
+  "UnsavedCloseTitle": "Ungespeicherte Änderungen",
+  "UnsavedCloseSingleDesc": "„{0}“ wurde noch nicht gespeichert. Vor dem Schließen speichern?",
+  "UnsavedCloseManyDesc": "{0} Tabs enthalten ungespeicherte Änderungen. Vor dem Schließen speichern?",
+  "UnsavedSaveButton": "Speichern...",
+  "UnsavedDiscardButton": "Verwerfen",
+  "UnsavedDiscardAllButton": "Alle verwerfen",
+  "PageReorderedStatus": "Seite {0} an Position {1} verschoben. Drücke Strg+S zum Speichern.",
+  "PageReorderError": "Die Seiten dieses PDFs konnten nicht neu angeordnet werden."
 }

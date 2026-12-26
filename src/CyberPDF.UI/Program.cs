@@ -218,6 +218,7 @@ internal static class Program
             var pageMenu = args.Any(a => a.Equals("--page-menu", StringComparison.OrdinalIgnoreCase));
             var mergeDialog = args.Any(a => a.Equals("--merge-dialog", StringComparison.OrdinalIgnoreCase));
             var mergeEmpty = args.Any(a => a.Equals("--merge-empty", StringComparison.OrdinalIgnoreCase));
+            var unsavedDialog = args.Any(a => a.Equals("--unsaved-dialog", StringComparison.OrdinalIgnoreCase));
             var shortcutsDialog = args.Any(a => a.Equals("--shortcuts", StringComparison.OrdinalIgnoreCase));
             var updateNotice = args.Any(a => a.Equals("--update-notice", StringComparison.OrdinalIgnoreCase));
             var searchArg = args.FirstOrDefault(a => a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase));
@@ -249,7 +250,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog);
                 window.Close();
             };
         }

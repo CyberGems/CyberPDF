@@ -364,5 +364,13 @@
   "MergeError": "Could not merge the selected PDF files.",
   "MergeCompletedStatus": "Merged {0} files ({1} pages) into {2}.",
   "MergedReadyToSaveStatus": "Merged {0} files ({1} pages). Press Ctrl+S to save.",
-  "TabUnsavedTag": "Unsaved"
+  "TabUnsavedTag": "Unsaved",
+  "UnsavedCloseTitle": "Unsaved changes",
+  "UnsavedCloseSingleDesc": "\"{0}\" has not been saved yet. Save it before closing?",
+  "UnsavedCloseManyDesc": "{0} tabs have unsaved changes. Save them before closing?",
+  "UnsavedSaveButton": "Save...",
+  "UnsavedDiscardButton": "Discard",
+  "UnsavedDiscardAllButton": "Discard all",
+  "PageReorderedStatus": "Moved page {0} to position {1}. Press Ctrl+S to save.",
+  "PageReorderError": "Could not reorder the pages of this PDF."
 }

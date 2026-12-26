@@ -23,9 +23,24 @@ public sealed record PdfMergeResult(
         => new(false, null, 0, failedFilePath, error, message);
 }
 
+/// <summary>Result of reordering pages in an open PDF into a new temporary file.</summary>
+public sealed record PdfReorderResult(
+    bool Success,
+    string? OutputPath,
+    PdfDocument? Document,
+    string? ErrorMessage)
+{
+    internal static PdfReorderResult Ok(string outputPath, PdfDocument document)
+        => new(true, outputPath, document, null);
+
+    public static PdfReorderResult Fail(string? message = null)
+        => new(false, null, null, message);
+}
+
 /// <summary>
-/// Merges PDFs natively through PDFium. Must run exclusively on the dedicated
-/// <see cref="Rendering.PdfEngine"/> thread because PDFium is not thread-safe.
+/// Merges PDFs and reorders pages natively through PDFium. Must run exclusively
+/// on the dedicated <see cref="Rendering.PdfEngine"/> thread because PDFium is
+/// not thread-safe.
 /// </summary>
 /// <remarks>
 /// <c>FPDF_ImportPages</c> preserves vector content, fonts, images, page sizes
@@ -60,10 +75,6 @@ internal static class PdfMerger
         {
             return PdfMergeResult.Fail(outputPath, PdfOpenError.AccessDenied, ex.Message);
         }
-
-        var tempPath = Path.Combine(
-            string.IsNullOrEmpty(destDir) ? Path.GetTempPath() : destDir,
-            $".cyberpdf-merge-{Guid.NewGuid():N}.tmp");
 
         try
         {
@@ -122,6 +133,112 @@ internal static class PdfMerger
                 return PdfMergeResult.Fail(null, PdfOpenError.InvalidFormat, "Merged document contains no pages.");
             }
 
+            var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
+            if (!saved)
+            {
+                return PdfMergeResult.Fail(
+                    fullOutputPath,
+                    PdfOpenError.AccessDenied,
+                    saveError ?? "PDFium failed to write merged document.");
+            }
+
+            return PdfMergeResult.Ok(fullOutputPath, totalPages);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.AccessDenied, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.Unknown, ex.Message);
+        }
+    }
+
+    internal static PdfReorderResult ReorderPages(PdfDocument sourceDocument, int fromIndex, int toIndex, string outputPath)
+    {
+        if (sourceDocument is null || sourceDocument.IsDisposed)
+        {
+            return PdfReorderResult.Fail("Source document is no longer available.");
+        }
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            return PdfReorderResult.Fail("Output path is empty.");
+        }
+
+        string fullOutputPath;
+        try
+        {
+            fullOutputPath = Path.GetFullPath(outputPath);
+            var destDir = Path.GetDirectoryName(fullOutputPath);
+            if (!string.IsNullOrEmpty(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return PdfReorderResult.Fail(ex.Message);
+        }
+
+        try
+        {
+            var order = PdfPageOrder.BuildReorderedIndices(sourceDocument.PageCount, fromIndex, toIndex);
+            var range = PdfPageOrder.ToPdfiumPageRange(order);
+            if (range.Length == 0)
+            {
+                return PdfReorderResult.Fail("Document contains no pages.");
+            }
+
+            PdfiumLibrary.EnsureInitialized();
+            var destRaw = PdfiumNative.FPDF_CreateNewDocument();
+            using var destDoc = new SafePdfDocument(destRaw);
+            if (destDoc.IsInvalid)
+            {
+                return PdfReorderResult.Fail("Could not create destination PDF document.");
+            }
+
+            _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
+            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0) == 0)
+            {
+                return PdfReorderResult.Fail("PDFium failed to import reordered pages.");
+            }
+
+            var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
+            if (!saved)
+            {
+                return PdfReorderResult.Fail(saveError ?? "PDFium failed to write reordered document.");
+            }
+
+            var openResult = PdfDocument.Open(fullOutputPath);
+            if (!openResult.Success || openResult.Document is null)
+            {
+                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                return PdfReorderResult.Fail("Failed to reopen reordered document.");
+            }
+
+            return PdfReorderResult.Ok(fullOutputPath, openResult.Document);
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or IOException or UnauthorizedAccessException)
+        {
+            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            return PdfReorderResult.Fail(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            return PdfReorderResult.Fail(ex.Message);
+        }
+    }
+
+    private static (bool Success, string? ErrorMessage) SaveDocumentToFile(nint docHandle, string fullOutputPath)
+    {
+        var destDir = Path.GetDirectoryName(fullOutputPath);
+        var tempPath = Path.Combine(
+            string.IsNullOrEmpty(destDir) ? Path.GetTempPath() : destDir,
+            $".cyberpdf-merge-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
             Exception? writeError = null;
             using (var outputStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
@@ -159,28 +276,21 @@ internal static class PdfMerger
                     WriteBlock = Marshal.GetFunctionPointerForDelegate(callback),
                 };
 
-                var saved = PdfiumNative.FPDF_SaveAsCopy(destRaw, ref fileWrite, PdfiumNative.SaveNoIncremental);
+                var saved = PdfiumNative.FPDF_SaveAsCopy(docHandle, ref fileWrite, PdfiumNative.SaveNoIncremental);
                 GC.KeepAlive(callback);
 
                 if (saved == 0 || writeError is not null)
                 {
-                    return PdfMergeResult.Fail(
-                        fullOutputPath,
-                        PdfOpenError.AccessDenied,
-                        writeError?.Message ?? "PDFium failed to write merged document.");
+                    return (false, writeError?.Message);
                 }
             }
 
             File.Move(tempPath, fullOutputPath, overwrite: true);
-            return PdfMergeResult.Ok(fullOutputPath, totalPages);
+            return (true, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.AccessDenied, ex.Message);
-        }
-        catch (Exception ex)
-        {
-            return PdfMergeResult.Fail(fullOutputPath, PdfOpenError.Unknown, ex.Message);
+            return (false, ex.Message);
         }
         finally
         {

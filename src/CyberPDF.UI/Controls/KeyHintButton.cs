@@ -39,6 +39,9 @@ public sealed class KeyHintButton : Control
     /// <summary>Key token painted in the trailing chip: <c>"↵"</c> or <c>"Esc"</c>.</summary>
     public string KeyLabel { get; set; } = string.Empty;
 
+    /// <summary>Styles the button as a destructive action using theme danger tokens.</summary>
+    public bool IsDanger { get; set; }
+
     /// <summary>Whether the chip is painted. Empty <see cref="KeyLabel"/> hides it.</summary>
     public bool ShowKeyHint => !string.IsNullOrEmpty(KeyLabel);
 
@@ -119,12 +122,19 @@ public sealed class KeyHintButton : Control
         var scale = DeviceDpi <= 0 ? 1f : DeviceDpi / 96f;
         int S(int px) => (int)Math.Round(px * scale);
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var fill = _pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt;
+        var active = _hovered || _pressed;
+        var fill = IsDanger && active
+            ? Theme.DangerHover
+            : _pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt;
+        var border = IsDanger && (_hovered || Focused)
+            ? Theme.DangerText
+            : _hovered || Focused ? Theme.BorderStrong : Theme.Border;
+        var ink = IsDanger && active ? Theme.DangerText : Theme.Text;
         ThemePainter.FillRounded(g, bounds, S(7), fill);
-        ThemePainter.DrawRounded(g, bounds, S(7), _hovered || Focused ? Theme.BorderStrong : Theme.Border, 1f);
+        ThemePainter.DrawRounded(g, bounds, S(7), border, 1f);
         if (Focused && ShowFocusCues)
         {
-            ThemePainter.DrawRounded(g, bounds, S(7), Theme.Accent, 1.5f);
+            ThemePainter.DrawRounded(g, bounds, S(7), IsDanger ? Theme.DangerText : Theme.Accent, 1.5f);
         }
 
         var textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), Flags).Width;
@@ -139,14 +149,14 @@ public sealed class KeyHintButton : Control
         if (iconSize > 0)
         {
             var iconRect = new Rectangle(S(12), (Height - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(g, Icon, iconRect, Theme.Text, 1.45f);
+            Icons.Draw(g, Icon, iconRect, ink, 1.45f);
         }
         TextRenderer.DrawText(
             g,
             Text,
             Font,
             new Rectangle(textX, 0, Math.Max(1, labelAreaRight - textX), Height),
-            Theme.Text,
+            ink,
             Flags);
 
         if (!ShowKeyHint)
