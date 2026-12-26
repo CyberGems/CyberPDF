@@ -5141,6 +5141,10 @@ public sealed partial class MainWindow : Form
                 UndoPageEdit();
                 e.Handled = true;
                 break;
+            case Keys.Y when e.Control:
+                RedoPageEdit();
+                e.Handled = true;
+                break;
             case Keys.T when e.Control && e.Shift:
                 ReopenClosedTab();
                 e.Handled = true;

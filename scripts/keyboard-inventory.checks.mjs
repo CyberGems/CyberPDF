@@ -45,6 +45,7 @@ const INVENTORY = [
   { chord: 'Ctrl+Shift+T', scope: 'reopen closed tab (convention exemption)', source: main, anchors: ['case Keys.T when e.Control && e.Shift:'] },
   { chord: 'Ctrl+Z', scope: 'undo page edit', source: main, anchors: ['case Keys.Z when e.Control:'] },
   { chord: 'Ctrl+Shift+Z', scope: 'redo page edit (convention exemption)', source: main, anchors: ['case Keys.Z when e.Control && e.Shift:'] },
+  { chord: 'Ctrl+Y', scope: 'redo page edit (Windows alias)', source: main, anchors: ['case Keys.Y when e.Control:'] },
   { chord: 'Ctrl+W', scope: 'close tab', source: main, anchors: ['case Keys.W when e.Control:'] },
   { chord: 'F5', scope: 'reload document', source: main, anchors: ['case Keys.F5:'] },
   { chord: 'F11', scope: 'fullscreen', source: main, anchors: ['case Keys.F11:'] },

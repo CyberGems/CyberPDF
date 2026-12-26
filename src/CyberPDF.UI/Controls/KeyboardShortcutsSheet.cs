@@ -60,7 +60,7 @@ internal static class KeyboardShortcutsSheet
                 Entry("rotate-right", Strings.Get("RotateRight"), "Ctrl+R"),
                 Entry("rotate-left", Strings.Get("RotateLeft"), "Alt+R"),
                 Entry("undo-page-edit", Strings.Get("ShortcutsUndoPageEdit"), "Ctrl+Z"),
-                Entry("redo-page-edit", Strings.Get("ShortcutsRedoPageEdit"), "Ctrl+Shift+Z")
+                Entry("redo-page-edit", Strings.Get("ShortcutsRedoPageEdit"), "Ctrl+Shift+Z", "Ctrl+Y")
             }),
             new ShortcutGroup("search", Strings.Get("ShortcutsGroupSearch"), new[]
             {
