@@ -130,26 +130,38 @@ public sealed class SmoothScrollTests
 
                 var wheelMethod = typeof(SettingsDialog).GetMethod("BodyMouseWheel", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 var offsetField = typeof(SettingsDialog).GetField("_bodyScrollOffset", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var smoothField = typeof(SettingsDialog).GetField("_bodySmooth", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var smooth = (SmoothScrollPhysics)smoothField.GetValue(dialog)!;
+                var cacheField = typeof(SettingsDialog).GetField("_bodyLayerCache", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
                 var smallArgs = new HandledMouseEventArgs(MouseButtons.None, 0, 10, 10, -30);
                 wheelMethod.Invoke(dialog, [dialog, smallArgs]);
                 Assert.True(smallArgs.Handled);
                 var smallOffset = (int)offsetField.GetValue(dialog)!;
-                var smallTarget = smooth.Target;
-                Assert.False(smooth.IsActive);
+                using (var probe = new Bitmap(Math.Max(1, bodyPanel.Width), Math.Max(1, bodyPanel.Height)))
+                {
+                    bodyPanel.DrawToBitmap(probe, new Rectangle(0, 0, probe.Width, probe.Height));
+                }
+                var initialCache = Assert.IsType<Bitmap>(cacheField.GetValue(dialog));
+                Assert.Equal(System.Drawing.Imaging.PixelFormat.Format32bppRgb, initialCache.PixelFormat);
 
                 selectSection.Invoke(dialog, [1]);
+                using (var probe = new Bitmap(Math.Max(1, bodyPanel.Width), Math.Max(1, bodyPanel.Height)))
+                {
+                    bodyPanel.DrawToBitmap(probe, new Rectangle(0, 0, probe.Width, probe.Height));
+                }
+                var sectionCache = Assert.IsType<Bitmap>(cacheField.GetValue(dialog));
                 var fullArgs = new HandledMouseEventArgs(MouseButtons.None, 0, 10, 10, -120);
                 wheelMethod.Invoke(dialog, [dialog, fullArgs]);
                 Assert.True(fullArgs.Handled);
                 var fullOffset = (int)offsetField.GetValue(dialog)!;
-                var fullTarget = smooth.Target;
-                Assert.True(smooth.IsActive);
+                using (var probe = new Bitmap(Math.Max(1, bodyPanel.Width), Math.Max(1, bodyPanel.Height)))
+                {
+                    bodyPanel.DrawToBitmap(probe, new Rectangle(0, 0, probe.Width, probe.Height));
+                }
+                var reusedCache = Assert.IsType<Bitmap>(cacheField.GetValue(dialog));
+                Assert.Same(sectionCache, reusedCache);
 
-                Assert.True(smallOffset > 0 && fullOffset > 0 && fullTarget > smallTarget,
-                    $"Expected proportional wheel target: small={smallOffset}/{smallTarget}, full={fullOffset}/{fullTarget}.");
+                Assert.True(smallOffset > 0 && fullOffset > smallOffset,
+                    $"Expected direct proportional wheel scroll: small={smallOffset}, full={fullOffset}.");
 
                 foreach (var theme in AllThemes)
                 {
