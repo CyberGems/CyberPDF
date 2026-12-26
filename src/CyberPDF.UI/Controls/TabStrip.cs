@@ -4,7 +4,7 @@ using CyberPDF.UI.Theming;
 namespace CyberPDF.UI.Controls;
 
 /// <summary>One open document tab displayed in <see cref="TabStrip"/>.</summary>
-public sealed record DocumentTabItem(string Key, string Title, string FullPath);
+public sealed record DocumentTabItem(string Key, string Title, string FullPath, bool IsUnsaved = false);
 
 /// <summary>
 /// Document tab strip modeled on the suite's tab bars (CyberViewer): fixed
@@ -384,8 +384,18 @@ public sealed class TabStrip : Control
             var closeGlyphRect = Rectangle.Inflate(closeRect, -Scaled(3), -Scaled(3));
             Icons.Draw(g, IconKind.Close, closeGlyphRect, tabIndex == _hoverClose ? Theme.Text : Theme.TextMuted, 1.35f);
 
+            var textRight = closeRect.Left - Scaled(4);
+            if (_tabs[tabIndex].IsUnsaved)
+            {
+                var dotSize = Math.Max(5, Scaled(6));
+                var dotRect = new Rectangle(closeRect.Left - dotSize - Scaled(6), rect.Y + (rect.Height - dotSize) / 2, dotSize, dotSize);
+                using var dotBrush = new SolidBrush(Theme.Accent);
+                g.FillEllipse(dotBrush, dotRect);
+                textRight = dotRect.Left - Scaled(5);
+            }
+
             var textX = docIconRect.Right + Scaled(6);
-            var textW = Math.Max(Scaled(10), closeRect.Left - textX - Scaled(4));
+            var textW = Math.Max(Scaled(10), textRight - textX);
             var textRect = new Rectangle(textX, rect.Y, textW, rect.Height);
             _textRects[tabIndex] = textRect;
             TextRenderer.DrawText(
@@ -428,10 +438,19 @@ public sealed class TabStrip : Control
                 closeSize,
                 closeSize);
             Icons.Draw(g, IconKind.Close, Rectangle.Inflate(ghostClose, -Scaled(3), -Scaled(3)), Theme.TextMuted, 1.35f);
+            var ghostTextRight = ghostClose.Left - Scaled(4);
+            if (_tabs[ghostIndex].IsUnsaved)
+            {
+                var dotSize = Math.Max(5, Scaled(6));
+                var dotRect = new Rectangle(ghostClose.Left - dotSize - Scaled(6), ghostRect.Y + (ghostRect.Height - dotSize) / 2, dotSize, dotSize);
+                using var dotBrush = new SolidBrush(Theme.Accent);
+                g.FillEllipse(dotBrush, dotRect);
+                ghostTextRight = dotRect.Left - Scaled(5);
+            }
             var ghostText = new Rectangle(
                 docIconRect.Right + Scaled(6),
                 ghostRect.Y,
-                Math.Max(Scaled(10), ghostClose.Left - docIconRect.Right - Scaled(10)),
+                Math.Max(Scaled(10), ghostTextRight - docIconRect.Right - Scaled(6)),
                 ghostRect.Height);
             TextRenderer.DrawText(
                 g,

@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using CyberPDF.Common.I18n;
+using CyberPDF.Common.Layout;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
@@ -120,6 +122,10 @@ public sealed class PageViewer : Control
 
     private DocumentSelection? _documentSelection;
     private readonly System.Windows.Forms.Timer _dragScrollTimer = new() { Interval = 35 };
+    private readonly SmoothScrollPhysics _vSmooth = new(timeConstantMs: 55.0);
+    private readonly SmoothScrollPhysics _hSmooth = new(timeConstantMs: 55.0);
+    private readonly System.Windows.Forms.Timer _smoothScrollTimer = new() { Interval = 15 };
+    private long _lastSmoothTick;
 
     public PageViewer(PdfEngine engine)
     {
@@ -134,6 +140,7 @@ public sealed class PageViewer : Control
         BackColor = Theme.Canvas;
         TabStop = true;
         _dragScrollTimer.Tick += OnDragScrollTick;
+        _smoothScrollTimer.Tick += OnSmoothScrollTick;
     }
 
     /// <summary>Raised when the visible page or zoom changes, for the status bar.</summary>
@@ -236,6 +243,7 @@ public sealed class PageViewer : Control
         _layout = document is null ? null : DocumentLayout.ForDocument(document, LayoutZoom, GapForZoom(), 0, _rotation, _layoutMode);
         _scrollX = 0;
         _scrollY = 0;
+        CancelSmoothScroll();
         Invalidate();
         RequestVisibleRenders();
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
@@ -277,6 +285,7 @@ public sealed class PageViewer : Control
         _layout = DocumentLayout.ForDocument(document, LayoutZoom, GapForZoom(), 0, _rotation, _layoutMode);
         _scrollX = Math.Clamp(scrollX, 0, Math.Max(0, _layout.ContentWidth - ClientSize.Width));
         _scrollY = Math.Clamp(scrollY, 0, Math.Max(0, _layout.ContentHeight - ClientSize.Height));
+        CancelSmoothScroll();
         Invalidate();
         RequestVisibleRenders();
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
@@ -290,6 +299,7 @@ public sealed class PageViewer : Control
         }
         var anchorPage = FirstVisiblePage;
         _layoutMode = mode;
+        CancelSmoothScroll();
         RebuildLayout(anchorPage, 0);
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -358,9 +368,24 @@ public sealed class PageViewer : Control
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private int MaxScrollY => Math.Max(0, ContentHeight - ClientSize.Height);
+
+    private int MaxScrollX => Math.Max(0, ContentWidth - ClientSize.Width);
+
     public void ScrollTo(int value)
     {
-        var clamped = Math.Clamp(value, 0, Math.Max(0, ContentHeight - ClientSize.Height));
+        var clamped = Math.Clamp(value, 0, MaxScrollY);
+        _vSmooth.Sync(clamped);
+        if (!_hSmooth.IsActive)
+        {
+            _smoothScrollTimer.Stop();
+        }
+        ApplyScrollY(clamped);
+    }
+
+    private void ApplyScrollY(int value)
+    {
+        var clamped = Math.Clamp(value, 0, MaxScrollY);
         if (clamped == _scrollY)
         {
             return;
@@ -374,7 +399,18 @@ public sealed class PageViewer : Control
 
     public void ScrollHorizontalTo(int value)
     {
-        var clamped = Math.Clamp(value, 0, Math.Max(0, ContentWidth - ClientSize.Width));
+        var clamped = Math.Clamp(value, 0, MaxScrollX);
+        _hSmooth.Sync(clamped);
+        if (!_vSmooth.IsActive)
+        {
+            _smoothScrollTimer.Stop();
+        }
+        ApplyScrollX(clamped);
+    }
+
+    private void ApplyScrollX(int value)
+    {
+        var clamped = Math.Clamp(value, 0, MaxScrollX);
         if (clamped == _scrollX)
         {
             return;
@@ -382,6 +418,55 @@ public sealed class PageViewer : Control
         _scrollX = clamped;
         Invalidate();
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void CancelSmoothScroll()
+    {
+        _smoothScrollTimer.Stop();
+        _vSmooth.Sync(_scrollY);
+        _hSmooth.Sync(_scrollX);
+    }
+
+    private void EnsureSmoothScrollRunning()
+    {
+        if ((_vSmooth.IsActive || _hSmooth.IsActive) && IsHandleCreated && !IsDisposed)
+        {
+            if (!_smoothScrollTimer.Enabled)
+            {
+                _lastSmoothTick = Stopwatch.GetTimestamp();
+                _smoothScrollTimer.Start();
+            }
+        }
+        else if (!_vSmooth.IsActive && !_hSmooth.IsActive)
+        {
+            _smoothScrollTimer.Stop();
+        }
+    }
+
+    private void OnSmoothScrollTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed)
+        {
+            _smoothScrollTimer.Stop();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var elapsedMs = (now - _lastSmoothTick) * 1000.0 / Stopwatch.Frequency;
+        _lastSmoothTick = now;
+
+        if (_vSmooth.IsActive)
+        {
+            ApplyScrollY(_vSmooth.Step(elapsedMs, 0, MaxScrollY));
+        }
+        if (_hSmooth.IsActive)
+        {
+            ApplyScrollX(_hSmooth.Step(elapsedMs, 0, MaxScrollX));
+        }
+        if (!_vSmooth.IsActive && !_hSmooth.IsActive)
+        {
+            _smoothScrollTimer.Stop();
+        }
     }
 
     public void ScrollHorizontalBy(int delta) => ScrollHorizontalTo(_scrollX + delta);
@@ -974,6 +1059,7 @@ public sealed class PageViewer : Control
             _layout = null;
             _scrollX = 0;
             _scrollY = 0;
+            CancelSmoothScroll();
             Invalidate();
             return;
         }
@@ -989,6 +1075,7 @@ public sealed class PageViewer : Control
         {
             _scrollY = Math.Clamp(_scrollY, 0, Math.Max(0, _layout.ContentHeight - ClientSize.Height));
         }
+        CancelSmoothScroll();
 
         Invalidate();
         RequestVisibleRenders();
@@ -1165,6 +1252,7 @@ public sealed class PageViewer : Control
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        CancelSmoothScroll();
         RequestVisibleRenders();
     }
 
@@ -1472,8 +1560,11 @@ public sealed class PageViewer : Control
         {
             if (e.Delta != 0)
             {
-                var step = Math.Max(32, ClientSize.Width / 8);
-                ScrollHorizontalBy(-Math.Sign(e.Delta) * step);
+                var step = Math.Max(48.0, ClientSize.Width / 7.0);
+                var impulse = SmoothScrollPhysics.WheelDeltaToPixels(e.Delta, step);
+                var nextX = _hSmooth.AddImpulse(impulse, _scrollX, 0, MaxScrollX, immediate: Math.Abs(e.Delta) < 40);
+                ApplyScrollX(nextX);
+                EnsureSmoothScrollRunning();
             }
         }
         else
@@ -1501,17 +1592,17 @@ public sealed class PageViewer : Control
             return;
         }
 
-        // A high-resolution wheel sends deltas smaller than 120. Scaling by the
-        // fraction keeps touchpad scrolling proportional instead of ignoring it.
-        var notches = delta / 120f;
+        // High-resolution touchpads send deltas smaller than 40; apply them
+        // directly so OS-provided inertia is not double-smoothed. Discrete
+        // wheel notches accumulate into the exponential smooth integrator.
         var lines = SystemInformation.MouseWheelScrollLines;
-        var step = lines > 0 ? (int)(Font.Height * 3.2f * lines) : ClientSize.Height / 3;
-        var amount = (int)Math.Round(-notches * step);
-        if (amount == 0)
-        {
-            amount = -Math.Sign(delta);
-        }
-        ScrollBy(amount);
+        var pixelsPerNotch = lines > 0
+            ? Font.Height * 2.6 * lines
+            : Math.Max(48.0, ClientSize.Height / 3.0);
+        var impulse = SmoothScrollPhysics.WheelDeltaToPixels(delta, pixelsPerNotch);
+        var nextY = _vSmooth.AddImpulse(impulse, _scrollY, 0, MaxScrollY, immediate: Math.Abs(delta) < 40);
+        ApplyScrollY(nextY);
+        EnsureSmoothScrollRunning();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -1536,6 +1627,7 @@ public sealed class PageViewer : Control
         // falls through to word/line selection, which works in both tools.
         if ((e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && _activeTool == ViewerTool.Pan)) && _clickCount == 1)
         {
+            CancelSmoothScroll();
             _panning = true;
             _panMoved = false;
             _panStartPoint = e.Location;
@@ -2098,6 +2190,8 @@ public sealed class PageViewer : Control
     {
         if (disposing)
         {
+            _smoothScrollTimer.Stop();
+            _smoothScrollTimer.Dispose();
             _dragScrollTimer.Stop();
             _dragScrollTimer.Dispose();
             ResetTiles();

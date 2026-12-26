@@ -72,7 +72,8 @@ internal static class ScreenshotProbe
         bool toolbarOverflow = false,
         bool moreMenu = false,
         bool pageMenu = false,
-        bool mergeDialog = false)
+        bool mergeDialog = false,
+        bool mergeEmpty = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -394,23 +395,23 @@ internal static class ScreenshotProbe
             return;
         }
 
-        if (mergeDialog)
+        if (mergeDialog || mergeEmpty)
         {
             var samplePaths = new List<string>();
-            var multipage = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "artifacts", "multipage.pdf");
-            if (File.Exists(multipage))
-            {
-                samplePaths.Add(Path.GetFullPath(multipage));
-            }
             var tempSample = Path.Combine(Path.GetTempPath(), "cyberpdf-merge-sample-2.pdf");
-            if (File.Exists(multipage))
+            if (!mergeEmpty)
             {
-                try { File.Copy(Path.GetFullPath(multipage), tempSample, overwrite: true); samplePaths.Add(tempSample); } catch { }
+                var multipage = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "artifacts", "multipage.pdf");
+                if (File.Exists(multipage))
+                {
+                    samplePaths.Add(Path.GetFullPath(multipage));
+                    try { File.Copy(Path.GetFullPath(multipage), tempSample, overwrite: true); samplePaths.Add(tempSample); } catch { }
+                }
             }
             try
             {
                 using var dialog = window.CreateMergeDialogForProbe(samplePaths);
-                if (samplePaths.Count >= 2)
+                if (!mergeEmpty && samplePaths.Count >= 2)
                 {
                     dialog.SetPageRangeForTest(1, "1-3, 5");
                 }
