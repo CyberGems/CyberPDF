@@ -76,7 +76,8 @@ internal static class ScreenshotProbe
         bool mergeEmpty = false,
         bool unsavedDialog = false,
         bool thumbMenu = false,
-        bool tooltipShot = false)
+        bool tooltipShot = false,
+        bool extractDialog = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -395,6 +396,28 @@ internal static class ScreenshotProbe
             }
             modalBitmap.Save(path, ImageFormat.Png);
             onboarding.Close();
+            return;
+        }
+
+        if (extractDialog)
+        {
+            using var dialog = new Controls.ExtractPagesDialog(pageCount: 6, initialPageZeroBased: 1, openAfterSave: true);
+            dialog.StartPosition = FormStartPosition.Manual;
+            dialog.Location = window.Location;
+            dialog.Show(window);
+            await Task.Delay(250);
+            Application.DoEvents();
+            var modalSize = dialog.ClientSize;
+            using var modalBitmap = new Bitmap(Math.Max(1, modalSize.Width), Math.Max(1, modalSize.Height), PixelFormat.Format32bppArgb);
+            dialog.DrawToBitmap(modalBitmap, new Rectangle(0, 0, modalBitmap.Width, modalBitmap.Height));
+            var outDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+            }
+            modalBitmap.Save(path, ImageFormat.Png);
+            Console.WriteLine($"saved {Path.GetFullPath(path)} ({modalBitmap.Width}x{modalBitmap.Height})");
+            dialog.Close();
             return;
         }
 

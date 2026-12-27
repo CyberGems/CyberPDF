@@ -342,6 +342,8 @@ public sealed class ThemedToolTip : IDisposable
         private Size _textSize;
         private Size _chipSize;
         private bool _wrap;
+        private bool _usesDwmRounding;
+        private bool _paintingForCapture;
 
         public TooltipWindow(Font textFont, Font chipFont)
         {
@@ -455,7 +457,7 @@ public sealed class ThemedToolTip : IDisposable
             // Show/move strictly with SWP_NOACTIVATE so hovering toolbar or
             // search buttons never steals focus or triggers placeholder flicker.
             SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate | SwpShowWindow);
-            TrayMenuChrome.ApplyWindowRounding(this, cornerRadius);
+            _usesDwmRounding = TrayMenuChrome.ApplyWindowRounding(this, cornerRadius, Theme.TooltipBorder);
             Invalidate();
         }
 
@@ -477,8 +479,16 @@ public sealed class ThemedToolTip : IDisposable
         /// <summary>Runs OnPaint against an arbitrary surface, for verification.</summary>
         public void PaintInto(Graphics graphics)
         {
-            using var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, ClientSize));
-            OnPaint(args);
+            _paintingForCapture = true;
+            try
+            {
+                using var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, ClientSize));
+                OnPaint(args);
+            }
+            finally
+            {
+                _paintingForCapture = false;
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -496,10 +506,26 @@ public sealed class ThemedToolTip : IDisposable
             var radius = S(8);
             var chipRadius = S(4);
 
-            g.Clear(Color.Transparent);
-            var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-            using (var path = ThemePainter.RoundedRect(bounds, radius))
+            if (_usesDwmRounding && !_paintingForCapture)
             {
+                // On Windows 11, DWM owns the rounded clip, shadow, and crisp 1px
+                // outer border (DWMWA_BORDER_COLOR), so fill the full client rect
+                // with zero transparent corner clear or fighting GDI+ stroke.
+                var fullRect = new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height));
+                using var bgBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    fullRect,
+                    Theme.TooltipSurfaceTop,
+                    Theme.TooltipSurface,
+                    System.Drawing.Drawing2D.LinearGradientMode.Vertical);
+                g.FillRectangle(bgBrush, fullRect);
+                using var specPen = new Pen(Theme.TooltipSpecularity, 1f);
+                g.DrawLine(specPen, 0, 0, Math.Max(0, Width - 1), 0);
+            }
+            else
+            {
+                g.Clear(_paintingForCapture ? Color.Transparent : Theme.TooltipSurface);
+                var bounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                using var path = ThemePainter.RoundedRect(bounds, radius);
                 using (var bgBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
                     bounds,
                     Theme.TooltipSurfaceTop,

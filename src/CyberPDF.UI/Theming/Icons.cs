@@ -827,32 +827,34 @@ public static class Icons
 
             case IconKind.Hand:
             {
-                // Smooth Lucide hand: four rounded capsule fingers, curved thumb, and palm.
-                using var hand = new GraphicsPath();
-                // Left wrist & thumb
-                hand.AddBezier(7.8f, 15.4f, 6.2f, 13.8f, 4.9f, 12.2f, 3.6f, 10.6f);
-                hand.AddBezier(2.8f, 9.6f, 3.6f, 8.2f, 5.2f, 8.6f, 6.2f, 9.8f);
-                hand.AddLine(6.2f, 9.8f, 7.6f, 11.4f);
-                // Index finger
-                hand.AddLine(7.6f, 11.4f, 7.6f, 5.2f);
-                hand.AddArc(7.6f, 3.6f, 3.0f, 3.0f, 180f, 180f);
-                hand.AddLine(10.6f, 5.2f, 10.6f, 10.4f);
-                // Middle finger
-                hand.AddLine(10.6f, 10.4f, 10.6f, 3.9f);
-                hand.AddArc(10.6f, 2.3f, 3.0f, 3.0f, 180f, 180f);
-                hand.AddLine(13.6f, 3.9f, 13.6f, 10.4f);
-                // Ring finger
-                hand.AddLine(13.6f, 10.4f, 13.6f, 5.0f);
-                hand.AddArc(13.6f, 3.4f, 3.0f, 3.0f, 180f, 180f);
-                hand.AddLine(16.6f, 5.0f, 16.6f, 11.0f);
-                // Pinky finger
-                hand.AddLine(16.6f, 11.0f, 16.6f, 7.6f);
-                hand.AddArc(16.6f, 6.1f, 2.8f, 2.8f, 180f, 180f);
-                hand.AddLine(19.4f, 7.6f, 19.4f, 14.5f);
-                // Rounded palm base
-                hand.AddBezier(19.4f, 14.5f, 19.4f, 19.8f, 12.2f, 21.8f, 8.6f, 18.8f);
-                hand.AddLine(8.6f, 18.8f, 7.8f, 15.4f);
-                g.DrawPath(pen, hand);
+                // Exact Lucide Hand silhouette: 4 clean non-overlapping strokes.
+                using var ring = new GraphicsPath();
+                ring.AddLine(18f, 11f, 18f, 6f);
+                ring.AddArc(14f, 4f, 4f, 4f, 0f, -180f);
+                g.DrawPath(pen, ring);
+
+                using var middle = new GraphicsPath();
+                middle.AddLine(14f, 10f, 14f, 4f);
+                middle.AddArc(10f, 2f, 4f, 4f, 0f, -180f);
+                middle.AddLine(10f, 4f, 10f, 6f);
+                g.DrawPath(pen, middle);
+
+                using var index = new GraphicsPath();
+                index.AddLine(10f, 10.5f, 10f, 6f);
+                index.AddArc(6f, 4f, 4f, 4f, 0f, -180f);
+                index.AddLine(6f, 6f, 6f, 14f);
+                g.DrawPath(pen, index);
+
+                using var palm = new GraphicsPath();
+                palm.AddArc(18f, 6f, 4f, 4f, 180f, 180f);
+                palm.AddLine(22f, 8f, 22f, 14f);
+                palm.AddArc(6f, 6f, 16f, 16f, 0f, 90f);
+                palm.AddLine(14f, 22f, 12f, 22f);
+                palm.AddBezier(12f, 22f, 9.2f, 22f, 7.5f, 21.14f, 6.01f, 19.66f);
+                palm.AddLine(6.01f, 19.66f, 2.41f, 16.06f);
+                palm.AddArc(1.825f, 12.65f, 4f, 4f, 135f, 180f);
+                palm.AddLine(5.24f, 13.24f, 7.0f, 15.0f);
+                g.DrawPath(pen, palm);
                 break;
             }
 
@@ -1014,38 +1016,57 @@ public static class Icons
 
             case IconKind.Settings:
             {
-                // Clean 8-tooth Lucide-inspired gear.
-                g.DrawEllipse(pen, 8.9f, 8.9f, 6.2f, 6.2f);
+                // Crisp symmetric 6-tooth Lucide-inspired gear (no cardinal spline wobble).
+                g.DrawEllipse(pen, 8.8f, 8.8f, 6.4f, 6.4f);
                 using var gear = new GraphicsPath();
-                const int teeth = 8;
+                const int teeth = 6;
                 const float cx = 12f;
                 const float cy = 12f;
-                const float rOuter = 9.8f;
+                const float rOuter = 9.7f;
                 const float rInner = 7.2f;
-                var pts = new List<PointF>(teeth * 4);
+                const float tipHalfDeg = 13f;
+                const float valleyHalfDeg = 18f;
                 for (var i = 0; i < teeth; i++)
                 {
-                    var baseAngle = i * (2.0 * Math.PI / teeth);
-                    var a0 = baseAngle - 0.14;
-                    var a1 = baseAngle + 0.14;
-                    var a2 = baseAngle + (Math.PI / teeth) - 0.18;
-                    var a3 = baseAngle + (Math.PI / teeth) + 0.18;
-                    pts.Add(new PointF(cx + (float)Math.Cos(a0) * rOuter, cy + (float)Math.Sin(a0) * rOuter));
-                    pts.Add(new PointF(cx + (float)Math.Cos(a1) * rOuter, cy + (float)Math.Sin(a1) * rOuter));
-                    pts.Add(new PointF(cx + (float)Math.Cos(a2) * rInner, cy + (float)Math.Sin(a2) * rInner));
-                    pts.Add(new PointF(cx + (float)Math.Cos(a3) * rInner, cy + (float)Math.Sin(a3) * rInner));
+                    var centerDeg = -90f + i * (360f / teeth);
+                    var startValleyDeg = centerDeg - valleyHalfDeg;
+                    var startTipDeg = centerDeg - tipHalfDeg;
+                    var endTipDeg = centerDeg + tipHalfDeg;
+                    var endValleyDeg = centerDeg + valleyHalfDeg;
+
+                    var a0 = startValleyDeg * (MathF.PI / 180f);
+                    var a1 = startTipDeg * (MathF.PI / 180f);
+                    var a2 = endTipDeg * (MathF.PI / 180f);
+                    var a3 = endValleyDeg * (MathF.PI / 180f);
+
+                    var p0 = new PointF(cx + MathF.Cos(a0) * rInner, cy + MathF.Sin(a0) * rInner);
+                    var p1 = new PointF(cx + MathF.Cos(a1) * rOuter, cy + MathF.Sin(a1) * rOuter);
+                    var p2 = new PointF(cx + MathF.Cos(a2) * rOuter, cy + MathF.Sin(a2) * rOuter);
+                    var p3 = new PointF(cx + MathF.Cos(a3) * rInner, cy + MathF.Sin(a3) * rInner);
+
+                    gear.AddLine(p0, p1);
+                    gear.AddLine(p1, p2);
+                    gear.AddLine(p2, p3);
+                    gear.AddArc(
+                        cx - rInner,
+                        cy - rInner,
+                        rInner * 2f,
+                        rInner * 2f,
+                        endValleyDeg,
+                        (360f / teeth) - valleyHalfDeg * 2f);
                 }
-                gear.AddClosedCurve(pts.ToArray(), 0.22f);
+                gear.CloseFigure();
                 g.DrawPath(pen, gear);
                 break;
             }
 
             case IconKind.ThemeDefault:
             {
-                // Crisp Lucide crescent moon.
+                // Exact Lucide moon silhouette: 270 deg outer arc (r=9) + 180 deg inner cutout (r=9/sqrt(2)).
                 using var moon = new GraphicsPath();
-                moon.AddArc(3.4f, 3.4f, 17.2f, 17.2f, 38f, 254f);
-                moon.AddBezier(15.2f, 4.1f, 10.1f, 6.9f, 11.4f, 14.3f, 18.8f, 16.0f);
+                moon.AddArc(3f, 3f, 18f, 18f, 0f, 270f);
+                const float rInner = 6.363961f;
+                moon.AddArc(16.5f - rInner, 7.5f - rInner, rInner * 2f, rInner * 2f, 225f, -180f);
                 moon.CloseFigure();
                 g.DrawPath(pen, moon);
                 break;

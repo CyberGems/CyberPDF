@@ -1789,6 +1789,7 @@ internal static class TrayMenuChrome
     public const int WsExToolWindow = 0x00000080;
     public const int CsDropShadow = 0x00020000;
     private const int DwmWindowCornerPreference = 33;
+    private const int DwmWindowBorderColor = 34;
     private const int DwmRound = 2;
 
     private static readonly Dictionary<string, Image?> ImageCache = new(StringComparer.OrdinalIgnoreCase);
@@ -1828,17 +1829,22 @@ internal static class TrayMenuChrome
         }
     }
 
-    public static void ApplyWindowRounding(Control window, int radiusPx)
+    public static bool ApplyWindowRounding(Control window, int radiusPx, Color? borderColor = null)
     {
         if (window.IsDisposed || !window.IsHandleCreated || window.Width <= 0 || window.Height <= 0)
         {
-            return;
+            return false;
         }
 
         var pref = DwmRound;
         if (DwmSetWindowAttribute(window.Handle, DwmWindowCornerPreference, ref pref, sizeof(int)) == 0)
         {
-            return;
+            if (borderColor is { } color)
+            {
+                var colorRef = color.R | (color.G << 8) | (color.B << 16);
+                _ = DwmSetWindowAttribute(window.Handle, DwmWindowBorderColor, ref colorRef, sizeof(int));
+            }
+            return true;
         }
 
         // Fall back to a rounded window region on Windows 10.
@@ -1850,6 +1856,7 @@ internal static class TrayMenuChrome
             DeleteObject(hRgn);
             previous?.Dispose();
         }
+        return false;
     }
 
     public static void DrawCardFrame(Graphics g, int width, int height, int radius)

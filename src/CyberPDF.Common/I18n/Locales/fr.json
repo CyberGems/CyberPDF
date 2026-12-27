@@ -394,5 +394,9 @@
   "ExtractPagesSaveTitle": "Enregistrer le PDF extrait",
   "ExtractPagesWorking": "Extraction des pages...",
   "ExtractPagesError": "Impossible d’extraire les pages sélectionnées de ce PDF.",
-  "ExtractPagesCompletedStatus": "{0} page(s) extraites dans {1}."
+  "ExtractPagesCompletedStatus": "{0} page(s) extraites dans {1}.",
+  "ExtractPresetCurrent": "Actuelle",
+  "ExtractPresetOdd": "Impaires",
+  "ExtractPresetEven": "Paires",
+  "ExtractPresetAll": "Toutes"
 }

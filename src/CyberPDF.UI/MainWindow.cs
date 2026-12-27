@@ -56,7 +56,7 @@ public sealed partial class MainWindow : Form
     private readonly Label _pageLabel = new();
     private readonly UndoableTextBox _pageJumpField = new();
     private readonly Label _zoomLabel = new();
-    private readonly Label _titleLabel = new();
+    private readonly SingleLineTitleLabel _titleLabel = new();
     private readonly ToolButton _openButton = new();
     private readonly ToolButton _zoomOutButton = new();
     private readonly ToolButton _zoomInButton = new();
@@ -1365,6 +1365,7 @@ public sealed partial class MainWindow : Form
         // An empty title means "nothing truncated under the cursor"; the tip
         // stays hidden for it, so the nullable property collapses to "".
         _tabStrip.AttachToolTip(_toolTip);
+        _toolTip.Attach(_titleLabel, () => _titleLabel.IsTruncated ? _titleLabel.Text : string.Empty, null);
         _toolTip.Attach(_sidePanel, () => _sidePanel.HoveredTruncatedTabTitle ?? string.Empty);
         _toolTip.Attach(_openButton, () => Strings.Get("Open"), () => "Ctrl+O");
         _toolTip.Attach(_zoomOutButton, () => Strings.Get("ZoomOut"), () => "Ctrl+-");
@@ -6440,6 +6441,54 @@ public sealed partial class MainWindow : Form
         string? DisplayTitle,
         DocumentAnnotations Annotations,
         int TargetPage);
+
+    private sealed class SingleLineTitleLabel : Label
+    {
+        private const TextFormatFlags PaintFlags =
+            TextFormatFlags.HorizontalCenter
+            | TextFormatFlags.VerticalCenter
+            | TextFormatFlags.SingleLine
+            | TextFormatFlags.EndEllipsis
+            | TextFormatFlags.NoPrefix
+            | TextFormatFlags.NoPadding;
+
+        public SingleLineTitleLabel()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint,
+                true);
+        }
+
+        public bool IsTruncated
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Text) || ClientSize.Width <= 0)
+                {
+                    return false;
+                }
+                var measured = TextRenderer.MeasureText(
+                    Text,
+                    Font,
+                    new Size(int.MaxValue, int.MaxValue),
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                return measured.Width > ClientSize.Width;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using var back = new SolidBrush(BackColor);
+            e.Graphics.FillRectangle(back, ClientRectangle);
+            if (!string.IsNullOrEmpty(Text))
+            {
+                TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor, PaintFlags);
+            }
+        }
+    }
 
     private sealed class DocumentSession
     {

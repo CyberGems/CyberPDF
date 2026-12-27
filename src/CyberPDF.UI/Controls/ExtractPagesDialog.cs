@@ -9,6 +9,15 @@ using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
 
+/// <summary>Quick-select page range presets exposed in <see cref="ExtractPagesDialog"/>.</summary>
+public enum ExtractRangePreset
+{
+    Current,
+    Odd,
+    Even,
+    All,
+}
+
 /// <summary>
 /// Frameless suite-style modal for extracting one or more 1-based pages or
 /// ranges (for example <c>1-3, 5</c>) from the active PDF into a new file.
@@ -21,11 +30,13 @@ public sealed class ExtractPagesDialog : Form
     private const int FooterHeight = 60;
 
     private readonly int _pageCount;
+    private readonly int _currentPageOneBased;
     private readonly string _title;
     private readonly string _subtitle;
 
     private readonly UndoableTextBox _rangeBox = new();
     private readonly BufferedPanel _rangeFrame = new();
+    private readonly PresetChipButton[] _presetChips;
     private readonly Label _rangeLabel = new();
     private readonly Label _statusLabel = new();
     private readonly Label _openAfterLabel = new();
@@ -38,6 +49,7 @@ public sealed class ExtractPagesDialog : Form
     private Font? _subtitleFont;
     private Font? _labelFont;
     private Font? _inputFont;
+    private Font? _chipFont;
     private Font? _statusFont;
     private Font? _buttonFont;
 
@@ -52,6 +64,7 @@ public sealed class ExtractPagesDialog : Form
     public ExtractPagesDialog(int pageCount, int? initialPageZeroBased = null, bool openAfterSave = true)
     {
         _pageCount = Math.Max(1, pageCount);
+        _currentPageOneBased = initialPageZeroBased is int p && p >= 0 && p < _pageCount ? p + 1 : 1;
         _title = Strings.Get("ExtractPagesTitle");
         _subtitle = Strings.Format("ExtractPagesSubtitle", _pageCount);
 
@@ -111,6 +124,18 @@ public sealed class ExtractPagesDialog : Form
         _rangeFrame.Controls.Add(_rangeBox);
         Controls.Add(_rangeFrame);
 
+        _presetChips =
+        [
+            CreatePresetChip(ExtractRangePreset.Current, Strings.Get("ExtractPresetCurrent"), enabled: true),
+            CreatePresetChip(ExtractRangePreset.Odd, Strings.Get("ExtractPresetOdd"), enabled: true),
+            CreatePresetChip(ExtractRangePreset.Even, Strings.Get("ExtractPresetEven"), enabled: _pageCount >= 2),
+            CreatePresetChip(ExtractRangePreset.All, Strings.Get("ExtractPresetAll"), enabled: true),
+        ];
+        foreach (var chip in _presetChips)
+        {
+            Controls.Add(chip);
+        }
+
         _statusLabel.BackColor = Theme.Bg;
         _statusLabel.ForeColor = Theme.TextMuted;
         _statusLabel.AutoSize = false;
@@ -167,6 +192,26 @@ public sealed class ExtractPagesDialog : Form
 
     public bool OpenAfterSave => _openAfterToggle.Checked;
 
+    public static string BuildPresetRange(ExtractRangePreset preset, int pageCount, int currentPageOneBased)
+    {
+        var count = Math.Max(1, pageCount);
+        var current = Math.Clamp(currentPageOneBased, 1, count);
+        return preset switch
+        {
+            ExtractRangePreset.Current => current.ToString(CultureInfo.InvariantCulture),
+            ExtractRangePreset.All => count <= 1 ? "1" : string.Create(CultureInfo.InvariantCulture, $"1-{count}"),
+            ExtractRangePreset.Odd => string.Join(
+                ", ",
+                Enumerable.Range(1, count).Where(p => p % 2 == 1).Select(p => p.ToString(CultureInfo.InvariantCulture))),
+            ExtractRangePreset.Even => count < 2
+                ? string.Empty
+                : string.Join(
+                    ", ",
+                    Enumerable.Range(1, count).Where(p => p % 2 == 0).Select(p => p.ToString(CultureInfo.InvariantCulture))),
+            _ => string.Empty,
+        };
+    }
+
     internal string RangeTextForTest
     {
         get => _rangeBox.Text;
@@ -176,6 +221,54 @@ public sealed class ExtractPagesDialog : Form
     internal bool IsSaveEnabledForTest => _saveButton.Enabled;
 
     internal string ValidationTextForTest => _statusLabel.Text;
+
+    internal bool IsEvenPresetEnabledForTest => _presetChips.First(c => c.Preset == ExtractRangePreset.Even).Enabled;
+
+    internal void SelectPresetForTest(ExtractRangePreset preset) => ApplyPreset(preset);
+
+    internal bool IsPresetActiveForTest(ExtractRangePreset preset) => _presetChips.First(c => c.Preset == preset).IsActive;
+
+    private PresetChipButton CreatePresetChip(ExtractRangePreset preset, string text, bool enabled)
+    {
+        var chip = new PresetChipButton(preset, text)
+        {
+            Enabled = enabled,
+            AccessibleName = text,
+            AccessibleRole = AccessibleRole.PushButton,
+        };
+        chip.Click += (_, _) => ApplyPreset(preset);
+        return chip;
+    }
+
+    private void ApplyPreset(ExtractRangePreset preset)
+    {
+        var value = BuildPresetRange(preset, _pageCount, _currentPageOneBased);
+        if (string.IsNullOrEmpty(value))
+        {
+            return;
+        }
+        _rangeBox.Text = value;
+        _rangeBox.SelectionStart = _rangeBox.TextLength;
+        _rangeBox.SelectionLength = 0;
+    }
+
+    private void SyncPresetActiveStates()
+    {
+        if (_presetChips is null)
+        {
+            return;
+        }
+        var currentNormalized = _rangeValid ? SelectedRange : string.Empty;
+        foreach (var chip in _presetChips)
+        {
+            var presetRaw = BuildPresetRange(chip.Preset, _pageCount, _currentPageOneBased);
+            var presetNormalized = string.IsNullOrEmpty(presetRaw)
+                ? string.Empty
+                : PdfPageRangeParser.Parse(presetRaw, _pageCount).NormalizedRange ?? string.Empty;
+            chip.IsActive = _rangeValid && !string.IsNullOrEmpty(presetNormalized)
+                && string.Equals(currentNormalized, presetNormalized, StringComparison.Ordinal);
+        }
+    }
 
     private void ValidateRange()
     {
@@ -187,6 +280,7 @@ public sealed class ExtractPagesDialog : Form
             _statusLabel.ForeColor = Theme.TextMuted;
             _statusLabel.Text = Strings.Format("ExtractPagesRangeHint", _pageCount);
             _saveButton.Enabled = false;
+            SyncPresetActiveStates();
             _rangeFrame.Invalidate();
             return;
         }
@@ -199,6 +293,7 @@ public sealed class ExtractPagesDialog : Form
             _statusLabel.ForeColor = Theme.DangerHover;
             _statusLabel.Text = Strings.Get("MergePageRangeInvalid");
             _saveButton.Enabled = false;
+            SyncPresetActiveStates();
             _rangeFrame.Invalidate();
             return;
         }
@@ -208,6 +303,7 @@ public sealed class ExtractPagesDialog : Form
         _statusLabel.ForeColor = Theme.TextMuted;
         _statusLabel.Text = Strings.Format("ExtractPagesCountPreview", parsed.SelectedPageCount ?? 1);
         _saveButton.Enabled = true;
+        SyncPresetActiveStates();
         _rangeFrame.Invalidate();
     }
 
@@ -297,7 +393,10 @@ public sealed class ExtractPagesDialog : Form
             Close();
             return true;
         }
-        if (keyData == Keys.Enter && ActiveControl is not KeyHintButton && ActiveControl is not SettingsDialog.SettingsToggleSwitch)
+        if (keyData == Keys.Enter
+            && ActiveControl is not KeyHintButton
+            && ActiveControl is not SettingsDialog.SettingsToggleSwitch
+            && ActiveControl is not PresetChipButton)
         {
             if (_saveButton.Enabled)
             {
@@ -370,6 +469,7 @@ public sealed class ExtractPagesDialog : Form
         _subtitleFont?.Dispose();
         _labelFont?.Dispose();
         _inputFont?.Dispose();
+        _chipFont?.Dispose();
         _statusFont?.Dispose();
         _buttonFont?.Dispose();
 
@@ -377,11 +477,17 @@ public sealed class ExtractPagesDialog : Form
         _subtitleFont = new Font("Segoe UI", 9.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
         _labelFont = new Font("Segoe UI", 9.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
         _inputFont = new Font("Segoe UI", 10.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _chipFont = new Font("Segoe UI", 8.8f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
         _statusFont = new Font("Segoe UI", 8.8f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
         _buttonFont = new Font("Segoe UI", 9.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
 
         _rangeLabel.Font = _labelFont;
         _rangeBox.Font = _inputFont;
+        foreach (var chip in _presetChips)
+        {
+            chip.Font = _chipFont;
+            chip.ScaleFactor = _scale;
+        }
         _statusLabel.Font = _statusFont;
         _openAfterLabel.Font = _subtitleFont;
         _cancelButton.Font = _buttonFont;
@@ -410,7 +516,18 @@ public sealed class ExtractPagesDialog : Form
         _rangeFrame.Bounds = new Rectangle(padX, y, innerW, frameH);
         var boxH = Math.Max(S(18), _rangeBox.PreferredHeight);
         _rangeBox.Bounds = new Rectangle(S(10), (frameH - boxH) / 2, Math.Max(S(40), innerW - S(20)), boxH);
-        y += frameH + S(8);
+        y += frameH + S(10);
+
+        var chipH = S(26);
+        var chipGap = S(6);
+        var chipX = padX;
+        foreach (var chip in _presetChips)
+        {
+            var chipW = chip.MeasureWidth(_scale);
+            chip.Bounds = new Rectangle(chipX, y, chipW, chipH);
+            chipX += chipW + chipGap;
+        }
+        y += chipH + S(10);
 
         var statusH = S(34);
         _statusLabel.Bounds = new Rectangle(padX, y, innerW, statusH);
@@ -481,9 +598,168 @@ public sealed class ExtractPagesDialog : Form
             _subtitleFont?.Dispose();
             _labelFont?.Dispose();
             _inputFont?.Dispose();
+            _chipFont?.Dispose();
             _statusFont?.Dispose();
             _buttonFont?.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private sealed class PresetChipButton : Control
+    {
+        private bool _isActive;
+        private bool _hovered;
+        private bool _pressed;
+
+        public PresetChipButton(ExtractRangePreset preset, string text)
+        {
+            Preset = preset;
+            Text = text;
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.Selectable,
+                true);
+        }
+
+        public ExtractRangePreset Preset { get; }
+
+        public float ScaleFactor { get; set; } = 1f;
+
+        public bool IsActive
+        {
+            get => _isActive;
+            set
+            {
+                if (_isActive == value) return;
+                _isActive = value;
+                Invalidate();
+            }
+        }
+
+        public int MeasureWidth(float scale)
+        {
+            var textW = TextRenderer.MeasureText(
+                Text,
+                Font,
+                Size.Empty,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            return Math.Max((int)Math.Round(54 * scale), textW + (int)Math.Round(22 * scale));
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hovered = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                _pressed = true;
+                Focus();
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (Enabled && e.KeyCode is Keys.Space or Keys.Enter)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            ThemePainter.PrepareHighQuality(g);
+            using var bg = new SolidBrush(Theme.Bg);
+            g.FillRectangle(bg, ClientRectangle);
+
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var radius = Math.Max(4, (int)Math.Round(7 * ScaleFactor));
+
+            Color fill;
+            Color border;
+            Color ink;
+            if (!Enabled)
+            {
+                fill = Theme.Surface;
+                border = Theme.Border;
+                ink = Theme.TextMuted;
+            }
+            else if (_isActive)
+            {
+                fill = Theme.Selection;
+                border = Theme.Accent;
+                ink = Theme.Accent;
+            }
+            else if (_pressed)
+            {
+                fill = Theme.Pressed;
+                border = Theme.BorderStrong;
+                ink = Theme.Text;
+            }
+            else if (_hovered)
+            {
+                fill = Theme.Hover;
+                border = Theme.BorderStrong;
+                ink = Theme.Text;
+            }
+            else
+            {
+                fill = Theme.SurfaceAlt;
+                border = Theme.Border;
+                ink = Theme.TextMuted;
+            }
+
+            ThemePainter.FillRounded(g, rect, radius, fill);
+            ThemePainter.DrawRounded(g, rect, radius, Focused ? Theme.Accent : border, Focused ? 1.5f : 1f);
+            TextRenderer.DrawText(
+                g,
+                Text,
+                Font,
+                ClientRectangle,
+                ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
     }
 }
