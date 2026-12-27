@@ -78,7 +78,7 @@ internal static class ScreenshotProbe
         bool thumbMenu = false,
         bool tooltipShot = false,
         bool extractDialog = false,
-        bool zoomBanner = false)
+        string? zoomBannerMode = null)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -422,9 +422,20 @@ internal static class ScreenshotProbe
             return;
         }
 
-        if (zoomBanner)
+        if (!string.IsNullOrEmpty(zoomBannerMode))
         {
-            window.ShowZoomBannerForTest(1.35f, Strings.Get("FitWidth"), IconKind.FitWidth);
+            if (string.Equals(zoomBannerMode, "fit", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowZoomBannerForTest(1.35f, Strings.Get("FitWidth"), IconKind.FitWidth);
+            }
+            else if (string.Equals(zoomBannerMode, "rotate", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest("90°", IconKind.RotateRight);
+            }
+            else
+            {
+                window.ShowZoomBannerForTest(1.59f, modeBadge: null, IconKind.ZoomIn);
+            }
             await Task.Delay(250);
             Application.DoEvents();
         }
@@ -725,6 +736,7 @@ internal static class ScreenshotProbe
         var size = window.ClientSize;
         using var bitmap = new Bitmap(Math.Max(1, size.Width), Math.Max(1, size.Height), PixelFormat.Format32bppArgb);
         window.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+        window.CompositeZoomBannerForTest(bitmap);
 
         // Intentionally only DrawToBitmap: the capture must show what the real
         // OnPaint path produces, not a second, parallel painting of the document
