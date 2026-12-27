@@ -242,7 +242,7 @@ public sealed class ZoomSliderTests
 
                         // Manual zoom clears fit highlight and returns label to muted text.
                         window.GetType().GetField("_fitPageActive", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false);
-                        applyZoom.Invoke(window, [1.5f, true]);
+                        applyZoom.Invoke(window, [1.5f, true, true]);
                         updateIndicators.Invoke(window, null);
                         Assert.False(statusFit.IsActive);
                         Assert.Equal(IconKind.FitWidth, statusFit.Icon);
@@ -354,9 +354,13 @@ public sealed class ZoomSliderTests
                     Assert.True(window.HasDocument);
 
                     var zoomEdit = GetField<UndoableTextBox>(window, "_zoomEditField");
+                    var zoomEditHost = GetField<InlineFieldHost>(window, "_zoomEditHost");
+                    var zoomBanner = GetField<ZoomBanner>(window, "_zoomBanner");
                     var zoomSlider = GetField<ZoomSlider>(window, "_zoomSlider");
                     var zoomLabel = GetField<Label>(window, "_zoomLabel");
                     var statusFit = GetField<ToolButton>(window, "_statusFitButton");
+
+                    Assert.Same(zoomEditHost, zoomEdit.Parent);
 
                     foreach (var theme in AllThemes)
                     {
@@ -367,18 +371,23 @@ public sealed class ZoomSliderTests
                     }
 
                     window.BeginZoomEditForTest();
-                    Assert.True(zoomEdit.Visible);
+                    Assert.True(zoomEditHost.Visible);
+                    zoomEdit.Text = "abc";
+                    Assert.False(zoomEditHost.IsValid);
                     zoomEdit.Text = "135%";
+                    Assert.True(zoomEditHost.IsValid);
                     window.EndZoomEditForTest(commit: true);
-                    Assert.False(zoomEdit.Visible);
+                    Assert.False(zoomEditHost.Visible);
                     Assert.Equal(1.35f, zoomSlider.Zoom, precision: 2);
                     Assert.Equal("135%", zoomLabel.Text);
                     Assert.False(statusFit.IsActive);
+                    Assert.True(zoomBanner.Visible);
+                    Assert.Equal(1.35f, zoomBanner.Zoom, precision: 2);
 
                     window.BeginZoomEditForTest();
                     zoomEdit.Text = "250%";
                     window.EndZoomEditForTest(commit: false);
-                    Assert.False(zoomEdit.Visible);
+                    Assert.False(zoomEditHost.Visible);
                     Assert.Equal(1.35f, zoomSlider.Zoom, precision: 2);
 
                     window.BeginZoomEditForTest();
@@ -396,6 +405,72 @@ public sealed class ZoomSliderTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void ZoomBannerAndInlineFieldHostRenderAcrossThemesAndNeverTakeFocus()
+    {
+        RunOnStaThread(() =>
+        {
+            var prevTheme = Theme.CurrentTheme;
+            try
+            {
+                using var banner = new ZoomBanner();
+                using var input = new UndoableTextBox();
+                using var host = new InlineFieldHost(input)
+                {
+                    Size = new Size(76, 24),
+                    Validator = text => string.IsNullOrWhiteSpace(text) || ZoomSlider.TryParseZoomPercent(text, out _),
+                };
+
+                banner.ShowZoom(1.35f, "Fit width", IconKind.FitWidth, holdOpen: true);
+                Assert.True(banner.Visible);
+                Assert.True(banner.IsPinnedForDrag);
+                Assert.Equal(1.35f, banner.Zoom, precision: 2);
+                Assert.Equal("Fit width", banner.ModeBadge);
+
+                // Verify WM_NCHITTEST -> HTTRANSPARENT (-1) and WM_MOUSEACTIVATE -> MA_NOACTIVATE (3).
+                var hitTest = Message.Create(banner.Handle, 0x0084, IntPtr.Zero, IntPtr.Zero);
+                var mouseAct = Message.Create(banner.Handle, 0x0021, IntPtr.Zero, IntPtr.Zero);
+                var wndProc = typeof(ZoomBanner).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var hitArgs = new object[] { hitTest };
+                var actArgs = new object[] { mouseAct };
+                wndProc.Invoke(banner, hitArgs);
+                wndProc.Invoke(banner, actArgs);
+                Assert.Equal(-1, ((Message)hitArgs[0]).Result.ToInt32());
+                Assert.Equal(3, ((Message)actArgs[0]).Result.ToInt32());
+
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    banner.ApplyTheme();
+                    host.RefreshTheme();
+
+                    using var bBmp = new Bitmap(banner.Width, banner.Height);
+                    banner.DrawToBitmap(bBmp, banner.ClientRectangle);
+                    Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+
+                    input.Text = "bad";
+                    Assert.False(host.IsValid);
+                    using var hErr = new Bitmap(host.Width, host.Height);
+                    host.DrawToBitmap(hErr, host.ClientRectangle);
+
+                    input.Text = "125%";
+                    Assert.True(host.IsValid);
+                    using var hOk = new Bitmap(host.Width, host.Height);
+                    host.DrawToBitmap(hOk, host.ClientRectangle);
+                }
+
+                banner.ReleaseHold();
+                Assert.False(banner.IsPinnedForDrag);
+                banner.DismissImmediate();
+                Assert.False(banner.Visible);
+            }
+            finally
+            {
+                Theme.Apply(prevTheme);
+            }
+        });
     }
 
     private static T GetField<T>(object target, string name) where T : class

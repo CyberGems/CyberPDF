@@ -77,7 +77,8 @@ internal static class ScreenshotProbe
         bool unsavedDialog = false,
         bool thumbMenu = false,
         bool tooltipShot = false,
-        bool extractDialog = false)
+        bool extractDialog = false,
+        bool zoomBanner = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -419,6 +420,13 @@ internal static class ScreenshotProbe
             Console.WriteLine($"saved {Path.GetFullPath(path)} ({modalBitmap.Width}x{modalBitmap.Height})");
             dialog.Close();
             return;
+        }
+
+        if (zoomBanner)
+        {
+            window.ShowZoomBannerForTest(1.35f, Strings.Get("FitWidth"), IconKind.FitWidth);
+            await Task.Delay(250);
+            Application.DoEvents();
         }
 
         if (unsavedDialog)
