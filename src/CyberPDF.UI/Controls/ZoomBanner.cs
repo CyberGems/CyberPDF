@@ -57,6 +57,7 @@ public sealed class ZoomBanner : Form
     private IconKind _icon = IconKind.ZoomIn;
     private bool _showMeter = true;
     private bool _mutedIcon;
+    private Color? _iconColor;
     private bool _pinnedForDrag;
     private bool _fadingIn;
     private int _fadeInStep;
@@ -243,6 +244,8 @@ public sealed class ZoomBanner : Form
 
     public bool ShowsMeter => _showMeter;
 
+    public Color? CustomIconColor => _iconColor;
+
     public bool IsPinnedForDrag => _pinnedForDrag;
 
     public bool IsFadingIn => _fadingIn;
@@ -289,17 +292,19 @@ public sealed class ZoomBanner : Form
         _icon = icon;
         _showMeter = true;
         _mutedIcon = false;
+        _iconColor = null;
         AccessibleName = _modeBadge is null ? _primaryText : $"{_primaryText} · {_modeBadge}";
         RevealBanner(holdOpen);
     }
 
-    public void ShowStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false)
+    public void ShowStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false, Color? iconColor = null)
     {
         _primaryText = text.Trim();
         _modeBadge = null;
         _icon = icon;
         _showMeter = false;
         _mutedIcon = mutedIcon;
+        _iconColor = iconColor;
         AccessibleName = _primaryText;
         RevealBanner(holdOpen);
     }
@@ -783,7 +788,10 @@ public sealed class ZoomBanner : Form
             var startX = groupW <= maxGroupW ? (Width - groupW) / 2 : padX;
 
             var iconRect = new Rectangle(startX, rowTop + (rowH - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(g, _icon, iconRect, _mutedIcon ? Theme.TextMuted : accentInk, 1.55f);
+            var iconInk = _iconColor is { } custom
+                ? ResolveCustomIconInk(custom)
+                : (_mutedIcon ? Theme.TextMuted : accentInk);
+            Icons.Draw(g, _icon, iconRect, iconInk, 1.55f);
 
             var textX = iconRect.Right + iconGap;
             var textRect = new Rectangle(textX, rowTop, Math.Max(1, Width - padX - textX), rowH);
@@ -905,6 +913,26 @@ public sealed class ZoomBanner : Form
             g.FillEllipse(pipBrush, pipRect);
             g.DrawEllipse(pipRing, pipRect);
         }
+    }
+
+    private static Color ResolveCustomIconInk(Color swatch)
+    {
+        var r = (int)swatch.R;
+        var g = (int)swatch.G;
+        var b = (int)swatch.B;
+        if (Theme.CurrentTheme == Common.Settings.AppTheme.Light)
+        {
+            var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+            var blend = luminance > 0.58 ? 0.30 : (luminance > 0.48 ? 0.18 : 0.0);
+            if (blend > 0.0)
+            {
+                var ink = Theme.Text;
+                r = (int)Math.Round(r + (ink.R - r) * blend);
+                g = (int)Math.Round(g + (ink.G - g) * blend);
+                b = (int)Math.Round(b + (ink.B - b) * blend);
+            }
+        }
+        return Color.FromArgb(255, Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
     }
 
     private static GraphicsPath CreateRoundedRectF(RectangleF rect, float radius)
