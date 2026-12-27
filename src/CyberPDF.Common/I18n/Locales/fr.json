@@ -388,7 +388,7 @@
   "ExtractPagesSubtitle": "Enregistre les pages choisies de ce PDF de {0} pages dans un nouveau fichier.",
   "ExtractPagesRangeLabel": "Pages à extraire",
   "ExtractPagesRangeHint": "Saisissez des numéros ou plages entre 1 et {0} (par exemple 1-3, 5).",
-  "ExtractPagesCountPreview": "{0} page(s) seront enregistrées dans le nouveau PDF.",
+  "ExtractPagesCountPreview": "{0} page(s) sur {1} seront enregistrées ({2}).",
   "ExtractPagesOpenAfterSave": "Ouvrir le PDF extrait après l’enregistrement",
   "ExtractPagesSaveButton": "Extraire...",
   "ExtractPagesSaveTitle": "Enregistrer le PDF extrait",
@@ -398,5 +398,7 @@
   "ExtractPresetCurrent": "Actuelle",
   "ExtractPresetOdd": "Impaires",
   "ExtractPresetEven": "Paires",
-  "ExtractPresetAll": "Toutes"
+  "ExtractPresetAll": "Toutes",
+  "ExtractPresetInvert": "Inverser",
+  "ZoomSlider": "Curseur de zoom"
 }

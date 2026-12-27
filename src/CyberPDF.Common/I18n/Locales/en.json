@@ -388,7 +388,7 @@
   "ExtractPagesSubtitle": "Save selected pages from this {0}-page PDF into a new file.",
   "ExtractPagesRangeLabel": "Pages to extract",
   "ExtractPagesRangeHint": "Enter page numbers or ranges between 1 and {0} (for example 1-3, 5).",
-  "ExtractPagesCountPreview": "{0} page(s) will be saved to the new PDF.",
+  "ExtractPagesCountPreview": "{0} of {1} page(s) will be saved ({2}).",
   "ExtractPagesOpenAfterSave": "Open extracted PDF after saving",
   "ExtractPagesSaveButton": "Extract...",
   "ExtractPagesSaveTitle": "Save extracted PDF",
@@ -398,5 +398,7 @@
   "ExtractPresetCurrent": "Current",
   "ExtractPresetOdd": "Odd",
   "ExtractPresetEven": "Even",
-  "ExtractPresetAll": "All"
+  "ExtractPresetAll": "All",
+  "ExtractPresetInvert": "Invert",
+  "ZoomSlider": "Zoom slider"
 }

@@ -16,6 +16,7 @@ public enum ExtractRangePreset
     Odd,
     Even,
     All,
+    Invert,
 }
 
 /// <summary>
@@ -130,6 +131,7 @@ public sealed class ExtractPagesDialog : Form
             CreatePresetChip(ExtractRangePreset.Odd, Strings.Get("ExtractPresetOdd"), enabled: true),
             CreatePresetChip(ExtractRangePreset.Even, Strings.Get("ExtractPresetEven"), enabled: _pageCount >= 2),
             CreatePresetChip(ExtractRangePreset.All, Strings.Get("ExtractPresetAll"), enabled: true),
+            CreatePresetChip(ExtractRangePreset.Invert, Strings.Get("ExtractPresetInvert"), enabled: true),
         ];
         foreach (var chip in _presetChips)
         {
@@ -224,7 +226,11 @@ public sealed class ExtractPagesDialog : Form
 
     internal bool IsEvenPresetEnabledForTest => _presetChips.First(c => c.Preset == ExtractRangePreset.Even).Enabled;
 
+    internal bool IsInvertPresetEnabledForTest => _presetChips.First(c => c.Preset == ExtractRangePreset.Invert).Enabled;
+
     internal void SelectPresetForTest(ExtractRangePreset preset) => ApplyPreset(preset);
+
+    internal void InvertSelectionForTest() => ApplyPreset(ExtractRangePreset.Invert);
 
     internal bool IsPresetActiveForTest(ExtractRangePreset preset) => _presetChips.First(c => c.Preset == preset).IsActive;
 
@@ -242,7 +248,9 @@ public sealed class ExtractPagesDialog : Form
 
     private void ApplyPreset(ExtractRangePreset preset)
     {
-        var value = BuildPresetRange(preset, _pageCount, _currentPageOneBased);
+        var value = preset == ExtractRangePreset.Invert
+            ? PdfPageRangeParser.InvertRange(_rangeBox.Text, _pageCount)
+            : BuildPresetRange(preset, _pageCount, _currentPageOneBased);
         if (string.IsNullOrEmpty(value))
         {
             return;
@@ -259,8 +267,15 @@ public sealed class ExtractPagesDialog : Form
             return;
         }
         var currentNormalized = _rangeValid ? SelectedRange : string.Empty;
+        var inverted = _rangeValid ? PdfPageRangeParser.InvertRange(_rangeBox.Text, _pageCount) : string.Empty;
         foreach (var chip in _presetChips)
         {
+            if (chip.Preset == ExtractRangePreset.Invert)
+            {
+                chip.IsActive = false;
+                chip.Enabled = _rangeValid && !string.IsNullOrEmpty(inverted);
+                continue;
+            }
             var presetRaw = BuildPresetRange(chip.Preset, _pageCount, _currentPageOneBased);
             var presetNormalized = string.IsNullOrEmpty(presetRaw)
                 ? string.Empty
@@ -301,7 +316,11 @@ public sealed class ExtractPagesDialog : Form
         _rangeValid = true;
         SelectedRange = parsed.NormalizedRange;
         _statusLabel.ForeColor = Theme.TextMuted;
-        _statusLabel.Text = Strings.Format("ExtractPagesCountPreview", parsed.SelectedPageCount ?? 1);
+        _statusLabel.Text = Strings.Format(
+            "ExtractPagesCountPreview",
+            parsed.SelectedPageCount ?? 1,
+            _pageCount,
+            PdfPageRangeParser.FormatPreviewSummary(parsed.NormalizedRange));
         _saveButton.Enabled = true;
         SyncPresetActiveStates();
         _rangeFrame.Invalidate();
@@ -520,14 +539,21 @@ public sealed class ExtractPagesDialog : Form
 
         var chipH = S(26);
         var chipGap = S(6);
+        var chipRowGap = S(6);
         var chipX = padX;
+        var chipY = y;
         foreach (var chip in _presetChips)
         {
-            var chipW = chip.MeasureWidth(_scale);
-            chip.Bounds = new Rectangle(chipX, y, chipW, chipH);
+            var chipW = Math.Min(innerW, chip.MeasureWidth(_scale));
+            if (chipX > padX && chipX + chipW > padX + innerW)
+            {
+                chipX = padX;
+                chipY += chipH + chipRowGap;
+            }
+            chip.Bounds = new Rectangle(chipX, chipY, chipW, chipH);
             chipX += chipW + chipGap;
         }
-        y += chipH + S(10);
+        y = chipY + chipH + S(10);
 
         var statusH = S(34);
         _statusLabel.Bounds = new Rectangle(padX, y, innerW, statusH);
