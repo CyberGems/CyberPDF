@@ -37,6 +37,7 @@ const INVENTORY = [
   { chord: 'Ctrl+F', scope: 'settings search', source: settingsDialog, anchors: ['keyData == (Keys.Control | Keys.F)'] },
   { chord: 'ArrowUp/ArrowDown/Enter', scope: 'settings search results', source: settingsDialog, anchors: ['keyData == Keys.Down', 'keyData == Keys.Up', 'keyData == Keys.Enter'] },
   { chord: 'Ctrl+G', scope: 'page jump', source: main, anchors: ['case Keys.G when e.Control:'] },
+  { chord: 'Ctrl+E', scope: 'extract pages', source: main, anchors: ['case Keys.E when e.Control:'] },
   { chord: 'Ctrl+,', scope: 'settings dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
   { chord: 'Ctrl+/', scope: 'keyboard shortcuts sheet', source: main, anchors: ['case Keys.OemQuestion or Keys.Divide when e.Control:', 'new KeyboardShortcutsDialog()', 'ModalBackdrop.ShowDialog(this, dialog)'] },
   { chord: 'F1', scope: 'about dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.F1:'] },

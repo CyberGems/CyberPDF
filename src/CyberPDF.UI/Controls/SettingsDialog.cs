@@ -71,6 +71,7 @@ public sealed class SettingsDialog : Form
 
     private readonly SettingsToggleSwitch _restoreSessionBtn = new();
     private readonly SettingsToggleSwitch _rememberPosBtn = new();
+    private readonly SettingsToggleSwitch _openSavedPageBtn = new();
     private readonly SettingsToggleSwitch _autoUpdateBtn = new();
     private readonly SettingsToggleSwitch _showSuiteBtn = new();
     private readonly List<OptionPillButton> _closeBehaviorButtons = [];
@@ -1018,6 +1019,17 @@ public sealed class SettingsDialog : Form
             RefreshContent();
         };
         AddCardToggleRow(0, x, rowY, width, 62, IconKind.Bookmark, "TitleRememberPage", "RememberPagePositionDesc", _rememberPosBtn);
+        rowY += 62;
+        dividers1.Add(rowY - card1Top);
+
+        _openSavedPageBtn.Click += (_, _) =>
+        {
+            _settings.OpenSavedPageAfterSave = !_settings.OpenSavedPageAfterSave;
+            _onSettingsSaved();
+            MarkSaved();
+            RefreshContent();
+        };
+        AddCardToggleRow(0, x, rowY, width, 62, IconKind.Save, "TitleOpenSavedPage", "OpenSavedPageDesc", _openSavedPageBtn);
         rowY += 62;
 
         _cards.Add(new CardVisual(0, new Rectangle(x, card1Top, width, rowY - card1Top), dividers1));
@@ -2128,6 +2140,8 @@ public sealed class SettingsDialog : Form
                 return _restoreSessionBtn;
             case "general.rememberPage":
                 return _rememberPosBtn;
+            case "general.openSavedPage":
+                return _openSavedPageBtn;
             case "general.closeBehavior":
                 return ActiveCloseBehaviorButton();
             case "general.autoUpdate":
@@ -2287,6 +2301,10 @@ public sealed class SettingsDialog : Form
         _rememberPosBtn.Checked = _settings.RememberPagePosition;
         _rememberPosBtn.AccessibleName = Strings.Get("TitleRememberPage");
         _rememberPosBtn.BackColor = Theme.Surface;
+
+        _openSavedPageBtn.Checked = _settings.OpenSavedPageAfterSave;
+        _openSavedPageBtn.AccessibleName = Strings.Get("TitleOpenSavedPage");
+        _openSavedPageBtn.BackColor = Theme.Surface;
 
         _autoUpdateBtn.Checked = _settings.AutoCheckForUpdates;
         _autoUpdateBtn.AccessibleName = Strings.Get("TitleAutoUpdate");

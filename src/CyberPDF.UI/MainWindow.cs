@@ -3320,6 +3320,8 @@ public sealed partial class MainWindow : Form
             ToggleCurrentPageBookmark,
             bookmarked ? IconKind.BookmarkFilled : IconKind.Bookmark,
             true));
+        items.Add(ContextMenuItem.Separator());
+        items.Add(new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(targetPageIndex), IconKind.PageExtract, true) { InputGestureText = "Ctrl+E" });
         items.Add(new ContextMenuItem(Strings.Get("SavePageAs"), () => SavePageAsDocument(targetPageIndex), IconKind.Save, true));
         items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true) { InputGestureText = "Ctrl+S" });
         items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true) { InputGestureText = "Ctrl+P" });
@@ -4289,7 +4291,7 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(
                 Strings.Get("ExtractPages"),
                 () => ExtractActiveDocumentPages(pageIndex),
-                IconKind.PageExtract),
+                IconKind.PageExtract) { InputGestureText = "Ctrl+E" },
             new ContextMenuItem(
                 Strings.Get("SavePageAs"),
                 () => SavePageAsDocument(pageIndex),
@@ -4333,7 +4335,7 @@ public sealed partial class MainWindow : Form
         var sourceDoc = session.Document;
         var initialPage = initialPageZeroBased ?? _viewer.FirstVisiblePage;
 
-        using var extractDialog = new ExtractPagesDialog(sourceDoc.PageCount, initialPage, openAfterSave: true);
+        using var extractDialog = new ExtractPagesDialog(sourceDoc.PageCount, initialPage, openAfterSave: _settings.ExtractOpenAfterSave);
         if (ModalBackdrop.ShowDialog(this, extractDialog) != DialogResult.OK || string.IsNullOrWhiteSpace(extractDialog.SelectedRange))
         {
             return;
@@ -4341,6 +4343,11 @@ public sealed partial class MainWindow : Form
 
         var range = extractDialog.SelectedRange;
         var openAfter = extractDialog.OpenAfterSave;
+        if (_settings.ExtractOpenAfterSave != openAfter)
+        {
+            _settings.ExtractOpenAfterSave = openAfter;
+            _store.Save(_settings);
+        }
         var baseSource = session.OriginalSavePath ?? session.FilePath;
         var baseName = Path.GetFileNameWithoutExtension(string.IsNullOrWhiteSpace(baseSource) ? Strings.Get("MergedDocumentTitle") : baseSource);
         var sanitizedRange = range.Replace(',', '_').Replace(" ", string.Empty);
@@ -4674,6 +4681,10 @@ public sealed partial class MainWindow : Form
                     }
 
                     var status = Strings.Format("SavedAsStatus", Path.GetFileName(result.OutputPath));
+                    if (_settings.OpenSavedPageAfterSave)
+                    {
+                        OpenDocument(result.OutputPath);
+                    }
                     UpdateStatus(status);
                     ShowHudStatus(status.TrimEnd('.'), IconKind.Save);
                 });
@@ -5100,7 +5111,7 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart, heartAccent: true),
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, true),
-            new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(_viewer.FirstVisiblePage), IconKind.PageExtract, hasDoc),
+            new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(_viewer.FirstVisiblePage), IconKind.PageExtract, hasDoc) { InputGestureText = "Ctrl+E" },
             new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc) { InputGestureText = "Ctrl+S" },
             new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc) { InputGestureText = "Ctrl+P" },
             new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc) { InputGestureText = "Ctrl+D" },
@@ -5795,6 +5806,11 @@ public sealed partial class MainWindow : Form
             case Keys.S when e.Control:
                 SaveAsDocument();
                 e.Handled = true;
+                break;
+            case Keys.E when e.Control:
+                ExtractActiveDocumentPages(_viewer.FirstVisiblePage);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
                 break;
             case Keys.D when e.Control:
                 ShowDocumentProperties();

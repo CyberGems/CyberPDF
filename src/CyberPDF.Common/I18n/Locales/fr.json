@@ -58,6 +58,8 @@
   "TabsCancel": "Annuler",
   "RestoreSessionDesc": "Rouvre la taille de la fenêtre et les documents de la session précédente.",
   "RememberPagePositionDesc": "Rouvre chaque document à sa dernière page, avec le zoom et la rotation enregistrés.",
+  "TitleOpenSavedPage": "Ouvrir la page après l’enregistrement",
+  "OpenSavedPageDesc": "Ouvre le PDF exporté dans un nouvel onglet après Enregistrer la page sous...",
   "CloseBehaviorDesc": "Choisissez ce qui se passe à la fermeture de la fenêtre.",
   "ThemeDesc": "Basculez entre CyberPDF, Gris et Clair",
   "LanguageDesc": "Langue de l’interface. Par défaut, elle suit Windows.",

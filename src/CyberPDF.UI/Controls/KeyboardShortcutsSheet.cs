@@ -23,6 +23,7 @@ internal static class KeyboardShortcutsSheet
             {
                 Entry("open", Strings.Get("OpenFile"), "Ctrl+O"),
                 Entry("save-as", Strings.Get("SaveAs"), "Ctrl+S"),
+                Entry("extract-pages", Strings.Get("ExtractPages"), "Ctrl+E"),
                 Entry("print", Strings.Get("Print"), "Ctrl+P"),
                 Entry("properties", Strings.Get("DocumentProperties"), "Ctrl+D"),
                 Entry("reload", Strings.Get("ReloadDocument"), "F5"),

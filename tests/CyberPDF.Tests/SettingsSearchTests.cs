@@ -38,6 +38,9 @@ public sealed class SettingsSearchTests
         var byTitle = EnglishIds("restore session");
         Assert.Contains("general.restoreSession", byTitle);
 
+        var bySavePage = EnglishIds("save page");
+        Assert.Contains("general.openSavedPage", bySavePage);
+
         var byDescription = EnglishIds("render cache");
         Assert.Contains("performance.renderCache", byDescription);
 
@@ -83,6 +86,11 @@ public sealed class SettingsSearchTests
             .Select(entry => entry.Id)
             .ToList();
         Assert.Contains("general.language", languageMatches);
+
+        var savePageMatches = SettingsSearch.Filter("guardar pagina", Localizer(Languages.Spanish))
+            .Select(entry => entry.Id)
+            .ToList();
+        Assert.Contains("general.openSavedPage", savePageMatches);
     }
 
     [Fact]
