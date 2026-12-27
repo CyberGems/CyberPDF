@@ -125,6 +125,8 @@
   "ViewSinglePage": "Página única",
   "ViewTwoPages": "Dos páginas",
   "DarkPageMode": "Modo nocturno de página",
+  "DarkPageModeOn": "Modo nocturno · Activado",
+  "DarkPageModeOff": "Modo nocturno · Desactivado",
   "NewTab": "Abrir otro PDF",
   "NewTabTitle": "Nueva pestaña",
   "Search": "Buscar",

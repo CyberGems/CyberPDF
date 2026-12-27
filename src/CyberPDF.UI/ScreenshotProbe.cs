@@ -432,6 +432,10 @@ internal static class ScreenshotProbe
             {
                 window.ShowHudStatusForTest("90°", IconKind.RotateRight);
             }
+            else if (string.Equals(zoomBannerMode, "dark", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Get("DarkPageModeOn"), IconKind.InvertColors);
+            }
             else
             {
                 window.ShowZoomBannerForTest(1.59f, modeBadge: null, IconKind.ZoomIn);

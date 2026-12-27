@@ -7,14 +7,17 @@ namespace CyberPDF.UI.Controls;
 
 /// <summary>
 /// Non-activating, click-through floating HUD window owned by <see cref="MainWindow"/>
-/// that reports zoom changes (with a logarithmic meter), rotation angles, and
-/// view-mode transitions with Win11 DWM rounding and smooth opacity fade-out.
+/// that reports zoom changes (with a logarithmic meter), rotation angles,
+/// view-mode transitions, and dark page mode toggles with Win11 DWM rounding,
+/// permanent layered opacity fade-out, and smooth size morphing.
 /// </summary>
 public sealed class ZoomBanner : Form
 {
     private const int AutoHideMs = 1350;
     private const int FadeIntervalMs = 15;
-    private const double FadeStep = 1.0 / 12.0; // ~180 ms total fade-out
+    private const int FadeAlphaStep = 21; // ~180 ms total fade-out (12 frames)
+    private const int MorphIntervalMs = 15;
+    private const int MorphDurationSteps = 6; // ~90 ms ease-out cubic
 
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
@@ -24,6 +27,11 @@ public sealed class ZoomBanner : Form
     private const int WsExNoActivate = 0x08000000;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTransparent = 0x00000020;
+    private const int WsExLayered = 0x00080000;
+
+    private const uint LwaAlpha = 0x00000002;
+    private const int GwlHwndParent = -8;
+    private const uint GwHwndPrev = 3;
 
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
@@ -31,10 +39,12 @@ public sealed class ZoomBanner : Form
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpHideWindow = 0x0080;
+    private const uint SwpNoOwnerZOrder = 0x0200;
 
     private readonly Form? _owner;
     private readonly System.Windows.Forms.Timer _hideTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
+    private readonly System.Windows.Forms.Timer _morphTimer;
     private Font _percentFont;
     private Font _badgeFont;
     private float _scale = 1f;
@@ -43,13 +53,20 @@ public sealed class ZoomBanner : Form
     private string? _modeBadge;
     private IconKind _icon = IconKind.ZoomIn;
     private bool _showMeter = true;
+    private bool _mutedIcon;
     private bool _pinnedForDrag;
     private bool _fadingOut;
+    private bool _isMorphing;
+    private int _morphStep;
+    private Size _morphStartSize;
+    private Size _targetSize;
+    private byte _alpha = 255;
     private bool _usesDwmRounding;
+    private bool _hasAppliedRounding;
     private bool _paintingForCapture;
     private Size _roundedSize;
     private Control? _lastAnchorViewer;
-    private int _lastTopOffsetPx;
+    private int _lastBottomMarginPx = 14;
 
     public ZoomBanner(Form? owner = null)
     {
@@ -93,16 +110,53 @@ public sealed class ZoomBanner : Form
                 _fadeTimer.Stop();
                 return;
             }
-            var next = Opacity - FadeStep;
-            if (next <= 0.02)
+            var next = _alpha - FadeAlphaStep;
+            if (next <= 6)
             {
                 _fadeTimer.Stop();
                 _fadingOut = false;
                 HideNoActivate();
-                Opacity = 1.0;
+                SetAlpha(255);
                 return;
             }
-            Opacity = next;
+            SetAlpha((byte)next);
+        };
+
+        _morphTimer = new System.Windows.Forms.Timer { Interval = MorphIntervalMs };
+        _morphTimer.Tick += (_, _) =>
+        {
+            if (IsDisposed || !_isMorphing)
+            {
+                _morphTimer.Stop();
+                _isMorphing = false;
+                return;
+            }
+
+            _morphStep++;
+            var t = Math.Clamp(_morphStep / (double)MorphDurationSteps, 0.0, 1.0);
+            var inv = 1.0 - t;
+            var ease = 1.0 - inv * inv * inv; // ease-out cubic
+
+            var stepW = _morphStep >= MorphDurationSteps
+                ? _targetSize.Width
+                : (int)Math.Round(_morphStartSize.Width + (_targetSize.Width - _morphStartSize.Width) * ease);
+            var stepH = _morphStep >= MorphDurationSteps
+                ? _targetSize.Height
+                : (int)Math.Round(_morphStartSize.Height + (_targetSize.Height - _morphStartSize.Height) * ease);
+            var stepSize = new Size(Math.Max(1, stepW), Math.Max(1, stepH));
+
+            ApplyWindowBounds(stepSize, showWindow: false, forceZOrder: false);
+            if (!_usesDwmRounding)
+            {
+                ApplyRoundingIfNeeded(force: false);
+            }
+            Invalidate();
+
+            if (_morphStep >= MorphDurationSteps)
+            {
+                _morphTimer.Stop();
+                _isMorphing = false;
+            }
         };
     }
 
@@ -113,8 +167,13 @@ public sealed class ZoomBanner : Form
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= WsExNoActivate | WsExToolWindow | WsExTransparent;
-            cp.ClassStyle |= TrayMenuChrome.CsDropShadow;
+            // Permanent WS_EX_LAYERED avoids WinForms toggling the layered style
+            // via Form.Opacity and re-parenting the HWND onto ParkingWindow.
+            cp.ExStyle |= WsExNoActivate | WsExToolWindow | WsExTransparent | WsExLayered;
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            {
+                cp.ClassStyle |= TrayMenuChrome.CsDropShadow;
+            }
             if (_owner is { IsDisposed: false, IsHandleCreated: true })
             {
                 cp.Parent = _owner.Handle;
@@ -137,8 +196,9 @@ public sealed class ZoomBanner : Form
             RebuildFonts();
             if (IsActuallyVisible)
             {
-                UpdateDimensions();
-                ApplyAnchorPosition(forceResize: true);
+                StopMorph();
+                _targetSize = ComputeDimensions();
+                ApplyWindowBounds(_targetSize, showWindow: false, forceZOrder: false);
                 ApplyRoundingIfNeeded(force: true);
                 Invalidate();
             }
@@ -157,6 +217,12 @@ public sealed class ZoomBanner : Form
 
     public bool IsFadingOut => _fadingOut;
 
+    public bool IsMorphing => _isMorphing;
+
+    public Size TargetSize => _targetSize;
+
+    public double CurrentOpacity => _alpha / 255.0;
+
     public bool IsActuallyVisible => !IsDisposed && IsHandleCreated && IsWindowVisible(Handle);
 
     public void ApplyTheme()
@@ -173,13 +239,13 @@ public sealed class ZoomBanner : Form
         Invalidate();
     }
 
-    public void PositionOver(Control viewer, int topOffsetPx)
+    public void PositionOver(Control viewer, int bottomMarginPx)
     {
         _lastAnchorViewer = viewer;
-        _lastTopOffsetPx = topOffsetPx;
+        _lastBottomMarginPx = Math.Max(0, bottomMarginPx);
         if (IsActuallyVisible)
         {
-            ApplyAnchorPosition(forceResize: false);
+            ApplyAnchorPosition();
         }
     }
 
@@ -190,16 +256,18 @@ public sealed class ZoomBanner : Form
         _modeBadge = string.IsNullOrWhiteSpace(modeBadge) ? null : modeBadge.Trim();
         _icon = icon;
         _showMeter = true;
+        _mutedIcon = false;
         AccessibleName = _modeBadge is null ? _primaryText : $"{_primaryText} · {_modeBadge}";
         RevealBanner(holdOpen);
     }
 
-    public void ShowStatus(string text, IconKind icon, bool holdOpen = false)
+    public void ShowStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false)
     {
         _primaryText = text.Trim();
         _modeBadge = null;
         _icon = icon;
         _showMeter = false;
+        _mutedIcon = mutedIcon;
         AccessibleName = _primaryText;
         RevealBanner(holdOpen);
     }
@@ -220,10 +288,11 @@ public sealed class ZoomBanner : Form
         _hideTimer.Stop();
         _fadeTimer.Stop();
         _fadingOut = false;
+        StopMorph();
         HideNoActivate();
-        if (!IsDisposed && IsHandleCreated && Math.Abs(Opacity - 1.0) > 0.001)
+        if (!IsDisposed && IsHandleCreated && _alpha != 255)
         {
-            Opacity = 1.0;
+            SetAlpha(255);
         }
     }
 
@@ -250,6 +319,13 @@ public sealed class ZoomBanner : Form
         {
             _paintingForCapture = previous;
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        EnsureOwnerAttached();
+        SetAlpha(255);
     }
 
     protected override void WndProc(ref Message m)
@@ -291,36 +367,49 @@ public sealed class ZoomBanner : Form
 
         var wasVisible = IsActuallyVisible;
         EnsureHandleCreated();
-        if (Math.Abs(Opacity - 1.0) > 0.001)
-        {
-            Opacity = 1.0;
-        }
+        EnsureOwnerAttached();
+        SetAlpha(255);
 
-        UpdateDimensions();
-        var target = ComputeAnchorLocation();
+        var nextTarget = ComputeDimensions();
+        _targetSize = nextTarget;
+
         if (!wasVisible)
         {
-            if (target is { } pt)
+            StopMorph();
+            ApplyWindowBounds(nextTarget, showWindow: false, forceZOrder: true);
+            ApplyRoundingIfNeeded(force: !_hasAppliedRounding);
+            var insertAfter = ComputeInsertAfter(out var keepZOrder);
+            var showFlags = SwpNoActivate | SwpNoOwnerZOrder | SwpShowWindow | SwpNoMove | SwpNoSize;
+            if (keepZOrder)
             {
-                SetWindowPos(Handle, IntPtr.Zero, pt.X, pt.Y, Width, Height, SwpNoActivate | SwpNoZOrder);
+                showFlags |= SwpNoZOrder;
             }
-            else
+            SetWindowPos(Handle, insertAfter, 0, 0, 0, 0, showFlags);
+        }
+        else if (!holdOpen && Size != nextTarget)
+        {
+            _morphStartSize = Size;
+            _morphStep = 0;
+            _isMorphing = true;
+            var insertAfter = ComputeInsertAfter(out var keepZOrder);
+            if (!keepZOrder)
             {
-                SetWindowPos(Handle, IntPtr.Zero, Left, Top, Width, Height, SwpNoActivate | SwpNoZOrder);
+                SetWindowPos(
+                    Handle,
+                    insertAfter,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNoActivate | SwpNoOwnerZOrder | SwpNoMove | SwpNoSize);
             }
-            ApplyRoundingIfNeeded(force: true);
-            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoActivate | SwpShowWindow | SwpNoMove | SwpNoSize | SwpNoZOrder);
+            _morphTimer.Stop();
+            _morphTimer.Start();
         }
         else
         {
-            if (target is { } pt)
-            {
-                SetWindowPos(Handle, IntPtr.Zero, pt.X, pt.Y, Width, Height, SwpNoActivate | SwpNoZOrder);
-            }
-            else
-            {
-                SetWindowPos(Handle, IntPtr.Zero, 0, 0, Width, Height, SwpNoActivate | SwpNoMove | SwpNoZOrder);
-            }
+            StopMorph();
+            ApplyWindowBounds(nextTarget, showWindow: false, forceZOrder: true);
             ApplyRoundingIfNeeded(force: false);
         }
 
@@ -329,6 +418,13 @@ public sealed class ZoomBanner : Form
         {
             _hideTimer.Start();
         }
+    }
+
+    private void StopMorph()
+    {
+        _morphTimer.Stop();
+        _isMorphing = false;
+        _morphStep = 0;
     }
 
     private void StartFadeOut()
@@ -348,7 +444,14 @@ public sealed class ZoomBanner : Form
     {
         if (!IsDisposed && IsHandleCreated)
         {
-            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoActivate | SwpHideWindow | SwpNoMove | SwpNoSize | SwpNoZOrder);
+            SetWindowPos(
+                Handle,
+                IntPtr.Zero,
+                0,
+                0,
+                0,
+                0,
+                SwpNoActivate | SwpNoOwnerZOrder | SwpHideWindow | SwpNoMove | SwpNoSize | SwpNoZOrder);
         }
     }
 
@@ -360,34 +463,108 @@ public sealed class ZoomBanner : Form
         }
     }
 
-    private Point? ComputeAnchorLocation()
+    private void EnsureOwnerAttached()
+    {
+        if (IsDisposed || !IsHandleCreated || _owner is not { IsDisposed: false, IsHandleCreated: true })
+        {
+            return;
+        }
+        if (GetWindowLongPtrSafe(Handle, GwlHwndParent) != _owner.Handle)
+        {
+            SetWindowLongPtrSafe(Handle, GwlHwndParent, _owner.Handle);
+        }
+    }
+
+    private IntPtr ComputeInsertAfter(out bool keepZOrder)
+    {
+        if (_owner is not { IsDisposed: false, IsHandleCreated: true })
+        {
+            keepZOrder = false;
+            return IntPtr.Zero;
+        }
+        var prev = GetWindow(_owner.Handle, GwHwndPrev);
+        if (prev == Handle)
+        {
+            keepZOrder = true;
+            return IntPtr.Zero;
+        }
+        keepZOrder = false;
+        return prev;
+    }
+
+    private void SetAlpha(byte alpha)
+    {
+        _alpha = alpha;
+        if (!IsDisposed && IsHandleCreated)
+        {
+            _ = SetLayeredWindowAttributes(Handle, 0, alpha, LwaAlpha);
+        }
+    }
+
+    private Point? ComputeAnchorLocation(Size forSize)
     {
         if (_lastAnchorViewer is not { IsDisposed: false, IsHandleCreated: true } viewer)
         {
             return null;
         }
-        if (viewer.ClientSize.Width <= 0)
+        if (viewer.ClientSize.Width <= 0 || viewer.ClientSize.Height <= 0)
         {
             return null;
         }
         var margin = S(14);
-        var localX = Math.Max(margin, (viewer.ClientSize.Width - Width) / 2);
-        return viewer.PointToScreen(new Point(localX, _lastTopOffsetPx));
+        var localX = Math.Max(margin, (viewer.ClientSize.Width - forSize.Width) / 2);
+        var localY = Math.Max(margin, viewer.ClientSize.Height - forSize.Height - _lastBottomMarginPx);
+        return viewer.PointToScreen(new Point(localX, localY));
     }
 
-    private void ApplyAnchorPosition(bool forceResize)
+    private void ApplyAnchorPosition()
     {
         if (IsDisposed || !IsHandleCreated)
         {
             return;
         }
-        var target = ComputeAnchorLocation();
+        EnsureOwnerAttached();
+        var target = ComputeAnchorLocation(Size);
         if (target is not { } pt)
         {
             return;
         }
-        var flags = SwpNoActivate | SwpNoZOrder | (forceResize ? 0u : SwpNoSize);
-        SetWindowPos(Handle, IntPtr.Zero, pt.X, pt.Y, Width, Height, flags);
+        var insertAfter = ComputeInsertAfter(out var keepZOrder);
+        var flags = SwpNoActivate | SwpNoOwnerZOrder | SwpNoSize;
+        if (keepZOrder)
+        {
+            flags |= SwpNoZOrder;
+        }
+        SetWindowPos(Handle, insertAfter, pt.X, pt.Y, 0, 0, flags);
+    }
+
+    private void ApplyWindowBounds(Size nextSize, bool showWindow, bool forceZOrder)
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+        var target = ComputeAnchorLocation(nextSize);
+        var x = target?.X ?? Left;
+        var y = target?.Y ?? Top;
+
+        var insertAfter = IntPtr.Zero;
+        var keepZOrder = true;
+        if (forceZOrder)
+        {
+            insertAfter = ComputeInsertAfter(out keepZOrder);
+        }
+
+        var flags = SwpNoActivate | SwpNoOwnerZOrder;
+        if (keepZOrder)
+        {
+            flags |= SwpNoZOrder;
+        }
+        if (showWindow)
+        {
+            flags |= SwpShowWindow;
+        }
+        SetWindowPos(Handle, insertAfter, x, y, nextSize.Width, nextSize.Height, flags);
     }
 
     private void ApplyRoundingIfNeeded(bool force)
@@ -396,11 +573,12 @@ public sealed class ZoomBanner : Form
         {
             return;
         }
-        if (!force && _roundedSize == Size)
+        if (!force && _hasAppliedRounding && (_usesDwmRounding || _roundedSize == Size))
         {
             return;
         }
         _usesDwmRounding = TrayMenuChrome.ApplyWindowRounding(this, S(11), Theme.TooltipBorder);
+        _hasAppliedRounding = true;
         _roundedSize = Size;
     }
 
@@ -433,15 +611,13 @@ public sealed class ZoomBanner : Form
             TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
     }
 
-    private void UpdateDimensions()
+    private Size ComputeDimensions()
     {
         var padX = S(14);
         var iconSize = S(15);
         var iconGap = S(8);
         var textW = MeasureSingleLine(_primaryText, _percentFont);
 
-        int nextWidth;
-        int nextHeight;
         if (_showMeter)
         {
             var rowContentW = iconSize + iconGap + textW;
@@ -450,20 +626,12 @@ public sealed class ZoomBanner : Form
                 var badgeW = MeasureSingleLine(_modeBadge, _badgeFont) + S(14);
                 rowContentW += S(10) + badgeW;
             }
-            nextWidth = Math.Clamp(padX * 2 + rowContentW, S(140), S(290));
-            nextHeight = S(50);
+            return new Size(Math.Clamp(padX * 2 + rowContentW, S(140), S(290)), S(50));
         }
         else
         {
             var rowContentW = iconSize + iconGap + textW;
-            nextWidth = Math.Clamp(padX * 2 + rowContentW, S(96), S(290));
-            nextHeight = S(38);
-        }
-
-        var nextSize = new Size(nextWidth, nextHeight);
-        if (Size != nextSize)
-        {
-            Size = nextSize;
+            return new Size(Math.Clamp(padX * 2 + rowContentW, S(96), S(320)), S(38));
         }
     }
 
@@ -536,7 +704,7 @@ public sealed class ZoomBanner : Form
             var startX = groupW <= maxGroupW ? (Width - groupW) / 2 : padX;
 
             var iconRect = new Rectangle(startX, rowTop + (rowH - iconSize) / 2, iconSize, iconSize);
-            Icons.Draw(g, _icon, iconRect, accentInk, 1.55f);
+            Icons.Draw(g, _icon, iconRect, _mutedIcon ? Theme.TextMuted : accentInk, 1.55f);
 
             var textX = iconRect.Right + iconGap;
             var textRect = new Rectangle(textX, rowTop, Math.Max(1, Width - padX - textX), rowH);
@@ -685,11 +853,19 @@ public sealed class ZoomBanner : Form
             _hideTimer.Dispose();
             _fadeTimer.Stop();
             _fadeTimer.Dispose();
+            _morphTimer.Stop();
+            _morphTimer.Dispose();
             _percentFont.Dispose();
             _badgeFont.Dispose();
         }
         base.Dispose(disposing);
     }
+
+    private static IntPtr GetWindowLongPtrSafe(IntPtr hWnd, int nIndex)
+        => IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    private static IntPtr SetWindowLongPtrSafe(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
+        => IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(
@@ -703,4 +879,22 @@ public sealed class ZoomBanner : Form
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
 }
