@@ -436,6 +436,10 @@ internal static class ScreenshotProbe
             {
                 window.ShowHudStatusForTest(Strings.Get("DarkPageModeOn"), IconKind.InvertColors);
             }
+            else if (string.Equals(zoomBannerMode, "bookmark", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Get("BookmarkAddedHud"), IconKind.BookmarkFilled);
+            }
             else
             {
                 window.ShowZoomBannerForTest(1.59f, modeBadge: null, IconKind.ZoomIn);

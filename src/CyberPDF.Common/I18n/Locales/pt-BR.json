@@ -156,6 +156,8 @@
   "ToggleBookmark": "Alternar favorito",
   "AddBookmark": "Favoritar esta página",
   "RemoveBookmark": "Remover favorito",
+  "BookmarkAddedHud": "Favorito adicionado",
+  "BookmarkRemovedHud": "Favorito removido",
   "MyBookmarks": "Meus favoritos",
   "DocumentOutline": "Sumário do documento",
   "BookmarkPageLabel": "Página {0}",

@@ -156,6 +156,8 @@
   "ToggleBookmark": "Alternar marcador",
   "AddBookmark": "Marcar esta página",
   "RemoveBookmark": "Quitar marcador",
+  "BookmarkAddedHud": "Marcador añadido",
+  "BookmarkRemovedHud": "Marcador quitado",
   "MyBookmarks": "Mis marcadores",
   "DocumentOutline": "Índice del documento",
   "BookmarkPageLabel": "Página {0}",

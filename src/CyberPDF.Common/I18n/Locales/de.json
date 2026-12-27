@@ -156,6 +156,8 @@
   "ToggleBookmark": "Lesezeichen umschalten",
   "AddBookmark": "Diese Seite als Lesezeichen",
   "RemoveBookmark": "Lesezeichen entfernen",
+  "BookmarkAddedHud": "Lesezeichen hinzugefügt",
+  "BookmarkRemovedHud": "Lesezeichen entfernt",
   "MyBookmarks": "Meine Lesezeichen",
   "DocumentOutline": "Dokumentgliederung",
   "BookmarkPageLabel": "Seite {0}",

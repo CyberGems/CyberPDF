@@ -420,6 +420,20 @@ public sealed class ZoomSliderTests
                     Assert.False(zoomBanner.ShowsMeter);
                     Assert.Equal(Common.I18n.Strings.Get("DarkPageModeOff"), zoomBanner.DisplayText);
 
+                    // Bookmark toggle displays added/removed HUD confirmation pills.
+                    var toggleBookmarkMethod = typeof(MainWindow).GetMethod("ToggleCurrentPageBookmark", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    toggleBookmarkMethod.Invoke(window, null);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Common.I18n.Strings.Get("BookmarkAddedHud"), zoomBanner.DisplayText);
+
+                    toggleBookmarkMethod.Invoke(window, null);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Common.I18n.Strings.Get("BookmarkRemovedHud"), zoomBanner.DisplayText);
+
                     window.BeginZoomEditForTest();
                     zoomEdit.Text = "250%";
                     window.EndZoomEditForTest(commit: false);
@@ -488,7 +502,32 @@ public sealed class ZoomSliderTests
                 Assert.True(banner.ShowsMeter);
                 Assert.Null(banner.ModeBadge);
                 Assert.Equal("159%", banner.DisplayText);
-                Assert.True(banner.Width <= fitWidth);
+                Assert.Equal(fitWidth, banner.Width);
+
+                // Fixed zoom card width across all percentages and badges (no jumping while dragging).
+                banner.ShowZoom(0.10f, null, IconKind.ZoomOut, holdOpen: true);
+                Assert.Equal(fitWidth, banner.Width);
+                banner.ShowZoom(1.00f, Common.I18n.Strings.Get("ZoomReset"), IconKind.ZoomIn, holdOpen: true);
+                Assert.Equal(fitWidth, banner.Width);
+                banner.ShowZoom(1.35f, Common.I18n.Strings.Get("FitWidth"), IconKind.FitWidth, holdOpen: true);
+                Assert.Equal(fitWidth, banner.Width);
+                banner.ShowZoom(8.00f, null, IconKind.ZoomIn, holdOpen: true);
+                Assert.Equal(fitWidth, banner.Width);
+
+                // Fade-in (~90 ms) runs when appearing from hidden without holdOpen.
+                banner.DismissImmediate();
+                Assert.False(banner.IsActuallyVisible);
+                banner.ShowZoom(1.50f, null, IconKind.ZoomIn, holdOpen: false);
+                Assert.True(banner.IsActuallyVisible);
+                Assert.True(banner.IsFadingIn);
+                var fadeInDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(450);
+                while (banner.IsFadingIn && DateTime.UtcNow < fadeInDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(15);
+                }
+                Assert.False(banner.IsFadingIn);
+                Assert.Equal(1.0, banner.CurrentOpacity, precision: 3);
 
                 // Verify smooth size morph between metered and compact HUD modes.
                 banner.ShowZoom(1.35f, "Fit width", IconKind.FitWidth, holdOpen: false);
@@ -541,6 +580,22 @@ public sealed class ZoomSliderTests
                     }
 
                     banner.ShowStatus("Dark page · Off", IconKind.InvertColors, holdOpen: true, mutedIcon: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
+                    banner.ShowStatus(Common.I18n.Strings.Get("BookmarkAddedHud"), IconKind.BookmarkFilled, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
+                    banner.ShowStatus("Copied 42 characters", IconKind.Copy, holdOpen: true);
                     using (var bBmp = new Bitmap(banner.Width, banner.Height))
                     using (var g = Graphics.FromImage(bBmp))
                     {
@@ -635,6 +690,13 @@ public sealed class ZoomSliderTests
                 Application.DoEvents();
 
                 Assert.True(zoomBanner.IsActuallyVisible);
+                var reactivateFadeIn = DateTime.UtcNow + TimeSpan.FromMilliseconds(450);
+                while (zoomBanner.IsFadingIn && DateTime.UtcNow < reactivateFadeIn)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(15);
+                }
+                Assert.False(zoomBanner.IsFadingIn);
                 Assert.Equal(1.0, zoomBanner.CurrentOpacity, precision: 3);
                 Assert.True(GetLayeredWindowAttributes(zoomBanner.Handle, out _, out var alpha, out _));
                 Assert.Equal((byte)255, alpha);
