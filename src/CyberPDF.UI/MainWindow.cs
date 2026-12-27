@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Form
     private const string SettingsShortcut = "Ctrl+,";
     private const int TitleBarHeight = 34;
     private const int ToolbarHeight = 44;
-    private const int StatusBarHeight = 28;
+    private const int StatusBarHeight = 30;
 
     private readonly PdfEngine _engine;
     private readonly AppSettings _settings;
@@ -56,6 +56,8 @@ public sealed partial class MainWindow : Form
     private readonly Label _pageLabel = new();
     private readonly UndoableTextBox _pageJumpField = new();
     private readonly Label _zoomLabel = new();
+    private readonly BufferedPanel _zoomCluster = new();
+    private readonly ZoomSlider _zoomSlider = new();
     private readonly SingleLineTitleLabel _titleLabel = new();
     private readonly ToolButton _openButton = new();
     private readonly ToolButton _zoomOutButton = new();
@@ -459,8 +461,6 @@ public sealed partial class MainWindow : Form
         AddToolbarButton(_openButton, () => new ContextMenuItem(Strings.Get("Open"), OpenFile, IconKind.Open, true) { InputGestureText = "Ctrl+O" });
         AddToolbarButton(_sidePanelButton, () => new ContextMenuItem(Strings.Get("ToggleSidePanel"), ToggleSidePanel, _sidePanel.Visible ? IconKind.Check : IconKind.SidePanel, _sidePanelButton.Enabled) { InputGestureText = "F4" });
         AddToolbarSeparator();
-        AddToolbarButton(_zoomOutButton, () => new ContextMenuItem(Strings.Get("ZoomOut"), () => ChangeZoom(1 / 1.25f), IconKind.ZoomOut, _zoomOutButton.Enabled) { InputGestureText = "Ctrl+-" });
-        AddToolbarButton(_zoomInButton, () => new ContextMenuItem(Strings.Get("ZoomIn"), () => ChangeZoom(1.25f), IconKind.ZoomIn, _zoomInButton.Enabled) { InputGestureText = "Ctrl++" });
         AddToolbarButton(_fitWidthButton, () => new ContextMenuItem(Strings.Get("FitWidth"), FitWidth, _fitWidthButton.IsActive ? IconKind.Check : IconKind.FitWidth, _fitWidthButton.Enabled) { InputGestureText = "Alt+W" });
         AddToolbarButton(_fitPageButton, () => new ContextMenuItem(Strings.Get("FitPage"), FitPage, _fitPageButton.IsActive ? IconKind.Check : IconKind.FitPage, _fitPageButton.Enabled) { InputGestureText = "Alt+P" });
         AddToolbarButton(_viewModeButton, () => new ContextMenuItem(Strings.Get("ViewMode"), null, _viewModeButton.Icon, _viewModeButton.Enabled, children: BuildViewModeMenuItems()));
@@ -832,11 +832,42 @@ public sealed partial class MainWindow : Form
         _pageJumpField.KeyDown += OnPageJumpKeyDown;
         _pageJumpField.LostFocus += (_, _) => EndPageJump(commit: false);
 
+        _zoomCluster.Dock = DockStyle.Right;
+        _zoomCluster.BackColor = Theme.Surface;
+
+        _zoomOutButton.Dock = DockStyle.None;
+        _zoomOutButton.CornerRadius = 4;
+        _zoomOutButton.BackColor = Theme.Surface;
+        _zoomOutButton.AccessibleName = Strings.Get("ZoomOut");
+
+        _zoomInButton.Dock = DockStyle.None;
+        _zoomInButton.CornerRadius = 4;
+        _zoomInButton.BackColor = Theme.Surface;
+        _zoomInButton.AccessibleName = Strings.Get("ZoomIn");
+
+        _zoomSlider.BackColor = Theme.Surface;
+        _zoomSlider.AccessibleName = Strings.Get("ZoomSlider");
+        _zoomSlider.Enabled = false;
+        _zoomSlider.ZoomPreviewChanged += (_, z) =>
+        {
+            if (_document is not null && !_showingStartTab)
+            {
+                _zoomLabel.Text = Strings.Format("ZoomPercent", (int)Math.Round(z * 100));
+            }
+        };
+        _zoomSlider.ZoomCommitted += (_, z) =>
+        {
+            if (_document is not null && !_showingStartTab)
+            {
+                _fitPageActive = false;
+                ApplyZoom(z);
+            }
+        };
+
         _zoomLabel.AutoSize = false;
-        _zoomLabel.Dock = DockStyle.Right;
-        _zoomLabel.Width = 90;
+        _zoomLabel.Dock = DockStyle.None;
         _zoomLabel.TextAlign = ContentAlignment.MiddleRight;
-        _zoomLabel.Padding = new Padding(0, 0, 14, 0);
+        _zoomLabel.Padding = new Padding(0, 0, 10, 0);
         _zoomLabel.ForeColor = Theme.TextMuted;
         _zoomLabel.BackColor = Theme.Surface;
         _zoomLabel.MouseClick += (_, e) =>
@@ -855,12 +886,46 @@ public sealed partial class MainWindow : Form
             }
         };
 
+        _zoomCluster.Controls.Add(_zoomOutButton);
+        _zoomCluster.Controls.Add(_zoomSlider);
+        _zoomCluster.Controls.Add(_zoomInButton);
+        _zoomCluster.Controls.Add(_zoomLabel);
+        LayoutZoomCluster(DeviceDpi > 0 ? DeviceDpi / 96f : 1f);
+
         // Dock.Left places the last-added control at the far left edge.
-        _statusBar.Controls.Add(_zoomLabel);
+        _statusBar.Controls.Add(_zoomCluster);
         _statusBar.Controls.Add(_nextPageButton);
         _statusBar.Controls.Add(_pageLabel);
         _statusBar.Controls.Add(_prevPageButton);
         _statusBar.Controls.Add(_pageJumpField);
+    }
+
+    private void LayoutZoomCluster(float scale)
+    {
+        int S(int px) => Math.Max(1, (int)Math.Round(px * scale));
+
+        var barH = Math.Max(S(24), _statusBar.Height - 1);
+        var btnSize = S(24);
+        var btnY = Math.Max(0, (barH - btnSize) / 2);
+        var sliderW = S(108);
+        var sliderH = Math.Max(S(20), barH - 2);
+        var sliderY = Math.Max(0, (barH - sliderH) / 2);
+        var labelW = S(54);
+        var gap = S(4);
+        var x = S(4);
+
+        _zoomOutButton.Bounds = new Rectangle(x, btnY, btnSize, btnSize);
+        x += btnSize + gap;
+        _zoomSlider.ScaleFactor = scale;
+        _zoomSlider.Bounds = new Rectangle(x, sliderY, sliderW, sliderH);
+        x += sliderW + gap;
+        _zoomInButton.Bounds = new Rectangle(x, btnY, btnSize, btnSize);
+        x += btnSize + S(2);
+        _zoomLabel.Padding = new Padding(0, 0, S(10), 0);
+        _zoomLabel.Bounds = new Rectangle(x, 0, labelW, barH);
+        x += labelW;
+
+        _zoomCluster.Width = x;
     }
 
     /// <summary>
@@ -1386,6 +1451,7 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_prevPageButton, () => Strings.Get("PreviousPage"), null);
         _toolTip.Attach(_nextPageButton, () => Strings.Get("NextPage"), null);
         _toolTip.Attach(_pageLabel, () => Strings.Get("GoToPage"), () => "Ctrl+G");
+        _toolTip.Attach(_zoomSlider, () => Strings.Get("ZoomSlider"), null);
         _toolTip.Attach(_zoomLabel, () => Strings.Get("ZoomLevel"), null);
         _toolTip.Attach(_searchButton, () => Strings.Get("Search"), () => "Ctrl+F");
         _toolTip.Attach(_mergeButton, () => Strings.Get("MergeDocuments"), null);
@@ -4661,6 +4727,7 @@ public sealed partial class MainWindow : Form
         // the English enum name ConfigureButton leaves behind.
         _zoomOutButton.AccessibleName = Strings.Get("ZoomOut");
         _zoomInButton.AccessibleName = Strings.Get("ZoomIn");
+        _zoomSlider.AccessibleName = Strings.Get("ZoomSlider");
         _fitWidthButton.AccessibleName = Strings.Get("FitWidth");
         _fitPageButton.AccessibleName = Strings.Get("FitPage");
         _rotateLeftButton.AccessibleName = Strings.Get("RotateLeft");
@@ -4732,6 +4799,13 @@ public sealed partial class MainWindow : Form
         _contentHost.BackColor = Theme.Canvas;
         _pageLabel.BackColor = Theme.Surface;
         _pageLabel.ForeColor = Theme.TextMuted;
+        _zoomCluster.BackColor = Theme.Surface;
+        _zoomOutButton.BackColor = Theme.Surface;
+        _zoomInButton.BackColor = Theme.Surface;
+        _zoomSlider.BackColor = Theme.Surface;
+        _zoomSlider.Invalidate();
+        _zoomOutButton.Invalidate();
+        _zoomInButton.Invalidate();
         _zoomLabel.BackColor = Theme.Surface;
         _zoomLabel.ForeColor = Theme.TextMuted;
         _prevPageButton.BackColor = Theme.Surface;
@@ -4858,6 +4932,8 @@ public sealed partial class MainWindow : Form
             _pageLabel.Width = ComputePageLabelWidth();
             _zoomLabel.Text = string.Empty;
             _zoomLabel.Cursor = Cursors.Hand;
+            _zoomSlider.SetZoom(1f);
+            _zoomSlider.Enabled = false;
             _prevPageButton.Enabled = false;
             _nextPageButton.Enabled = false;
             InvalidateTitleBar();
@@ -4869,6 +4945,8 @@ public sealed partial class MainWindow : Form
         _pageLabel.Cursor = Cursors.Hand;
         _zoomLabel.Text = Strings.Format("ZoomPercent", (int)Math.Round(_viewer.Zoom * 100));
         _zoomLabel.Cursor = Cursors.Hand;
+        _zoomSlider.SetZoom(_viewer.Zoom);
+        _zoomSlider.Enabled = true;
         _prevPageButton.Enabled = page > 1;
         _nextPageButton.Enabled = page < _document.PageCount;
         _pageLabel.Width = ComputePageLabelWidth();
@@ -4880,6 +4958,7 @@ public sealed partial class MainWindow : Form
         var hasDocument = _document is not null && !_showingStartTab;
         _zoomInButton.Enabled = hasDocument;
         _zoomOutButton.Enabled = hasDocument;
+        _zoomSlider.Enabled = hasDocument;
         _fitWidthButton.Enabled = hasDocument;
         _fitPageButton.Enabled = hasDocument;
         _viewModeButton.Enabled = hasDocument;
@@ -5587,6 +5666,7 @@ public sealed partial class MainWindow : Form
         _statusBar.Height = (int)Math.Round(StatusBarHeight * scale);
         _prevPageButton.Width = (int)Math.Round(28 * scale);
         _nextPageButton.Width = (int)Math.Round(28 * scale);
+        LayoutZoomCluster(scale);
         LayoutSearchPill();
         _sidePanelHandle.ApplyScale(scale);
         PositionSidePanelHandle();

@@ -106,6 +106,119 @@ public static class PdfPageRangeParser
             Error: PdfPageRangeError.None);
     }
 
+    /// <summary>
+    /// Returns the sorted complement of <paramref name="raw"/> inside <c>1..pageCount</c>,
+    /// formatted as compact ranges (for example <c>"2"</c> in a 6-page document becomes
+    /// <c>"1, 3-6"</c>). Returns an empty string when the input is empty, invalid, or
+    /// already covers every page.
+    /// </summary>
+    public static string InvertRange(string? raw, int pageCount)
+    {
+        if (pageCount <= 0 || string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        var parsed = Parse(raw, pageCount);
+        if (!parsed.IsValid || parsed.IsAllPages || string.IsNullOrWhiteSpace(parsed.NormalizedRange))
+        {
+            return string.Empty;
+        }
+
+        var selected = new HashSet<int>();
+        foreach (var token in parsed.NormalizedRange.Split(','))
+        {
+            var dashIndex = token.IndexOf('-');
+            if (dashIndex < 0)
+            {
+                if (int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var page))
+                {
+                    selected.Add(page);
+                }
+            }
+            else
+            {
+                if (int.TryParse(token[..dashIndex], NumberStyles.None, CultureInfo.InvariantCulture, out var start)
+                    && int.TryParse(token[(dashIndex + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var end))
+                {
+                    for (var p = start; p <= end; p++)
+                    {
+                        selected.Add(p);
+                    }
+                }
+            }
+        }
+
+        var complement = new List<int>(Math.Max(0, pageCount - selected.Count));
+        for (var p = 1; p <= pageCount; p++)
+        {
+            if (!selected.Contains(p))
+            {
+                complement.Add(p);
+            }
+        }
+        return FormatCompactRanges(complement);
+    }
+
+    /// <summary>
+    /// Sorts distinct positive page numbers and collapses consecutive runs of length
+    /// 2 or more into <c>start-end</c>, separated by <c>", "</c>.
+    /// </summary>
+    public static string FormatCompactRanges(IEnumerable<int> pages)
+    {
+        var sorted = pages.Where(p => p >= 1).Distinct().Order().ToList();
+        if (sorted.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        var runStart = sorted[0];
+        var runEnd = sorted[0];
+        for (var i = 1; i < sorted.Count; i++)
+        {
+            if (sorted[i] == runEnd + 1)
+            {
+                runEnd = sorted[i];
+                continue;
+            }
+            parts.Add(FormatRun(runStart, runEnd));
+            runStart = runEnd = sorted[i];
+        }
+        parts.Add(FormatRun(runStart, runEnd));
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Formats a normalized comma-separated range for compact UI previews, adding
+    /// spaces after commas and truncating with <c>…</c> beyond <paramref name="maxSegments"/>.
+    /// </summary>
+    public static string FormatPreviewSummary(string? normalizedRange, int maxSegments = 6)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedRange) || maxSegments <= 0)
+        {
+            return string.Empty;
+        }
+
+        var segments = normalizedRange.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (segments.Length <= maxSegments)
+        {
+            return string.Join(", ", segments);
+        }
+
+        return string.Join(", ", segments.Take(maxSegments)) + ", …";
+    }
+
+    private static string FormatRun(int start, int end)
+        => start == end
+            ? start.ToString(CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture, $"{start}-{end}");
+
     private static bool TryParsePositivePage(string text, out int page)
     {
         page = 0;

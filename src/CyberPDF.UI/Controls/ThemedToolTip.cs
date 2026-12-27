@@ -374,7 +374,13 @@ public sealed class ThemedToolTip : IDisposable
                 // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT:
                 // topmost without activating or intercepting pointer hover/leave events.
                 parameters.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008 | 0x00000020;
-                parameters.ClassStyle |= CsDropShadow;
+                // Windows 11 DWMWCP_ROUND provides a native DWM shadow. Skipping
+                // CS_DROPSHADOW there avoids spawning a legacy SysShadow HWND that
+                // can cause edge artifacts or transient deactivation on menus.
+                if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                {
+                    parameters.ClassStyle |= CsDropShadow;
+                }
                 return parameters;
             }
         }
@@ -454,10 +460,11 @@ public sealed class ThemedToolTip : IDisposable
 
             BackColor = Theme.TooltipSurface;
 
-            // Show/move strictly with SWP_NOACTIVATE so hovering toolbar or
-            // search buttons never steals focus or triggers placeholder flicker.
-            SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate | SwpShowWindow);
+            // Size and position first (hidden), apply DWM rounding and border
+            // color before first show, then reveal strictly with SWP_NOACTIVATE.
+            SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate);
             _usesDwmRounding = TrayMenuChrome.ApplyWindowRounding(this, cornerRadius, Theme.TooltipBorder);
+            SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0, SwpNoActivate | SwpShowWindow | SwpNoMove | SwpNoSize);
             Invalidate();
         }
 
@@ -581,6 +588,26 @@ public sealed class ThemedToolTip : IDisposable
                 FormatFlags = StringFormatFlags.NoWrap,
             };
             g.DrawString(_shortcut, _chipFont, chipBrush, chipRect, chipFormat);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WmMouseActivate = 0x0021;
+            const int MaNoActivate = 3;
+            const int WmNcHitTest = 0x0084;
+            const int HtTransparent = -1;
+
+            if (m.Msg == WmMouseActivate)
+            {
+                m.Result = new IntPtr(MaNoActivate);
+                return;
+            }
+            if (m.Msg == WmNcHitTest)
+            {
+                m.Result = new IntPtr(HtTransparent);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         private const uint SwpNoSize = 0x0001;

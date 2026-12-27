@@ -382,7 +382,24 @@ public sealed class ExtractPagesAndToolTipTests
                     multi.SelectPresetForTest(ExtractRangePreset.All);
                     Assert.Equal("1-6", multi.SelectedRange);
                     Assert.True(multi.IsPresetActiveForTest(ExtractRangePreset.All));
+                    Assert.False(multi.IsInvertPresetEnabledForTest);
 
+                    multi.RangeTextForTest = "2";
+                    Assert.True(multi.IsInvertPresetEnabledForTest);
+                    multi.InvertSelectionForTest();
+                    Assert.Equal("1,3-6", multi.SelectedRange);
+                    Assert.Contains("5", multi.ValidationTextForTest);
+                    Assert.Contains("6", multi.ValidationTextForTest);
+                    Assert.Contains("1, 3-6", multi.ValidationTextForTest);
+                    Assert.False(multi.IsPresetActiveForTest(ExtractRangePreset.Invert));
+
+                    multi.RangeTextForTest = "invalid";
+                    Assert.False(multi.IsInvertPresetEnabledForTest);
+
+                    multi.RangeTextForTest = "";
+                    Assert.False(multi.IsInvertPresetEnabledForTest);
+
+                    multi.RangeTextForTest = "1, 3, 5";
                     using var bmp = new Bitmap(multi.ClientSize.Width, multi.ClientSize.Height);
                     multi.DrawToBitmap(bmp, multi.ClientRectangle);
                     Assert.True(bmp.Width > 0 && bmp.Height > 0);
@@ -394,6 +411,25 @@ public sealed class ExtractPagesAndToolTipTests
                 Theme.Apply(prevTheme);
             }
         });
+    }
+
+    [Fact]
+    public void PageRangeParserInvertAndPreviewSummaryHandleEdgeCases()
+    {
+        Assert.Equal("1, 3-6", PdfPageRangeParser.InvertRange("2", 6));
+        Assert.Equal("2, 4, 6", PdfPageRangeParser.InvertRange("1, 3, 5", 6));
+        Assert.Equal("4-6", PdfPageRangeParser.InvertRange("1-3, 1-2", 6));
+        Assert.Equal(string.Empty, PdfPageRangeParser.InvertRange("1-6", 6));
+        Assert.Equal(string.Empty, PdfPageRangeParser.InvertRange("", 6));
+        Assert.Equal(string.Empty, PdfPageRangeParser.InvertRange("2-99", 6));
+        Assert.Equal(string.Empty, PdfPageRangeParser.InvertRange("1", 0));
+
+        Assert.Equal("1, 3-6", PdfPageRangeParser.FormatCompactRanges([6, 4, 1, 5, 3, 3, 0, -2]));
+        Assert.Equal(string.Empty, PdfPageRangeParser.FormatCompactRanges([]));
+
+        Assert.Equal("1-3, 5", PdfPageRangeParser.FormatPreviewSummary("1-3,5"));
+        Assert.Equal("1, 2, 3, 4, 5, 6, …", PdfPageRangeParser.FormatPreviewSummary("1,2,3,4,5,6,7,8"));
+        Assert.Equal(string.Empty, PdfPageRangeParser.FormatPreviewSummary(""));
     }
 
     [Fact]
