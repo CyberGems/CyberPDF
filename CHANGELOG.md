@@ -4,6 +4,42 @@ All notable changes to CyberPDF are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-27
+
+### 🇺🇸 English
+
+- Added PDF merging with custom page ranges and drag-to-reorder rows, page extraction (`Ctrl+E`) with quick presets, **Save page as...**, and grouped Explorer context menu verbs for opening and merging PDFs
+- Added thumbnail drag reordering, per-session Undo/Redo for page edits (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`) and Undo/Redo entries in the thumbnail context menu, with unsaved close confirmation for merged or reordered tabs
+- Added a bottom-anchored zoom HUD with smooth fade and action pills for copy, bookmark, rotate, view mode, dark page, highlight, page edits, save, extract and merge, plus a footer zoom slider with a live drag bubble, fit-mode indicator, inline custom zoom entry and symmetric export menus
+- Added a searchable Settings header (`Ctrl+F`) with grouped results and keyboard navigation, section intros, and a searchable keyboard shortcuts sheet in the Help menu
+- Migrated first-run onboarding to the compact three-step Quick setup standard with dimmed modal backdrops, shorter labels and corrected localized guidance
+- Redesigned Settings, About and modal dialogs with a unified theme and accent tint picker including the Silver preset, adaptive branding, higher-contrast icons, shared key-hint badges, and persisted window state
+- Elevated the tray menu with the official CyberGems logo, the suite app catalog from `suite.json`, faster flyouts, a tray-pinned tip anchored to the tray display, and an in-app Help flyout aligned with the suite
+- Added a responsive toolbar overflow menu, repeat-click toggles for the overflow and More menus, Lucide icons, refined tooltip borders, title truncation and a sidebar handle
+- Smoothed tab and Settings scrolling with direct wheel handling, an unsaved dot on merge tabs, persisted merge dialog preferences, refined inactive tab styling and themed context menus
+- Removed composited redraw hacks to stop maximize flicker, fixed About backdrop clicks and minimized restore, and confirmed when closing unsaved merged or reordered tabs
+- Made language switching reapply immediately to every open surface and clear translated hover caches, with corrected onboarding text and localized tooltips for merge dialog actions
+- Required a valid SHA-256 digest for update packages before installation, and hardened the release workflow with pinned actions, build provenance attestation and an SBOM
+- Placed a single `<ProductName>.lnk` shortcut at the root of Programs and removed the legacy CyberPDF folder on install or uninstall
+- Clarified update and download privacy wording, grouped bilingual release highlights by category in the release template and notes, and added a donation link
+
+### 🇪🇸 Español
+
+- Añadida la fusión de PDF con rangos de páginas personalizados y reordenación arrastrando filas, la extracción de páginas (`Ctrl+E`) con preajustes rápidos, **Guardar página como...** y entradas agrupadas en el menú contextual del Explorador para abrir y fusionar PDF
+- Añadida la reordenación de páginas arrastrando miniaturas, Deshacer/Rehacer por sesión para ediciones de páginas (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`) y entradas de Deshacer/Rehacer en el menú contextual de miniaturas, con confirmación al cerrar pestañas fusionadas o reordenadas sin guardar
+- Añadido un HUD de zoom anclado abajo con fundido suave y píldoras para copiar, marcar, rotar, cambiar vista, página oscura, resaltar, editar páginas, guardar, extraer y fusionar, junto a un deslizador de zoom en la barra de pie con burbuja en vivo al arrastrar, indicador de modo de ajuste, entrada de zoom personalizada en línea y menús de exportación simétricos
+- Añadida una búsqueda en la cabecera de Ajustes (`Ctrl+F`) con resultados agrupados y navegación por teclado, introducciones por sección y una hoja de atajos de teclado buscable en el menú Ayuda
+- Migrada la configuración inicial al estándar de Configuración rápida de tres pasos compactos con fondos modales atenuados, etiquetas más cortas y textos localizados corregidos
+- Rediseñados Ajustes, Acerca de y los diálogos modales con un selector unificado de tema y tinte de acento que incluye el preajuste Plata, branding adaptativo, iconos de mayor contraste, insignias de teclas compartidas y estado de ventana recordado
+- Renovado el menú de bandeja con el logo oficial de CyberGems, el catálogo de apps de la suite desde `suite.json`, flyouts más rápidos, un consejo anclado al monitor de la bandeja y un flyout de Ayuda alineado con la suite
+- Añadido un menú de desbordamiento adaptable en la barra de herramientas, alternancia de los menús de desbordamiento y Más con clics repetidos, iconos Lucide, bordes de tooltips refinados, truncado de títulos y un tirador lateral
+- Suavizado el desplazamiento de pestañas y Ajustes con rueda directa, punto de cambios sin guardar en pestañas fusionadas, preferencias del diálogo de fusión recordadas, estilo refinado de pestañas inactivas y menús contextuales temáticos
+- Eliminados los trucos de repintado compuesto que causaban parpadeo al maximizar, corregidos el cierre de Acerca de al hacer clic en el fondo y la restauración desde minimizado, y añadida la confirmación al cerrar pestañas fusionadas o reordenadas sin guardar
+- Hecho que el cambio de idioma se aplique de inmediato a todas las ventanas abiertas y limpie las cachés de textos traducidos, con textos de configuración rápida corregidos y tooltips localizados para las acciones de fusión
+- Exigido un digest SHA-256 válido en los paquetes de actualización antes de ofrecer su instalación, y endurecido el flujo de publicación con acciones fijadas por SHA, acreditación de procedencia y un SBOM
+- Colocado un único acceso directo `<ProductName>.lnk` en la raíz de Programas y eliminada la carpeta antigua de CyberPDF al instalar o desinstalar
+- Aclarados los textos de privacidad sobre actualizaciones y descargas, agrupadas las novedades bilingües por categoría en la plantilla y las notas del release, y añadido un enlace de donación
+
 ## [0.4.0] - 2026-12-09
 
 ### 🇺🇸 English
