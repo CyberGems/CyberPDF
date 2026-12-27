@@ -400,5 +400,6 @@
   "ExtractPresetEven": "Paires",
   "ExtractPresetAll": "Toutes",
   "ExtractPresetInvert": "Inverser",
-  "ZoomSlider": "Curseur de zoom"
+  "ZoomSlider": "Curseur de zoom",
+  "ZoomCustom": "Zoom personnalisé..."
 }

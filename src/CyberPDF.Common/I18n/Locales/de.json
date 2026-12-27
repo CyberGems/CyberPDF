@@ -400,5 +400,6 @@
   "ExtractPresetEven": "Gerade",
   "ExtractPresetAll": "Alle",
   "ExtractPresetInvert": "Umkehren",
-  "ZoomSlider": "Zoom-Schieberegler"
+  "ZoomSlider": "Zoom-Schieberegler",
+  "ZoomCustom": "Benutzerdefinierter Zoom..."
 }

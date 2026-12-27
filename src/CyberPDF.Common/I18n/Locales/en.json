@@ -400,5 +400,6 @@
   "ExtractPresetEven": "Even",
   "ExtractPresetAll": "All",
   "ExtractPresetInvert": "Invert",
-  "ZoomSlider": "Zoom slider"
+  "ZoomSlider": "Zoom slider",
+  "ZoomCustom": "Custom zoom..."
 }

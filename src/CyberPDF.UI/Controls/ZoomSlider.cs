@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using CyberPDF.UI.Theming;
 
 namespace CyberPDF.UI.Controls;
@@ -143,6 +144,46 @@ public sealed class ZoomSlider : Control
             : Math.Pow(MaxZoom, (t - 0.5) * 2.0);
         var rounded = MathF.Round((float)raw, 2);
         return Math.Clamp(rounded, MinZoom, MaxZoom);
+    }
+
+    /// <summary>
+    /// Parses a user-entered zoom percentage such as <c>"135"</c>, <c>"135%"</c>,
+    /// or <c>"135,5%"</c> into a clamped zoom factor (<c>0.10..8.00</c>).
+    /// </summary>
+    public static bool TryParseZoomPercent(string? raw, out float zoom)
+    {
+        zoom = DefaultZoom;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var cleaned = raw.Trim();
+        if (cleaned.EndsWith('%'))
+        {
+            cleaned = cleaned[..^1].Trim();
+        }
+        if (cleaned.Length == 0)
+        {
+            return false;
+        }
+
+        var firstComma = cleaned.IndexOf(',');
+        if (firstComma >= 0 && cleaned.IndexOf(',', firstComma + 1) < 0 && !cleaned.Contains('.'))
+        {
+            cleaned = cleaned.Replace(',', '.');
+        }
+
+        if (!float.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
+            || float.IsNaN(percent)
+            || float.IsInfinity(percent)
+            || percent <= 0f)
+        {
+            return false;
+        }
+
+        zoom = Math.Clamp(MathF.Round(percent / 100f, 2), MinZoom, MaxZoom);
+        return true;
     }
 
     internal void ApplyKeyForTest(Keys key) => HandleSliderKey(key);

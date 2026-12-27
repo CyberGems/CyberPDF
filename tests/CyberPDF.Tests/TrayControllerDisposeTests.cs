@@ -148,57 +148,99 @@ public sealed class TrayControllerDisposeTests
                     onCheckUpdates: () => { },
                     onExit: () => { });
 
+                var deactivatedByInProcessPopup = false;
+                var watchingTooltipSequence = false;
+                var sequenceCompleted = false;
+                var visibleDuringShow = false;
+                var tooltipVisibleDuringShow = false;
+                var visibleAfterHide = false;
+                var tooltipHandle = IntPtr.Zero;
+                var exStyle = 0L;
+                var mouseActivateResult = 0;
+                var ncHitTestResult = 0;
+
                 controller.ShowContextMenuForTest();
                 var menu = controller.ActiveTrayFormForTest;
                 Assert.NotNull(menu);
-
-                var deactivated = false;
-                var deactivatedDuringTooltipSequence = false;
-                var visibleDuringShow = false;
-                var visibleAfterHide = false;
-                menu!.Deactivate += (_, _) => deactivated = true;
-
-                using var timer = new System.Windows.Forms.Timer { Interval = 50 };
-                var stage = 0;
-                timer.Tick += (_, _) =>
+                // Ignore external OS foreground loss (ActiveForm == null) while
+                // keeping full deactivation detection if any in-process popup
+                // (like the tooltip window) ever steals activation.
+                menu!.SuppressExternalDeactivateForTest = true;
+                menu.Deactivate += (_, _) =>
                 {
-                    stage++;
-                    if (stage == 1)
+                    if (watchingTooltipSequence
+                        && Form.ActiveForm is not null
+                        && !ReferenceEquals(Form.ActiveForm, menu))
                     {
-                        menu.TriggerRecentTooltipForTest();
-                        Application.DoEvents();
-                        visibleDuringShow = menu.Visible && controller.ActiveTrayFormForTest is not null;
-                    }
-                    else if (stage == 2)
-                    {
-                        menu.TriggerHeaderTooltipForTest();
-                        Application.DoEvents();
-                        visibleDuringShow = visibleDuringShow && menu.Visible && controller.ActiveTrayFormForTest is not null;
-                    }
-                    else if (stage == 3)
-                    {
-                        menu.DismissTooltipForTest();
-                        Application.DoEvents();
-                        visibleAfterHide = menu.Visible && controller.ActiveTrayFormForTest is not null;
-                    }
-                    else
-                    {
-                        timer.Stop();
-                        // The cleanup close itself deactivates the menu, so freeze
-                        // the verdict before DismissAll: what this test guards is
-                        // deactivation during the tooltip sequence, not during close.
-                        deactivatedDuringTooltipSequence = deactivated;
-                        menu.DismissAll();
+                        deactivatedByInProcessPopup = true;
                     }
                 };
-                menu.Activate();
-                timer.Start();
+
+                void RunSequence()
+                {
+                    if (menu.IsDisposed || !menu.Visible)
+                    {
+                        return;
+                    }
+
+                    // Drain the initial WM_MOUSEMOVE / show messages queued by
+                    // PresentAtCursor before showing tooltips, so a stray mouse-move
+                    // outside any row cannot dismiss the tooltip right after trigger.
+                    Application.DoEvents();
+                    if (menu.IsDisposed || !menu.Visible)
+                    {
+                        return;
+                    }
+
+                    watchingTooltipSequence = true;
+
+                    menu.TriggerRecentTooltipForTest();
+                    tooltipVisibleDuringShow = menu.IsTooltipVisibleForTest;
+                    tooltipHandle = menu.TooltipHandleForTest;
+                    if (tooltipHandle != IntPtr.Zero)
+                    {
+                        // Capture Win32 window style and hit-test/activation responses
+                        // while the tooltip HWND is still alive (DismissAll disposes it).
+                        exStyle = GetWindowLongPtrCompat(tooltipHandle, GwlExStyle).ToInt64();
+                        mouseActivateResult = SendMessagePtr(tooltipHandle, WmMouseActivate, IntPtr.Zero, IntPtr.Zero).ToInt32();
+                        ncHitTestResult = SendMessagePtr(tooltipHandle, WmNcHitTest, IntPtr.Zero, IntPtr.Zero).ToInt32();
+                    }
+                    Application.DoEvents();
+                    visibleDuringShow = menu.Visible
+                        && controller.ActiveTrayFormForTest is not null;
+
+                    menu.TriggerHeaderTooltipForTest();
+                    tooltipVisibleDuringShow = tooltipVisibleDuringShow && menu.IsTooltipVisibleForTest;
+                    Application.DoEvents();
+                    visibleDuringShow = visibleDuringShow
+                        && menu.Visible
+                        && controller.ActiveTrayFormForTest is not null;
+
+                    menu.DismissTooltipForTest();
+                    Application.DoEvents();
+                    visibleAfterHide = menu.Visible
+                        && controller.ActiveTrayFormForTest is not null
+                        && !menu.IsTooltipVisibleForTest;
+
+                    watchingTooltipSequence = false;
+                    sequenceCompleted = true;
+                    menu.DismissAll();
+                }
+
+                menu.BeginInvoke(RunSequence);
                 System.Windows.Forms.Application.Run(menu);
 
                 Assert.False(string.IsNullOrWhiteSpace(Strings.Get("TrayAboutTooltip")));
-                Assert.False(deactivatedDuringTooltipSequence);
+                Assert.True(sequenceCompleted);
+                Assert.False(deactivatedByInProcessPopup);
+                Assert.True(tooltipVisibleDuringShow);
                 Assert.True(visibleDuringShow);
                 Assert.True(visibleAfterHide);
+                Assert.NotEqual(IntPtr.Zero, tooltipHandle);
+                Assert.True((exStyle & WsExNoActivate) != 0);
+                Assert.True((exStyle & WsExTransparent) != 0);
+                Assert.Equal(MaNoActivate, mouseActivateResult);
+                Assert.Equal(HtTransparent, ncHitTestResult);
             }
             finally
             {
@@ -455,6 +497,26 @@ public sealed class TrayControllerDisposeTests
             }
         });
     }
+
+    private const int GwlExStyle = -20;
+    private const long WsExNoActivate = 0x08000000L;
+    private const long WsExTransparent = 0x00000020L;
+    private const int WmMouseActivate = 0x0021;
+    private const int MaNoActivate = 3;
+    private const int WmNcHitTest = 0x0084;
+    private const int HtTransparent = -1;
+
+    private static IntPtr GetWindowLongPtrCompat(IntPtr hWnd, int nIndex)
+        => IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessagePtr(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     private static void RunOnStaThread(Action action)
     {
