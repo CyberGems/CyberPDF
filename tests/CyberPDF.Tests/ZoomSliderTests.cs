@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Rendering;
@@ -908,9 +910,8 @@ public sealed class ZoomSliderTests
         Directory.CreateDirectory(dir);
         try
         {
-            var sourcePdf = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "artifacts", "multipage.pdf"));
-            var pdfPath = Path.Combine(dir, "multipage-copy.pdf");
-            File.Copy(sourcePdf, pdfPath, overwrite: true);
+            var pdfPath = Path.Combine(dir, "two-pages.pdf");
+            WriteValidTwoPagePdf(pdfPath);
 
             RunOnStaThread(() =>
             {
@@ -976,6 +977,38 @@ public sealed class ZoomSliderTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    private static void WriteValidTwoPagePdf(string path)
+    {
+        var objects = new List<string>
+        {
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[4 0 R 6 0 R]/Count 2>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+        };
+        foreach (var text in new[] { "Page One", "Page Two" })
+        {
+            var stream = $"BT /F1 18 Tf 20 120 Td ({text}) Tj ET";
+            var contentObj = objects.Count + 2;
+            objects.Add($"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Resources<</Font<</F1 3 0 R>>>>/Contents {contentObj} 0 R>>");
+            objects.Add($"<</Length {stream.Length}>>stream\n{stream}\nendstream");
+        }
+        var sb = new StringBuilder("%PDF-1.4\n");
+        var offsets = new int[objects.Count];
+        for (var i = 0; i < objects.Count; i++)
+        {
+            offsets[i] = sb.Length;
+            sb.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xrefStart = sb.Length;
+        sb.Append(CultureInfo.InvariantCulture, $"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        foreach (var offset in offsets)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"trailer\n<</Size {objects.Count + 1}/Root 1 0 R>>\nstartxref\n{xrefStart}\n%%EOF\n");
+        File.WriteAllBytes(path, Encoding.Latin1.GetBytes(sb.ToString()));
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
