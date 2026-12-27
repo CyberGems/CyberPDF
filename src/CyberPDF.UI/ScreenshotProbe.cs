@@ -455,6 +455,10 @@ internal static class ScreenshotProbe
             {
                 window.ShowHudStatusForTest(Strings.Format("PageDeletedHud", 2), IconKind.Delete);
             }
+            else if (string.Equals(zoomBannerMode, "tool", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Get("HandToolHud"), IconKind.Hand);
+            }
             else if (string.Equals(zoomBannerMode, "save", StringComparison.OrdinalIgnoreCase))
             {
                 window.ShowHudStatusForTest(Strings.Format("SavedAsStatus", "multipage.pdf").TrimEnd('.'), IconKind.Save);

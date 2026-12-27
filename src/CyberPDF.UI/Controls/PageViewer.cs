@@ -576,6 +576,12 @@ public sealed class PageViewer : Control
     }
 
     /// <summary>
+    /// Returns the zero-based page index under <paramref name="clientPoint"/>, or
+    /// <see langword="null"/> when the point falls on the canvas gutter.
+    /// </summary>
+    public int? PageIndexAt(Point clientPoint) => HitTestPdfPoint(clientPoint)?.PageIndex;
+
+    /// <summary>
     /// Returns the topmost user highlight at <paramref name="clientPoint"/>, or
     /// <see langword="null"/> when no highlight is hit.
     /// </summary>
