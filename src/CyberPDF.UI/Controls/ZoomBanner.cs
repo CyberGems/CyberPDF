@@ -14,6 +14,8 @@ namespace CyberPDF.UI.Controls;
 public sealed class ZoomBanner : Form
 {
     private const int AutoHideMs = 1350;
+    private const int FadeInIntervalMs = 15;
+    private const int FadeInSteps = 6; // ~90 ms ease-out cubic
     private const int FadeIntervalMs = 15;
     private const int FadeAlphaStep = 21; // ~180 ms total fade-out (12 frames)
     private const int MorphIntervalMs = 15;
@@ -43,6 +45,7 @@ public sealed class ZoomBanner : Form
 
     private readonly Form? _owner;
     private readonly System.Windows.Forms.Timer _hideTimer;
+    private readonly System.Windows.Forms.Timer _fadeInTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
     private readonly System.Windows.Forms.Timer _morphTimer;
     private Font _percentFont;
@@ -55,6 +58,9 @@ public sealed class ZoomBanner : Form
     private bool _showMeter = true;
     private bool _mutedIcon;
     private bool _pinnedForDrag;
+    private bool _fadingIn;
+    private int _fadeInStep;
+    private byte _fadeInStartAlpha;
     private bool _fadingOut;
     private bool _isMorphing;
     private int _morphStep;
@@ -100,6 +106,30 @@ public sealed class ZoomBanner : Form
             {
                 StartFadeOut();
             }
+        };
+
+        _fadeInTimer = new System.Windows.Forms.Timer { Interval = FadeInIntervalMs };
+        _fadeInTimer.Tick += (_, _) =>
+        {
+            if (IsDisposed || !_fadingIn)
+            {
+                _fadeInTimer.Stop();
+                _fadingIn = false;
+                return;
+            }
+            _fadeInStep++;
+            if (_fadeInStep >= FadeInSteps)
+            {
+                _fadeInTimer.Stop();
+                _fadingIn = false;
+                SetAlpha(255);
+                return;
+            }
+            var t = Math.Clamp(_fadeInStep / (double)FadeInSteps, 0.0, 1.0);
+            var inv = 1.0 - t;
+            var ease = 1.0 - inv * inv * inv; // ease-out cubic
+            var alpha = (int)Math.Round(_fadeInStartAlpha + (255 - _fadeInStartAlpha) * ease);
+            SetAlpha((byte)Math.Clamp(alpha, 0, 255));
         };
 
         _fadeTimer = new System.Windows.Forms.Timer { Interval = FadeIntervalMs };
@@ -215,6 +245,8 @@ public sealed class ZoomBanner : Form
 
     public bool IsPinnedForDrag => _pinnedForDrag;
 
+    public bool IsFadingIn => _fadingIn;
+
     public bool IsFadingOut => _fadingOut;
 
     public bool IsMorphing => _isMorphing;
@@ -286,6 +318,8 @@ public sealed class ZoomBanner : Form
     {
         _pinnedForDrag = false;
         _hideTimer.Stop();
+        _fadeInTimer.Stop();
+        _fadingIn = false;
         _fadeTimer.Stop();
         _fadingOut = false;
         StopMorph();
@@ -368,7 +402,27 @@ public sealed class ZoomBanner : Form
         var wasVisible = IsActuallyVisible;
         EnsureHandleCreated();
         EnsureOwnerAttached();
-        SetAlpha(255);
+
+        var shouldFadeIn = false;
+        if (holdOpen)
+        {
+            StopFadeIn();
+            SetAlpha(255);
+        }
+        else if (!wasVisible)
+        {
+            StopFadeIn();
+            SetAlpha(0);
+            shouldFadeIn = true;
+        }
+        else if (!_fadingIn && _alpha < 255)
+        {
+            _fadeInStartAlpha = _alpha;
+            _fadeInStep = 0;
+            _fadingIn = true;
+            _fadeInTimer.Stop();
+            _fadeInTimer.Start();
+        }
 
         var nextTarget = ComputeDimensions();
         _targetSize = nextTarget;
@@ -385,6 +439,14 @@ public sealed class ZoomBanner : Form
                 showFlags |= SwpNoZOrder;
             }
             SetWindowPos(Handle, insertAfter, 0, 0, 0, 0, showFlags);
+            if (shouldFadeIn)
+            {
+                _fadeInStartAlpha = 0;
+                _fadeInStep = 0;
+                _fadingIn = true;
+                _fadeInTimer.Stop();
+                _fadeInTimer.Start();
+            }
         }
         else if (!holdOpen && Size != nextTarget)
         {
@@ -420,6 +482,13 @@ public sealed class ZoomBanner : Form
         }
     }
 
+    private void StopFadeIn()
+    {
+        _fadeInTimer.Stop();
+        _fadingIn = false;
+        _fadeInStep = 0;
+    }
+
     private void StopMorph()
     {
         _morphTimer.Stop();
@@ -429,6 +498,7 @@ public sealed class ZoomBanner : Form
 
     private void StartFadeOut()
     {
+        StopFadeIn();
         if (IsDisposed || !IsActuallyVisible)
         {
             _fadeTimer.Stop();
@@ -620,13 +690,22 @@ public sealed class ZoomBanner : Form
 
         if (_showMeter)
         {
-            var rowContentW = iconSize + iconGap + textW;
+            // Keep the zoom card and bottom meter a constant width across all
+            // percentages (10%..800%) and optional mode badges so dragging the
+            // slider never makes the banner jump left or right.
+            var maxPercentW = MeasureSingleLine(Strings.Format("ZoomPercent", 888), _percentFont);
+            var maxBadgeTextW = Math.Max(
+                MeasureSingleLine(Strings.Get("FitWidth"), _badgeFont),
+                Math.Max(
+                    MeasureSingleLine(Strings.Get("FitPage"), _badgeFont),
+                    MeasureSingleLine(Strings.Get("ZoomReset"), _badgeFont)));
             if (_modeBadge is not null)
             {
-                var badgeW = MeasureSingleLine(_modeBadge, _badgeFont) + S(14);
-                rowContentW += S(10) + badgeW;
+                maxBadgeTextW = Math.Max(maxBadgeTextW, MeasureSingleLine(_modeBadge, _badgeFont));
             }
-            return new Size(Math.Clamp(padX * 2 + rowContentW, S(140), S(290)), S(50));
+            var maxBadgeW = maxBadgeTextW + S(14);
+            var rowContentW = iconSize + iconGap + maxPercentW + S(10) + maxBadgeW;
+            return new Size(Math.Clamp(padX * 2 + rowContentW, S(210), S(290)), S(50));
         }
         else
         {
@@ -851,6 +930,8 @@ public sealed class ZoomBanner : Form
         {
             _hideTimer.Stop();
             _hideTimer.Dispose();
+            _fadeInTimer.Stop();
+            _fadeInTimer.Dispose();
             _fadeTimer.Stop();
             _fadeTimer.Dispose();
             _morphTimer.Stop();

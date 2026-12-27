@@ -156,6 +156,8 @@
   "ToggleBookmark": "Basculer le signet",
   "AddBookmark": "Marquer cette page",
   "RemoveBookmark": "Retirer le signet",
+  "BookmarkAddedHud": "Signet ajouté",
+  "BookmarkRemovedHud": "Signet retiré",
   "MyBookmarks": "Mes signets",
   "DocumentOutline": "Plan du document",
   "BookmarkPageLabel": "Page {0}",

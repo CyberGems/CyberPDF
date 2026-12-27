@@ -156,6 +156,8 @@
   "ToggleBookmark": "Attiva/disattiva segnalibro",
   "AddBookmark": "Aggiungi segnalibro a questa pagina",
   "RemoveBookmark": "Rimuovi segnalibro",
+  "BookmarkAddedHud": "Segnalibro aggiunto",
+  "BookmarkRemovedHud": "Segnalibro rimosso",
   "MyBookmarks": "I miei segnalibri",
   "DocumentOutline": "Indice del documento",
   "BookmarkPageLabel": "Pagina {0}",

@@ -3107,7 +3107,8 @@ public sealed partial class MainWindow : Form
         }
 
         var page = _viewer.FirstVisiblePage;
-        if (_currentAnnotations.Bookmarks.RemoveAll(b => b.PageIndex == page) == 0)
+        var added = _currentAnnotations.Bookmarks.RemoveAll(b => b.PageIndex == page) == 0;
+        if (added)
         {
             _currentAnnotations.Bookmarks.Add(new PersonalBookmark
             {
@@ -3121,6 +3122,10 @@ public sealed partial class MainWindow : Form
         PersistCurrentAnnotations();
         _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
         UpdateBookmarkButtonState();
+        ShowHudStatus(
+            added ? Strings.Get("BookmarkAddedHud") : Strings.Get("BookmarkRemovedHud"),
+            added ? IconKind.BookmarkFilled : IconKind.Bookmark,
+            mutedIcon: !added);
     }
 
     private void RemovePersonalBookmark(int pageIndex)
@@ -3240,7 +3245,9 @@ public sealed partial class MainWindow : Form
             // German and Portuguese use the same wording for both. The catalog
             // carries the singular, so the count picks the key and no language
             // branch is involved.
-            UpdateStatus(Strings.Format(text.Length == 1 ? "CopiedCharactersOne" : "CopiedCharacters", text.Length));
+            var copiedMessage = Strings.Format(text.Length == 1 ? "CopiedCharactersOne" : "CopiedCharacters", text.Length);
+            UpdateStatus(copiedMessage);
+            ShowHudStatus(copiedMessage.TrimEnd('.'), IconKind.Copy);
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {

@@ -156,6 +156,8 @@
   "ToggleBookmark": "Toggle bookmark",
   "AddBookmark": "Bookmark this page",
   "RemoveBookmark": "Remove bookmark",
+  "BookmarkAddedHud": "Bookmark added",
+  "BookmarkRemovedHud": "Bookmark removed",
   "MyBookmarks": "My bookmarks",
   "DocumentOutline": "Document outline",
   "BookmarkPageLabel": "Page {0}",
