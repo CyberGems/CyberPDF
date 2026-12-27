@@ -1474,6 +1474,7 @@ public sealed partial class MainWindow : Form
         _viewer.Controls.Add(_searchBar);
         _viewer.Controls.Add(_sidePanelHandle);
         _viewer.SizeChanged += (_, _) => PositionZoomBanner();
+        _hScrollBar.VisibleChanged += (_, _) => PositionZoomBanner();
         LocationChanged += (_, _) => PositionZoomBanner();
         VisibleChanged += (_, _) =>
         {
@@ -2698,22 +2699,19 @@ public sealed partial class MainWindow : Form
         PositionZoomBanner();
     }
 
-    private int ComputeZoomBannerTopOffset()
+    private int ComputeZoomBannerBottomMargin()
     {
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        var margin = (int)Math.Round(14 * scale);
-        return _searchBar.Visible
-            ? _searchBar.Bottom + (int)Math.Round(10 * scale)
-            : margin;
+        return (int)Math.Round(14 * scale);
     }
 
     private void PositionZoomBanner()
     {
-        if (_zoomBanner.IsDisposed || _viewer.ClientSize.Width <= 0)
+        if (_zoomBanner.IsDisposed || _viewer.ClientSize.Width <= 0 || _viewer.ClientSize.Height <= 0)
         {
             return;
         }
-        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
     }
 
     private (string? Badge, IconKind Icon) ResolveZoomBannerMode(float zoom)
@@ -2741,33 +2739,33 @@ public sealed partial class MainWindow : Form
         }
         var (badge, icon) = ResolveZoomBannerMode(zoom);
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
         _zoomBanner.ShowZoom(zoom, badge, icon, holdOpen);
     }
 
-    private void ShowHudStatus(string text, IconKind icon, bool holdOpen = false)
+    private void ShowHudStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false)
     {
         if (_document is null || _showingStartTab || _zoomBanner.IsDisposed)
         {
             return;
         }
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
-        _zoomBanner.ShowStatus(text, icon, holdOpen);
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
+        _zoomBanner.ShowStatus(text, icon, holdOpen, mutedIcon);
     }
 
     internal void ShowZoomBannerForTest(float zoom, string? modeBadge = null, IconKind icon = IconKind.ZoomIn)
     {
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
         _zoomBanner.ShowZoom(zoom, modeBadge, icon, holdOpen: true);
     }
 
-    internal void ShowHudStatusForTest(string text, IconKind icon)
+    internal void ShowHudStatusForTest(string text, IconKind icon, bool mutedIcon = false)
     {
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
-        _zoomBanner.ShowStatus(text, icon, holdOpen: true);
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
+        _zoomBanner.ShowStatus(text, icon, holdOpen: true, mutedIcon: mutedIcon);
     }
 
     internal void CompositeZoomBannerForTest(Bitmap target)
@@ -4732,6 +4730,10 @@ public sealed partial class MainWindow : Form
         _viewer.SetDarkPageMode(!_viewer.DarkPageMode);
         _sidePanel.SetDarkPageMode(_viewer.DarkPageMode);
         UpdateCommandStates();
+        ShowHudStatus(
+            _viewer.DarkPageMode ? Strings.Get("DarkPageModeOn") : Strings.Get("DarkPageModeOff"),
+            IconKind.InvertColors,
+            mutedIcon: !_viewer.DarkPageMode);
     }
 
     private void ShowDocumentProperties()

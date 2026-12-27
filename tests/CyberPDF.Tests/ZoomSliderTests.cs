@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Rendering;
 using CyberPDF.UI;
@@ -385,6 +386,11 @@ public sealed class ZoomSliderTests
                     Assert.True(zoomBanner.ShowsMeter);
                     Assert.Equal(1.35f, zoomBanner.Zoom, precision: 2);
 
+                    var viewer = GetField<Control>(window, "_viewer");
+                    var bottomMargin = (int)Math.Round(14 * (window.DeviceDpi > 0 ? window.DeviceDpi / 96f : 1f));
+                    var expectedBottom = viewer.PointToScreen(new Point(0, viewer.ClientSize.Height)).Y - bottomMargin;
+                    Assert.InRange(Math.Abs(zoomBanner.Bottom - expectedBottom), 0, 2);
+
                     // Rotating and changing view mode reuse the compact HUD pill.
                     var rotateMethod = typeof(MainWindow).GetMethod("Rotate", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     rotateMethod.Invoke(window, [90]);
@@ -399,6 +405,20 @@ public sealed class ZoomSliderTests
                     Assert.True(zoomBanner.IsActuallyVisible);
                     Assert.False(zoomBanner.ShowsMeter);
                     Assert.Equal(Common.I18n.Strings.Get("ViewTwoPages"), zoomBanner.DisplayText);
+
+                    // Dark page mode toggle displays on/off confirmation pills.
+                    var toggleDarkMethod = typeof(MainWindow).GetMethod("ToggleDarkPageMode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    toggleDarkMethod.Invoke(window, null);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Common.I18n.Strings.Get("DarkPageModeOn"), zoomBanner.DisplayText);
+
+                    toggleDarkMethod.Invoke(window, null);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Common.I18n.Strings.Get("DarkPageModeOff"), zoomBanner.DisplayText);
 
                     window.BeginZoomEditForTest();
                     zoomEdit.Text = "250%";
@@ -464,11 +484,24 @@ public sealed class ZoomSliderTests
                 Assert.True(banner.IsFadingOut);
                 banner.ShowZoom(1.59f, null, IconKind.ZoomIn, holdOpen: true);
                 Assert.False(banner.IsFadingOut);
-                Assert.Equal(1.0, banner.Opacity, precision: 3);
+                Assert.Equal(1.0, banner.CurrentOpacity, precision: 3);
                 Assert.True(banner.ShowsMeter);
                 Assert.Null(banner.ModeBadge);
                 Assert.Equal("159%", banner.DisplayText);
                 Assert.True(banner.Width <= fitWidth);
+
+                // Verify smooth size morph between metered and compact HUD modes.
+                banner.ShowZoom(1.35f, "Fit width", IconKind.FitWidth, holdOpen: false);
+                banner.ShowStatus("90°", IconKind.RotateRight, holdOpen: false);
+                Assert.True(banner.IsMorphing);
+                var morphDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(450);
+                while (banner.IsMorphing && DateTime.UtcNow < morphDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(15);
+                }
+                Assert.False(banner.IsMorphing);
+                Assert.Equal(banner.TargetSize, banner.Size);
 
                 // Compact status pill for rotation / view-mode transitions is shorter and meter-free.
                 banner.ShowStatus("90°", IconKind.RotateRight, holdOpen: true);
@@ -507,6 +540,14 @@ public sealed class ZoomSliderTests
                         Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
                     }
 
+                    banner.ShowStatus("Dark page · Off", IconKind.InvertColors, holdOpen: true, mutedIcon: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
                     input.Text = "bad";
                     Assert.False(host.IsValid);
                     using var hErr = new Bitmap(host.Width, host.Height);
@@ -529,6 +570,123 @@ public sealed class ZoomSliderTests
             }
         });
     }
+
+    [Fact]
+    public void ZoomBannerRemainsOwnedAndAboveMainWindowAfterFadeAndReactivation()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-zoom-zorder-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.Combine(dir, "sample.pdf");
+            File.WriteAllText(
+                pdfPath,
+                "%PDF-1.4\n" +
+                "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+                "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+                "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\n" +
+                "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \n" +
+                "trailer<</Size 4/Root 1 0 R>>\nstartxref\n163\n%%EOF\n");
+
+            RunOnStaThread(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.Show();
+                window.OpenDocument(pdfPath);
+                Application.DoEvents();
+
+                var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(25);
+                }
+                Assert.True(window.HasDocument);
+
+                var zoomBanner = GetField<ZoomBanner>(window, "_zoomBanner");
+                var showZoom = typeof(MainWindow).GetMethod("ShowZoomBanner", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                showZoom.Invoke(window, [1.5f, false]);
+                Application.DoEvents();
+                Assert.True(zoomBanner.IsActuallyVisible);
+
+                // Complete a full fade-out cycle.
+                zoomBanner.StartFadeOutForTest();
+                var fadeDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(900);
+                while (zoomBanner.IsActuallyVisible && DateTime.UtcNow < fadeDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(15);
+                }
+                Assert.False(zoomBanner.IsActuallyVisible);
+
+                // Raise MainWindow explicitly before re-opening the HUD.
+                SetWindowPos(window.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002);
+                Application.DoEvents();
+
+                showZoom.Invoke(window, [1.75f, false]);
+                Application.DoEvents();
+
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.Equal(1.0, zoomBanner.CurrentOpacity, precision: 3);
+                Assert.True(GetLayeredWindowAttributes(zoomBanner.Handle, out _, out var alpha, out _));
+                Assert.Equal((byte)255, alpha);
+
+                var ownerHwnd = IntPtr.Size == 8
+                    ? GetWindowLongPtr64(zoomBanner.Handle, -8)
+                    : new IntPtr(GetWindowLong32(zoomBanner.Handle, -8));
+                Assert.Equal(window.Handle, ownerHwnd);
+
+                var bannerZ = -1;
+                var mainZ = -1;
+                var z = 0;
+                EnumWindows((h, _) =>
+                {
+                    if (h == zoomBanner.Handle)
+                    {
+                        bannerZ = z;
+                    }
+                    else if (h == window.Handle)
+                    {
+                        mainZ = z;
+                    }
+                    z++;
+                    return true;
+                }, IntPtr.Zero);
+
+                Assert.True(bannerZ >= 0 && mainZ >= 0 && bannerZ < mainZ,
+                    $"Expected ZoomBanner (z={bannerZ}) strictly above MainWindow (z={mainZ}).");
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLayeredWindowAttributes(IntPtr hWnd, out uint crKey, out byte bAlpha, out uint dwFlags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
     private static T GetField<T>(object target, string name) where T : class
         => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;

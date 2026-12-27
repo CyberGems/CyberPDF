@@ -125,6 +125,8 @@
   "ViewSinglePage": "Single page",
   "ViewTwoPages": "Two pages",
   "DarkPageMode": "Dark page mode",
+  "DarkPageModeOn": "Dark page · On",
+  "DarkPageModeOff": "Dark page · Off",
   "NewTab": "Open another PDF",
   "NewTabTitle": "New tab",
   "Search": "Search",
