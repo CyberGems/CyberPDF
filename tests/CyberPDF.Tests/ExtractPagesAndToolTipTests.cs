@@ -342,4 +342,122 @@ public sealed class ExtractPagesAndToolTipTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ExtractPagesDialogPresetRangesAndChipsWorkAcrossThemes()
+    {
+        Assert.Equal("2", ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.Current, 6, 2));
+        Assert.Equal("1, 3, 5", ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.Odd, 6, 2));
+        Assert.Equal("2, 4, 6", ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.Even, 6, 2));
+        Assert.Equal("1-6", ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.All, 6, 2));
+        Assert.Equal(string.Empty, ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.Even, 1, 1));
+        Assert.Equal("1", ExtractPagesDialog.BuildPresetRange(ExtractRangePreset.All, 1, 1));
+
+        RunOnSta(() =>
+        {
+            var prevLang = Strings.Current;
+            var prevTheme = Theme.CurrentTheme;
+            try
+            {
+                Strings.Current = Languages.English;
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    using var single = new ExtractPagesDialog(pageCount: 1, initialPageZeroBased: 0);
+                    Assert.False(single.IsEvenPresetEnabledForTest);
+                    Assert.True(single.IsPresetActiveForTest(ExtractRangePreset.Current));
+
+                    using var multi = new ExtractPagesDialog(pageCount: 6, initialPageZeroBased: 1);
+                    Assert.True(multi.IsEvenPresetEnabledForTest);
+                    Assert.True(multi.IsPresetActiveForTest(ExtractRangePreset.Current));
+
+                    multi.SelectPresetForTest(ExtractRangePreset.Odd);
+                    Assert.Equal("1,3,5", multi.SelectedRange);
+                    Assert.True(multi.IsPresetActiveForTest(ExtractRangePreset.Odd));
+
+                    multi.SelectPresetForTest(ExtractRangePreset.Even);
+                    Assert.Equal("2,4,6", multi.SelectedRange);
+                    Assert.True(multi.IsPresetActiveForTest(ExtractRangePreset.Even));
+
+                    multi.SelectPresetForTest(ExtractRangePreset.All);
+                    Assert.Equal("1-6", multi.SelectedRange);
+                    Assert.True(multi.IsPresetActiveForTest(ExtractRangePreset.All));
+
+                    using var bmp = new Bitmap(multi.ClientSize.Width, multi.ClientSize.Height);
+                    multi.DrawToBitmap(bmp, multi.ClientRectangle);
+                    Assert.True(bmp.Width > 0 && bmp.Height > 0);
+                }
+            }
+            finally
+            {
+                Strings.Current = prevLang;
+                Theme.Apply(prevTheme);
+            }
+        });
+    }
+
+    [Fact]
+    public void RedesignedMoonGearAndHandIconsRenderCleanly()
+    {
+        foreach (var icon in new[] { IconKind.ThemeDefault, IconKind.Settings, IconKind.Hand })
+        {
+            using var bmp = new Bitmap(48, 48);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                ThemePainter.PrepareHighQuality(g);
+                g.Clear(Color.Transparent);
+                Icons.Draw(g, icon, new Rectangle(4, 4, 40, 40), Color.White, 1.5f);
+            }
+            var pixels = 0;
+            for (var y = 0; y < 48; y++)
+            {
+                for (var x = 0; x < 48; x++)
+                {
+                    if (bmp.GetPixel(x, y).A > 20) pixels++;
+                }
+            }
+            Assert.True(pixels > 80, $"Icon {icon} rendered too few pixels ({pixels})");
+        }
+    }
+
+    [Fact]
+    public void NarrowWindowTitleLabelStaysSingleLineAndReportsTruncation()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-title-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(560, 420),
+                };
+                window.Show();
+                Application.DoEvents();
+
+                var titleLabel = (Label)typeof(MainWindow)
+                    .GetField("_titleLabel", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                titleLabel.Text = "A-Very-Long-CyberGems-Document-Title-With-Extra-Suffix-That-Must-Truncate-Cleanly-On-A-Single-Line-At-Any-DPI.pdf";
+                Application.DoEvents();
+
+                var isTruncated = (bool)titleLabel.GetType().GetProperty("IsTruncated")!.GetValue(titleLabel)!;
+                Assert.True(isTruncated);
+                Assert.Equal(titleLabel.Parent!.Height, titleLabel.Height);
+
+                using var bmp = new Bitmap(Math.Max(1, titleLabel.Width), Math.Max(1, titleLabel.Height));
+                titleLabel.DrawToBitmap(bmp, titleLabel.ClientRectangle);
+                Assert.True(bmp.Width > 0 && bmp.Height > 0);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }
