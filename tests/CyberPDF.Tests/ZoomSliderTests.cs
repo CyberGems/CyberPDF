@@ -1019,16 +1019,25 @@ public sealed class ZoomSliderTests
                 Assert.True(window.HasDocument);
 
                 var thumbItems = window.BuildThumbnailContextMenuItems(1);
+                var thumbExtract = thumbItems.ToList().FindIndex(i => i.Text == Strings.Get("ExtractPages"));
                 var thumbSavePage = thumbItems.ToList().FindIndex(i => i.Text == Strings.Get("SavePageAs"));
                 var thumbSaveDoc = thumbItems.ToList().FindIndex(i => i.Text == Strings.Get("SaveAs"));
-                Assert.True(thumbSavePage >= 0 && thumbSaveDoc == thumbSavePage + 1);
+                Assert.True(thumbExtract >= 0 && thumbSavePage == thumbExtract + 1 && thumbSaveDoc == thumbSavePage + 1);
+                Assert.Equal("Ctrl+E", thumbItems[thumbExtract].InputGestureText);
                 Assert.Equal("Ctrl+S", thumbItems[thumbSaveDoc].InputGestureText);
 
                 var pageItems = window.BuildPageContextMenuItems(new Point(100, 100));
+                var pageExtract = pageItems.ToList().FindIndex(i => i.Text == Strings.Get("ExtractPages"));
                 var pageSavePage = pageItems.ToList().FindIndex(i => i.Text == Strings.Get("SavePageAs"));
                 var pageSaveDoc = pageItems.ToList().FindIndex(i => i.Text == Strings.Get("SaveAs"));
-                Assert.True(pageSavePage >= 0 && pageSaveDoc == pageSavePage + 1);
+                Assert.True(pageExtract >= 0 && pageSavePage == pageExtract + 1 && pageSaveDoc == pageSavePage + 1);
+                Assert.Equal("Ctrl+E", pageItems[pageExtract].InputGestureText);
                 Assert.Equal("Ctrl+S", pageItems[pageSaveDoc].InputGestureText);
+
+                var moreItems = window.BuildMoreMenuItems();
+                var moreExtract = moreItems.ToList().FindIndex(i => i.Text == Strings.Get("ExtractPages"));
+                Assert.True(moreExtract >= 0);
+                Assert.Equal("Ctrl+E", moreItems[moreExtract].InputGestureText);
             });
         }
         finally
@@ -1046,6 +1055,7 @@ public sealed class ZoomSliderTests
         {
             var pdfPath = Path.Combine(dir, "two-pages.pdf");
             var singlePageOut = Path.Combine(dir, "saved-page-2.pdf");
+            var singlePageOpenOut = Path.Combine(dir, "saved-page-1.pdf");
             WriteValidTwoPagePdf(pdfPath);
 
             RunOnStaThread(() =>
@@ -1086,6 +1096,26 @@ public sealed class ZoomSliderTests
                 Assert.True(zoomBanner.IsActuallyVisible);
                 Assert.False(zoomBanner.ShowsMeter);
                 Assert.Contains("saved-page-2.pdf", zoomBanner.DisplayText, StringComparison.OrdinalIgnoreCase);
+
+                var sessionsField = typeof(MainWindow).GetField("_sessions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Assert.Single((System.Collections.ICollection)sessionsField.GetValue(window)!);
+
+                // With OpenSavedPageAfterSave enabled, Save page as... opens the exported PDF in a new tab.
+                var settings = GetField<AppSettings>(window, "_settings");
+                settings.OpenSavedPageAfterSave = true;
+                window.SavePageAsToPathForTest(0, singlePageOpenOut);
+                var openTabDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while ((((System.Collections.ICollection)sessionsField.GetValue(window)!).Count < 2
+                        || !zoomBanner.DisplayText.Contains("saved-page-1.pdf", StringComparison.OrdinalIgnoreCase))
+                    && DateTime.UtcNow < openTabDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                Assert.True(File.Exists(singlePageOpenOut));
+                Assert.Equal(2, ((System.Collections.ICollection)sessionsField.GetValue(window)!).Count);
+                Assert.Contains("saved-page-1.pdf", zoomBanner.DisplayText, StringComparison.OrdinalIgnoreCase);
+                settings.OpenSavedPageAfterSave = false;
 
                 using (var openDone = new ManualResetEventSlim(false))
                 {

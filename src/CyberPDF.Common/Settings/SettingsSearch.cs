@@ -42,6 +42,8 @@ public static class SettingsSearch
             "TitleRestoreSession", "RestoreSessionDesc"),
         new("general.rememberPage", 0, "SettingsNavGeneral",
             "TitleRememberPage", "RememberPagePositionDesc"),
+        new("general.openSavedPage", 0, "SettingsNavGeneral",
+            "TitleOpenSavedPage", "OpenSavedPageDesc"),
         new("general.closeBehavior", 0, "SettingsNavGeneral",
             "CloseBehaviorLabel", "CloseBehaviorDesc",
             OptionKeys: ["CloseBehaviorAsk", "CloseBehaviorTray", "CloseBehaviorQuit"]),

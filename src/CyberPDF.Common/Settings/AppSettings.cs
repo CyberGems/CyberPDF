@@ -179,6 +179,12 @@ public sealed class AppSettings
 
     /// <summary>Whether the Merge PDFs dialog opens the combined file after saving.</summary>
     public bool MergeOpenAfterSave { get; set; } = true;
+
+    /// <summary>Whether the Extract pages dialog opens the extracted file after saving.</summary>
+    public bool ExtractOpenAfterSave { get; set; } = true;
+
+    /// <summary>Whether Save page as... opens the exported single-page PDF in a new tab.</summary>
+    public bool OpenSavedPageAfterSave { get; set; }
 }
 
 /// <summary>Allowed window close actions persisted in settings.</summary>

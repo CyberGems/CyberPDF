@@ -58,6 +58,8 @@
   "TabsCancel": "Annulla",
   "RestoreSessionDesc": "Riapre le dimensioni della finestra e i documenti aperti nella sessione precedente.",
   "RememberPagePositionDesc": "Riapre ogni documento all’ultima pagina, con zoom e rotazione salvati.",
+  "TitleOpenSavedPage": "Apri pagina dopo il salvataggio",
+  "OpenSavedPageDesc": "Apre il PDF esportato in una nuova scheda dopo Salva pagina con nome...",
   "CloseBehaviorDesc": "Scegli cosa succede quando chiudi la finestra.",
   "ThemeDesc": "Passa tra CyberPDF, Grigio e Chiaro",
   "LanguageDesc": "Lingua dell’interfaccia. Per impostazione predefinita segue Windows.",
