@@ -440,6 +440,14 @@ internal static class ScreenshotProbe
             {
                 window.ShowHudStatusForTest(Strings.Get("BookmarkAddedHud"), IconKind.BookmarkFilled);
             }
+            else if (string.Equals(zoomBannerMode, "highlight", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Get("HighlightAddedHud"), IconKind.Highlight);
+            }
+            else if (string.Equals(zoomBannerMode, "save", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Format("SavedAsStatus", "multipage.pdf").TrimEnd('.'), IconKind.Save);
+            }
             else
             {
                 window.ShowZoomBannerForTest(1.59f, modeBadge: null, IconKind.ZoomIn);

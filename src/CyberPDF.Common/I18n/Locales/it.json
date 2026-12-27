@@ -149,6 +149,8 @@
   "CopiedCharactersOne": "Copiato 1 carattere.",
   "Highlight": "Evidenzia",
   "RemoveHighlight": "Rimuovi evidenziazione",
+  "HighlightAddedHud": "Evidenziazione aggiunta",
+  "HighlightRemovedHud": "Evidenziazione rimossa",
   "HighlightYellow": "Giallo",
   "HighlightGreen": "Verde",
   "HighlightBlue": "Blu",

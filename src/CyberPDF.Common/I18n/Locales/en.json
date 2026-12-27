@@ -149,6 +149,8 @@
   "CopiedCharactersOne": "Copied 1 character.",
   "Highlight": "Highlight",
   "RemoveHighlight": "Remove highlight",
+  "HighlightAddedHud": "Highlight added",
+  "HighlightRemovedHud": "Highlight removed",
   "HighlightYellow": "Yellow",
   "HighlightGreen": "Green",
   "HighlightBlue": "Blue",
