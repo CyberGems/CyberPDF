@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Rendering;
@@ -24,6 +26,8 @@ public sealed class ZoomSliderTests
         "BookmarkRemovedHud",
         "HighlightAddedHud",
         "HighlightRemovedHud",
+        "PageUndoneHud",
+        "PageRedoneHud",
         "ViewContinuous",
         "ViewSinglePage",
         "ViewTwoPages",
@@ -636,13 +640,18 @@ public sealed class ZoomSliderTests
                         Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
                     }
 
-                    banner.ShowStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight, holdOpen: true);
-                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
-                    using (var g = Graphics.FromImage(bBmp))
+                    banner.ShowStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight, holdOpen: true, iconColor: Theme.HighlightColor(HighlightColors.Yellow));
+                    Assert.NotNull(banner.CustomIconColor);
+                    foreach (var hlColor in HighlightColors.All)
                     {
+                        banner.ShowStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight, holdOpen: true, iconColor: Theme.HighlightColor(hlColor));
+                        using var bBmp = new Bitmap(banner.Width, banner.Height);
+                        using var g = Graphics.FromImage(bBmp);
                         banner.PaintInto(g);
                         Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
                     }
+                    banner.ShowZoom(1.25f, null, IconKind.ZoomIn, holdOpen: true);
+                    Assert.Null(banner.CustomIconColor);
 
                     banner.ShowStatus(Strings.Format("SavedAsStatus", "report.pdf").TrimEnd('.'), IconKind.Save, holdOpen: true);
                     using (var bBmp = new Bitmap(banner.Width, banner.Height))
@@ -863,6 +872,27 @@ public sealed class ZoomSliderTests
                             Assert.True(required <= banner.Width,
                                 $"Locale {lang.Code} @ {scale}x status '{key}' ('{text}') needs {required}px > {banner.Width}px");
                         }
+
+                        var formattedStatuses = new[]
+                        {
+                            Strings.Format("PageRotatedHud", 2),
+                            Strings.Format("PageDeletedHud", 2),
+                            Strings.Format("PageReorderedHud", 2, 4),
+                        };
+                        foreach (var text in formattedStatuses)
+                        {
+                            banner.ShowStatus(text, IconKind.Info, holdOpen: true);
+                            var textW = TextRenderer.MeasureText(
+                                text,
+                                percentFont,
+                                Size.Empty,
+                                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                            var required = padX * 2 + iconSize + iconGap + textW;
+                            Assert.True(banner.Width <= maxStatusCap,
+                                $"Locale {lang.Code} @ {scale}x formatted '{text}' width {banner.Width} > cap {maxStatusCap}");
+                            Assert.True(required <= banner.Width,
+                                $"Locale {lang.Code} @ {scale}x formatted '{text}' needs {required}px > {banner.Width}px");
+                        }
                     }
                 }
             }
@@ -871,6 +901,114 @@ public sealed class ZoomSliderTests
                 Strings.Current = previousLang;
             }
         });
+    }
+
+    [Fact]
+    public void PageEditRotateUndoRedoDisplayCompactHudPills()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-page-edit-hud-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.Combine(dir, "two-pages.pdf");
+            WriteValidTwoPagePdf(pdfPath);
+
+            RunOnStaThread(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.SuppressPersistenceOnClose();
+                window.Show();
+                window.OpenDocument(pdfPath);
+                Application.DoEvents();
+
+                var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(25);
+                }
+                Assert.True(window.HasDocument);
+
+                var zoomBanner = GetField<ZoomBanner>(window, "_zoomBanner");
+                var reorderingField = typeof(MainWindow).GetField("_reorderingPages", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var rotatePage = typeof(MainWindow).GetMethod("RotateActiveDocumentPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var undoEdit = typeof(MainWindow).GetMethod("UndoPageEdit", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var redoEdit = typeof(MainWindow).GetMethod("RedoPageEdit", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                void WaitForEdit()
+                {
+                    var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                    while ((bool)reorderingField.GetValue(window)! && DateTime.UtcNow < deadline)
+                    {
+                        Application.DoEvents();
+                        Thread.Sleep(20);
+                    }
+                    Application.DoEvents();
+                    Assert.False((bool)reorderingField.GetValue(window)!);
+                }
+
+                rotatePage.Invoke(window, [0, 1]);
+                WaitForEdit();
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Format("PageRotatedHud", 1), zoomBanner.DisplayText);
+
+                undoEdit.Invoke(window, null);
+                WaitForEdit();
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Get("PageUndoneHud"), zoomBanner.DisplayText);
+
+                redoEdit.Invoke(window, null);
+                WaitForEdit();
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Get("PageRedoneHud"), zoomBanner.DisplayText);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    private static void WriteValidTwoPagePdf(string path)
+    {
+        var objects = new List<string>
+        {
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[4 0 R 6 0 R]/Count 2>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+        };
+        foreach (var text in new[] { "Page One", "Page Two" })
+        {
+            var stream = $"BT /F1 18 Tf 20 120 Td ({text}) Tj ET";
+            var contentObj = objects.Count + 2;
+            objects.Add($"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Resources<</Font<</F1 3 0 R>>>>/Contents {contentObj} 0 R>>");
+            objects.Add($"<</Length {stream.Length}>>stream\n{stream}\nendstream");
+        }
+        var sb = new StringBuilder("%PDF-1.4\n");
+        var offsets = new int[objects.Count];
+        for (var i = 0; i < objects.Count; i++)
+        {
+            offsets[i] = sb.Length;
+            sb.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xrefStart = sb.Length;
+        sb.Append(CultureInfo.InvariantCulture, $"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        foreach (var offset in offsets)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"trailer\n<</Size {objects.Count + 1}/Root 1 0 R>>\nstartxref\n{xrefStart}\n%%EOF\n");
+        File.WriteAllBytes(path, Encoding.Latin1.GetBytes(sb.ToString()));
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);

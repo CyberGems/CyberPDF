@@ -442,7 +442,18 @@ internal static class ScreenshotProbe
             }
             else if (string.Equals(zoomBannerMode, "highlight", StringComparison.OrdinalIgnoreCase))
             {
-                window.ShowHudStatusForTest(Strings.Get("HighlightAddedHud"), IconKind.Highlight);
+                window.ShowHudStatusForTest(
+                    Strings.Get("HighlightAddedHud"),
+                    IconKind.Highlight,
+                    iconColor: Theme.HighlightColor(Common.Settings.HighlightColors.Yellow));
+            }
+            else if (string.Equals(zoomBannerMode, "undo", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Get("PageUndoneHud"), IconKind.Undo);
+            }
+            else if (string.Equals(zoomBannerMode, "page-delete", StringComparison.OrdinalIgnoreCase))
+            {
+                window.ShowHudStatusForTest(Strings.Format("PageDeletedHud", 2), IconKind.Delete);
             }
             else if (string.Equals(zoomBannerMode, "save", StringComparison.OrdinalIgnoreCase))
             {

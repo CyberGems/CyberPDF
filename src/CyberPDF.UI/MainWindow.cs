@@ -2743,7 +2743,7 @@ public sealed partial class MainWindow : Form
         _zoomBanner.ShowZoom(zoom, badge, icon, holdOpen);
     }
 
-    private void ShowHudStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false)
+    private void ShowHudStatus(string text, IconKind icon, bool holdOpen = false, bool mutedIcon = false, Color? iconColor = null)
     {
         if (_document is null || _showingStartTab || _zoomBanner.IsDisposed)
         {
@@ -2751,7 +2751,7 @@ public sealed partial class MainWindow : Form
         }
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
         _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
-        _zoomBanner.ShowStatus(text, icon, holdOpen, mutedIcon);
+        _zoomBanner.ShowStatus(text, icon, holdOpen, mutedIcon, iconColor);
     }
 
     internal void ShowZoomBannerForTest(float zoom, string? modeBadge = null, IconKind icon = IconKind.ZoomIn)
@@ -2761,11 +2761,11 @@ public sealed partial class MainWindow : Form
         _zoomBanner.ShowZoom(zoom, modeBadge, icon, holdOpen: true);
     }
 
-    internal void ShowHudStatusForTest(string text, IconKind icon, bool mutedIcon = false)
+    internal void ShowHudStatusForTest(string text, IconKind icon, bool mutedIcon = false, Color? iconColor = null)
     {
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
         _zoomBanner.PositionOver(_viewer, ComputeZoomBannerBottomMargin());
-        _zoomBanner.ShowStatus(text, icon, holdOpen: true, mutedIcon: mutedIcon);
+        _zoomBanner.ShowStatus(text, icon, holdOpen: true, mutedIcon: mutedIcon, iconColor: iconColor);
     }
 
     internal void CompositeZoomBannerForTest(Bitmap target)
@@ -3087,7 +3087,7 @@ public sealed partial class MainWindow : Form
         PersistCurrentAnnotations();
         _viewer.SetHighlights(_currentAnnotations.Highlights);
         _viewer.ClearSelection();
-        ShowHudStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight);
+        ShowHudStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight, iconColor: Theme.HighlightColor(normalized));
     }
 
     private void RemoveHighlight(TextHighlight highlight)
@@ -4048,7 +4048,9 @@ public sealed partial class MainWindow : Form
                 }
             },
             targetPage: _ => toIndex,
-            statusMessage: Strings.Format("PageReorderedStatus", fromIndex + 1, toIndex + 1));
+            statusMessage: Strings.Format("PageReorderedStatus", fromIndex + 1, toIndex + 1),
+            hudText: Strings.Format("PageReorderedHud", fromIndex + 1, toIndex + 1),
+            hudIcon: IconKind.Document);
     }
 
     private void RotateActiveDocumentPage(int pageIndex, int deltaQuarterTurns)
@@ -4077,7 +4079,9 @@ public sealed partial class MainWindow : Form
             queue: (onDone, onErr) => _engine.RotatePage(oldDoc, pageIndex, deltaQuarterTurns, tempPath, onDone, onErr),
             applyAnnotations: null,
             targetPage: _ => pageIndex,
-            statusMessage: Strings.Format("PageRotatedStatus", pageIndex + 1));
+            statusMessage: Strings.Format("PageRotatedStatus", pageIndex + 1),
+            hudText: Strings.Format("PageRotatedHud", pageIndex + 1),
+            hudIcon: deltaQuarterTurns < 0 ? IconKind.RotateLeft : IconKind.RotateRight);
     }
 
     private void DeleteActiveDocumentPage(int pageIndex)
@@ -4118,7 +4122,9 @@ public sealed partial class MainWindow : Form
                 }
             },
             targetPage: newCount => Math.Clamp(pageIndex, 0, Math.Max(0, newCount - 1)),
-            statusMessage: Strings.Format("PageDeletedStatus", pageIndex + 1));
+            statusMessage: Strings.Format("PageDeletedStatus", pageIndex + 1),
+            hudText: Strings.Format("PageDeletedHud", pageIndex + 1),
+            hudIcon: IconKind.Delete);
     }
 
     private static string CreatePageEditTempPath(string prefix)
@@ -4136,7 +4142,9 @@ public sealed partial class MainWindow : Form
         Func<Action<PdfReorderResult>, Action<Exception>, bool> queue,
         Action? applyAnnotations,
         Func<int, int> targetPage,
-        string statusMessage)
+        string statusMessage,
+        string hudText,
+        IconKind hudIcon)
     {
         _reorderingPages = true;
         var queued = queue(
@@ -4196,7 +4204,9 @@ public sealed partial class MainWindow : Form
                         result.Document,
                         result.OutputPath,
                         targetPage(result.Document.PageCount),
-                        statusMessage);
+                        statusMessage,
+                        hudText,
+                        hudIcon);
                 });
             },
             _ =>
@@ -4480,7 +4490,9 @@ public sealed partial class MainWindow : Form
                     openResult.Document,
                     target.FilePath,
                     clampedPage,
-                    Strings.Get(isRedo ? "PageEditRedoneStatus" : "PageEditUndoneStatus"));
+                    Strings.Get(isRedo ? "PageEditRedoneStatus" : "PageEditUndoneStatus"),
+                    Strings.Get(isRedo ? "PageRedoneHud" : "PageUndoneHud"),
+                    isRedo ? IconKind.Redo : IconKind.Undo);
             });
         });
     }
@@ -4491,7 +4503,9 @@ public sealed partial class MainWindow : Form
         PdfDocument newDoc,
         string newPath,
         int targetPage,
-        string statusMessage)
+        string statusMessage,
+        string hudText,
+        IconKind hudIcon)
     {
         var savedZoom = _viewer.Zoom;
         var savedRotation = _viewer.Rotation;
@@ -4527,6 +4541,7 @@ public sealed partial class MainWindow : Form
         SyncScrollBar();
         UpdateCommandStates();
         UpdateStatus(statusMessage);
+        ShowHudStatus(hudText, hudIcon);
     }
 
     private void SaveAsDocument()
