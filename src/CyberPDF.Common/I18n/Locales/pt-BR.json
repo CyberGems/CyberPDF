@@ -149,6 +149,8 @@
   "CopiedCharactersOne": "1 caractere copiado.",
   "Highlight": "Destacar",
   "RemoveHighlight": "Remover destaque",
+  "HighlightAddedHud": "Destaque adicionado",
+  "HighlightRemovedHud": "Destaque removido",
   "HighlightYellow": "Amarelo",
   "HighlightGreen": "Verde",
   "HighlightBlue": "Azul",

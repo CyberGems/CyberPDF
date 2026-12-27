@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Rendering;
 using CyberPDF.UI;
@@ -14,6 +15,19 @@ public sealed class ZoomSliderTests
 {
     private static readonly AppTheme[] AllThemes = [AppTheme.Default, AppTheme.Gray, AppTheme.Light];
     private static readonly bool[] EnabledStates = [true, false];
+    private static readonly float[] BannerScales = [1f, 1.5f];
+    private static readonly string[] HudStatusKeys =
+    [
+        "DarkPageModeOn",
+        "DarkPageModeOff",
+        "BookmarkAddedHud",
+        "BookmarkRemovedHud",
+        "HighlightAddedHud",
+        "HighlightRemovedHud",
+        "ViewContinuous",
+        "ViewSinglePage",
+        "ViewTwoPages",
+    ];
 
     [Fact]
     public void ScaleMappingRoundTripsAndCentersDefaultZoom()
@@ -434,6 +448,25 @@ public sealed class ZoomSliderTests
                     Assert.False(zoomBanner.ShowsMeter);
                     Assert.Equal(Common.I18n.Strings.Get("BookmarkRemovedHud"), zoomBanner.DisplayText);
 
+                    // Removing a highlight shows the muted removal HUD pill.
+                    var annotations = GetField<DocumentAnnotations>(window, "_currentAnnotations");
+                    var syntheticHighlight = new TextHighlight
+                    {
+                        Id = "hud-test-hl",
+                        PageIndex = 0,
+                        Start = 0,
+                        Length = 4,
+                        Color = HighlightColors.Yellow,
+                        Snippet = "Test",
+                    };
+                    annotations.Highlights.Add(syntheticHighlight);
+                    var removeHighlightMethod = typeof(MainWindow).GetMethod("RemoveHighlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    removeHighlightMethod.Invoke(window, [syntheticHighlight]);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Strings.Get("HighlightRemovedHud"), zoomBanner.DisplayText);
+
                     window.BeginZoomEditForTest();
                     zoomEdit.Text = "250%";
                     window.EndZoomEditForTest(commit: false);
@@ -603,6 +636,22 @@ public sealed class ZoomSliderTests
                         Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
                     }
 
+                    banner.ShowStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
+                    banner.ShowStatus(Strings.Format("SavedAsStatus", "report.pdf").TrimEnd('.'), IconKind.Save, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
                     input.Text = "bad";
                     Assert.False(host.IsValid);
                     using var hErr = new Bitmap(host.Width, host.Height);
@@ -731,6 +780,97 @@ public sealed class ZoomSliderTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void ZoomBannerFixedWidthFitsAllBadgesInEveryShippedLocale()
+    {
+        RunOnStaThread(() =>
+        {
+            var previousLang = Strings.Current;
+            try
+            {
+                using var banner = new ZoomBanner();
+
+                foreach (var lang in Languages.All)
+                {
+                    Strings.Current = lang;
+                    foreach (var scale in BannerScales)
+                    {
+                        int S(int px) => Math.Max(1, (int)Math.Round(px * scale));
+
+                        banner.ScaleFactor = scale;
+                        using var percentFont = new Font("Segoe UI", 14f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+                        using var badgeFont = new Font("Segoe UI", 9.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+
+                        var badges = new[]
+                        {
+                            Strings.Get("FitWidth"),
+                            Strings.Get("FitPage"),
+                            Strings.Get("ZoomReset"),
+                        };
+
+                        banner.ShowZoom(0.10f, null, IconKind.ZoomOut, holdOpen: true);
+                        var fixedWidth = banner.Width;
+                        var maxZoomCap = S(290);
+                        Assert.True(fixedWidth <= maxZoomCap,
+                            $"Locale {lang.Code} @ {scale}x exceeded zoom card cap: {fixedWidth} > {maxZoomCap}");
+
+                        banner.ShowZoom(1.00f, badges[2], IconKind.ZoomIn, holdOpen: true);
+                        Assert.Equal(fixedWidth, banner.Width);
+                        banner.ShowZoom(1.35f, badges[0], IconKind.FitWidth, holdOpen: true);
+                        Assert.Equal(fixedWidth, banner.Width);
+                        banner.ShowZoom(1.35f, badges[1], IconKind.FitPage, holdOpen: true);
+                        Assert.Equal(fixedWidth, banner.Width);
+                        banner.ShowZoom(8.00f, null, IconKind.ZoomIn, holdOpen: true);
+                        Assert.Equal(fixedWidth, banner.Width);
+
+                        var percentW = TextRenderer.MeasureText(
+                            Strings.Format("ZoomPercent", 888),
+                            percentFont,
+                            Size.Empty,
+                            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                        var padX = S(14);
+                        var iconSize = S(15);
+                        var iconGap = S(8);
+                        var badgeGap = S(10);
+
+                        foreach (var badge in badges)
+                        {
+                            var badgeTextW = TextRenderer.MeasureText(
+                                badge,
+                                badgeFont,
+                                Size.Empty,
+                                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                            var required = padX * 2 + iconSize + iconGap + percentW + badgeGap + badgeTextW + S(14);
+                            Assert.True(required <= fixedWidth,
+                                $"Locale {lang.Code} @ {scale}x badge '{badge}' needs {required}px > {fixedWidth}px");
+                        }
+
+                        var maxStatusCap = S(320);
+                        foreach (var key in HudStatusKeys)
+                        {
+                            var text = Strings.Get(key);
+                            banner.ShowStatus(text, IconKind.Info, holdOpen: true);
+                            var textW = TextRenderer.MeasureText(
+                                text,
+                                percentFont,
+                                Size.Empty,
+                                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                            var required = padX * 2 + iconSize + iconGap + textW;
+                            Assert.True(banner.Width <= maxStatusCap,
+                                $"Locale {lang.Code} @ {scale}x status '{key}' width {banner.Width} > cap {maxStatusCap}");
+                            Assert.True(required <= banner.Width,
+                                $"Locale {lang.Code} @ {scale}x status '{key}' ('{text}') needs {required}px > {banner.Width}px");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Strings.Current = previousLang;
+            }
+        });
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);

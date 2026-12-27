@@ -149,6 +149,8 @@
   "CopiedCharactersOne": "1 caractère copié.",
   "Highlight": "Surligner",
   "RemoveHighlight": "Retirer le surlignage",
+  "HighlightAddedHud": "Surlignage ajouté",
+  "HighlightRemovedHud": "Surlignage retiré",
   "HighlightYellow": "Jaune",
   "HighlightGreen": "Vert",
   "HighlightBlue": "Bleu",

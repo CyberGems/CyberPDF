@@ -3087,6 +3087,7 @@ public sealed partial class MainWindow : Form
         PersistCurrentAnnotations();
         _viewer.SetHighlights(_currentAnnotations.Highlights);
         _viewer.ClearSelection();
+        ShowHudStatus(Strings.Get("HighlightAddedHud"), IconKind.Highlight);
     }
 
     private void RemoveHighlight(TextHighlight highlight)
@@ -3096,6 +3097,7 @@ public sealed partial class MainWindow : Form
         {
             PersistCurrentAnnotations();
             _viewer.SetHighlights(_currentAnnotations.Highlights);
+            ShowHudStatus(Strings.Get("HighlightRemovedHud"), IconKind.Highlight, mutedIcon: true);
         }
     }
 
@@ -4638,7 +4640,12 @@ public sealed partial class MainWindow : Form
                 }
             }
 
-            UpdateStatus(Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName)));
+            var savedStatus = Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName));
+            UpdateStatus(savedStatus);
+            if (reopenIfActive)
+            {
+                ShowHudStatus(savedStatus.TrimEnd('.'), IconKind.Save);
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
