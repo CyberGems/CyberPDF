@@ -179,6 +179,8 @@ public sealed class ThemedToolTip : IDisposable
 
     internal bool IsVisibleForTest => _window.IsActuallyVisible;
 
+    internal IntPtr WindowHandleForTest => _window.IsHandleCreated ? _window.Handle : IntPtr.Zero;
+
     internal string CurrentTextForTest => _window.CurrentText;
 
     /// <summary>

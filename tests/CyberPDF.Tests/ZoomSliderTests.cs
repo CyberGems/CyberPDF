@@ -279,6 +279,125 @@ public sealed class ZoomSliderTests
         }
     }
 
+    [Fact]
+    public void TryParseZoomPercentHandlesValidInvalidAndClampedInputs()
+    {
+        Assert.True(ZoomSlider.TryParseZoomPercent("135", out var z1));
+        Assert.Equal(1.35f, z1);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent("135%", out var z2));
+        Assert.Equal(1.35f, z2);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent(" 135 % ", out var z3));
+        Assert.Equal(1.35f, z3);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent("135.5%", out var z4));
+        Assert.Equal(1.36f, z4);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent("135,5%", out var z5));
+        Assert.Equal(1.36f, z5);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent("5%", out var zMin));
+        Assert.Equal(ZoomSlider.MinZoom, zMin);
+
+        Assert.True(ZoomSlider.TryParseZoomPercent("999%", out var zMax));
+        Assert.Equal(ZoomSlider.MaxZoom, zMax);
+
+        Assert.False(ZoomSlider.TryParseZoomPercent("0", out _));
+        Assert.False(ZoomSlider.TryParseZoomPercent("-50", out _));
+        Assert.False(ZoomSlider.TryParseZoomPercent("", out _));
+        Assert.False(ZoomSlider.TryParseZoomPercent("   ", out _));
+        Assert.False(ZoomSlider.TryParseZoomPercent("%", out _));
+        Assert.False(ZoomSlider.TryParseZoomPercent("abc", out _));
+    }
+
+    [Fact]
+    public void InlineZoomEditCommitsClampedValueCancelsOnEscapeAndFollowsThemes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-zoom-edit-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.Combine(dir, "sample.pdf");
+            File.WriteAllText(
+                pdfPath,
+                "%PDF-1.4\n" +
+                "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+                "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+                "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\n" +
+                "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \n" +
+                "trailer<</Size 4/Root 1 0 R>>\nstartxref\n163\n%%EOF\n");
+
+            RunOnStaThread(() =>
+            {
+                var prevTheme = Theme.CurrentTheme;
+                try
+                {
+                    var store = new SettingsStore(dir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-4000, -4000),
+                        Size = new Size(900, 600),
+                    };
+                    window.Show();
+                    window.OpenDocument(pdfPath);
+                    Application.DoEvents();
+
+                    var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                    while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                    {
+                        Application.DoEvents();
+                        Thread.Sleep(25);
+                    }
+                    Assert.True(window.HasDocument);
+
+                    var zoomEdit = GetField<UndoableTextBox>(window, "_zoomEditField");
+                    var zoomSlider = GetField<ZoomSlider>(window, "_zoomSlider");
+                    var zoomLabel = GetField<Label>(window, "_zoomLabel");
+                    var statusFit = GetField<ToolButton>(window, "_statusFitButton");
+
+                    foreach (var theme in AllThemes)
+                    {
+                        Theme.Apply(theme, AccentTints.Cyan);
+                        window.GetType().GetMethod("ApplyTheme", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                        Assert.Equal(Theme.Canvas.ToArgb(), zoomEdit.BackColor.ToArgb());
+                        Assert.Equal(Theme.Text.ToArgb(), zoomEdit.ForeColor.ToArgb());
+                    }
+
+                    window.BeginZoomEditForTest();
+                    Assert.True(zoomEdit.Visible);
+                    zoomEdit.Text = "135%";
+                    window.EndZoomEditForTest(commit: true);
+                    Assert.False(zoomEdit.Visible);
+                    Assert.Equal(1.35f, zoomSlider.Zoom, precision: 2);
+                    Assert.Equal("135%", zoomLabel.Text);
+                    Assert.False(statusFit.IsActive);
+
+                    window.BeginZoomEditForTest();
+                    zoomEdit.Text = "250%";
+                    window.EndZoomEditForTest(commit: false);
+                    Assert.False(zoomEdit.Visible);
+                    Assert.Equal(1.35f, zoomSlider.Zoom, precision: 2);
+
+                    window.BeginZoomEditForTest();
+                    zoomEdit.Text = "999";
+                    window.EndZoomEditForTest(commit: true);
+                    Assert.Equal(ZoomSlider.MaxZoom, zoomSlider.Zoom, precision: 2);
+                }
+                finally
+                {
+                    Theme.Apply(prevTheme);
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
     private static T GetField<T>(object target, string name) where T : class
         => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
 

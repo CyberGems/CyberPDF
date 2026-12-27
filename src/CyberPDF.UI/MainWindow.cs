@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Form
     private readonly Label _pageLabel = new();
     private readonly UndoableTextBox _pageJumpField = new();
     private readonly Label _zoomLabel = new();
+    private readonly UndoableTextBox _zoomEditField = new();
     private readonly BufferedPanel _zoomCluster = new();
     private readonly ToolButton _statusFitButton = new();
     private readonly ZoomSlider _zoomSlider = new();
@@ -831,7 +832,13 @@ public sealed partial class MainWindow : Form
         _pageJumpField.ForeColor = Theme.Text;
         _pageJumpField.TextAlign = HorizontalAlignment.Center;
         _pageJumpField.KeyDown += OnPageJumpKeyDown;
-        _pageJumpField.LostFocus += (_, _) => EndPageJump(commit: false);
+        _pageJumpField.LostFocus += (_, _) =>
+        {
+            if (!TextFieldContextMenu.IsOpenFor(_pageJumpField))
+            {
+                EndPageJump(commit: false);
+            }
+        };
 
         _zoomCluster.Dock = DockStyle.Right;
         _zoomCluster.BackColor = Theme.Surface;
@@ -879,6 +886,22 @@ public sealed partial class MainWindow : Form
         };
         _zoomSlider.DragEnded += (_, _) => _toolTip?.Dismiss();
 
+        _zoomEditField.Name = "ZoomEditField";
+        _zoomEditField.Visible = false;
+        _zoomEditField.BorderStyle = BorderStyle.FixedSingle;
+        _zoomEditField.BackColor = Theme.Canvas;
+        _zoomEditField.ForeColor = Theme.Text;
+        _zoomEditField.TextAlign = HorizontalAlignment.Center;
+        _zoomEditField.AccessibleName = Strings.Get("ZoomCustom");
+        _zoomEditField.KeyDown += OnZoomEditKeyDown;
+        _zoomEditField.LostFocus += (_, _) =>
+        {
+            if (!TextFieldContextMenu.IsOpenFor(_zoomEditField))
+            {
+                EndZoomEdit(commit: false);
+            }
+        };
+
         _zoomLabel.AutoSize = false;
         _zoomLabel.Dock = DockStyle.None;
         _zoomLabel.TextAlign = ContentAlignment.MiddleRight;
@@ -887,17 +910,24 @@ public sealed partial class MainWindow : Form
         _zoomLabel.BackColor = Theme.Surface;
         _zoomLabel.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && _document is not null)
+            if (_document is null || _showingStartTab)
+            {
+                return;
+            }
+            if (e.Button == MouseButtons.Left)
             {
                 ShowZoomMenu();
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                BeginZoomEdit();
             }
         };
         _zoomLabel.DoubleClick += (_, _) =>
         {
-            if (_document is not null)
+            if (_document is not null && !_showingStartTab)
             {
-                _fitPageActive = false;
-                ApplyZoom(1f);
+                BeginZoomEdit();
             }
         };
 
@@ -906,6 +936,7 @@ public sealed partial class MainWindow : Form
         _zoomCluster.Controls.Add(_zoomSlider);
         _zoomCluster.Controls.Add(_zoomInButton);
         _zoomCluster.Controls.Add(_zoomLabel);
+        _zoomCluster.Controls.Add(_zoomEditField);
         LayoutZoomCluster(DeviceDpi > 0 ? DeviceDpi / 96f : 1f);
 
         // Dock.Left places the last-added control at the far left edge.
@@ -944,6 +975,22 @@ public sealed partial class MainWindow : Form
         x += labelW;
 
         _zoomCluster.Width = x;
+        if (_zoomEditField.Visible)
+        {
+            PositionZoomEditField(scale);
+        }
+    }
+
+    private void PositionZoomEditField(float scale)
+    {
+        var height = Math.Max(18, _statusBar.Height - 6);
+        var padRight = (int)Math.Round(6 * scale);
+        var width = Math.Max(46, _zoomLabel.Width - (int)Math.Round(4 * scale));
+        _zoomEditField.Bounds = new Rectangle(
+            Math.Max(0, _zoomCluster.Width - padRight - width),
+            (_statusBar.Height - height) / 2,
+            width,
+            height);
     }
 
     /// <summary>
@@ -3398,6 +3445,58 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    internal void BeginZoomEditForTest() => BeginZoomEdit();
+
+    internal void EndZoomEditForTest(bool commit) => EndZoomEdit(commit);
+
+    private void BeginZoomEdit()
+    {
+        if (_document is null || _showingStartTab)
+        {
+            return;
+        }
+
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        PositionZoomEditField(scale);
+        _zoomEditField.ResetHistory(((int)Math.Round(_viewer.Zoom * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _zoomEditField.Visible = true;
+        _zoomEditField.BringToFront();
+        _zoomEditField.Focus();
+        _zoomEditField.SelectAll();
+    }
+
+    private void EndZoomEdit(bool commit)
+    {
+        if (!_zoomEditField.Visible)
+        {
+            return;
+        }
+        var text = _zoomEditField.Text;
+        _zoomEditField.Visible = false;
+        if (commit && ZoomSlider.TryParseZoomPercent(text, out var targetZoom))
+        {
+            _fitPageActive = false;
+            ApplyZoom(targetZoom);
+        }
+        _viewer.Focus();
+    }
+
+    private void OnZoomEditKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter)
+        {
+            EndZoomEdit(commit: true);
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+        else if (e.KeyCode == Keys.Escape)
+        {
+            EndZoomEdit(commit: false);
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+    }
+
     private void ShowZoomMenu()
     {
         if (_document is null)
@@ -3427,6 +3526,8 @@ public sealed partial class MainWindow : Form
             _fitPageActive = false;
             ApplyZoom(1f);
         }, IconKind.None));
+        items.Add(ContextMenuItem.Separator());
+        items.Add(new ContextMenuItem(Strings.Get("ZoomCustom"), BeginZoomEdit, IconKind.Sliders));
 
         var menu = ThemedContextMenu.Create(items.ToArray());
         var anchor = _zoomLabel.PointToScreen(new Point(0, 0));
@@ -4793,6 +4894,7 @@ public sealed partial class MainWindow : Form
         _zoomOutButton.AccessibleName = Strings.Get("ZoomOut");
         _zoomInButton.AccessibleName = Strings.Get("ZoomIn");
         _zoomSlider.AccessibleName = Strings.Get("ZoomSlider");
+        _zoomEditField.AccessibleName = Strings.Get("ZoomCustom");
         _statusFitButton.AccessibleName = (_document is not null && !_showingStartTab && _fitPageActive)
             ? Strings.Get("FitPage")
             : Strings.Get("FitWidth");
@@ -4919,6 +5021,8 @@ public sealed partial class MainWindow : Form
         _nextPageButton.Invalidate();
         _pageJumpField.BackColor = Theme.Canvas;
         _pageJumpField.ForeColor = Theme.Text;
+        _zoomEditField.BackColor = Theme.Canvas;
+        _zoomEditField.ForeColor = Theme.Text;
         _handToolButton.Invalidate();
         _selectToolButton.Invalidate();
         _viewModeButton.Invalidate();

@@ -400,5 +400,6 @@
   "ExtractPresetEven": "Pares",
   "ExtractPresetAll": "Todas",
   "ExtractPresetInvert": "Inverter",
-  "ZoomSlider": "Controle deslizante de zoom"
+  "ZoomSlider": "Controle deslizante de zoom",
+  "ZoomCustom": "Zoom personalizado..."
 }

@@ -361,6 +361,12 @@ internal sealed class TrayMenuForm : Form
 
     internal void DismissTooltipForTest() => _toolTip.Dismiss();
 
+    internal bool IsTooltipVisibleForTest => _toolTip.IsVisibleForTest;
+
+    internal IntPtr TooltipHandleForTest => _toolTip.WindowHandleForTest;
+
+    internal bool SuppressExternalDeactivateForTest { get; set; }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -979,6 +985,10 @@ internal sealed class TrayMenuForm : Form
         }
         var active = ActiveForm;
         if (ReferenceEquals(active, this) || (_activeFlyout is not null && ReferenceEquals(active, _activeFlyout)))
+        {
+            return;
+        }
+        if (SuppressExternalDeactivateForTest && active is null)
         {
             return;
         }

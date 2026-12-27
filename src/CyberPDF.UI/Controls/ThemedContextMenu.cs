@@ -798,6 +798,14 @@ public sealed class ThemedContextMenu : ContextMenuStrip
 /// </summary>
 public static class TextFieldContextMenu
 {
+    private static TextBoxBase? _activeField;
+
+    /// <summary>
+    /// Returns true while the shared text-field context menu is open for <paramref name="field"/>,
+    /// so inline editors can avoid collapsing on <c>LostFocus</c> during right-click edits.
+    /// </summary>
+    public static bool IsOpenFor(TextBoxBase field) => ReferenceEquals(_activeField, field);
+
     /// <summary>
     /// Returns true for standard editing/navigation keys that a focused
     /// <see cref="TextBoxBase"/> must receive instead of window-level shortcuts.
@@ -845,6 +853,14 @@ public static class TextFieldContextMenu
             new ContextMenuItem(Strings.Get("SelectAll"), () => field.SelectAll(), IconKind.SelectAll, field.TextLength > 0),
             new ContextMenuItem(Strings.Get("Delete"), () => field.SelectedText = string.Empty, IconKind.Delete, hasSelection && !field.ReadOnly));
 
+        _activeField = field;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeField, field))
+            {
+                _activeField = null;
+            }
+        };
         menu.Show(screenLocation);
     }
 }
