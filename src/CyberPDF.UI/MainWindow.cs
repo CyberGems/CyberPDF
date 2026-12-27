@@ -181,6 +181,7 @@ public sealed partial class MainWindow : Form
     private bool _forceExit;
     private bool _closePromptOpen;
     private bool _reorderingPages;
+    private bool _pendingReloadHud;
     private bool _suppressSidePanelModePersist;
     private long _titleLastClickTick;
     private Point _titleLastClickPoint;
@@ -1805,6 +1806,8 @@ public sealed partial class MainWindow : Form
 
     private void OnDocumentOpened(string path, PdfOpenResult result, bool replaceActive)
     {
+        var showReloadHud = _pendingReloadHud;
+        _pendingReloadHud = false;
         var normalizedPath = NormalizePath(path);
         _pendingOpens.Remove(normalizedPath);
 
@@ -1961,10 +1964,15 @@ public sealed partial class MainWindow : Form
         if (isPendingUnsavedMerge)
         {
             UpdateStatus(Strings.Format("MergedReadyToSaveStatus", mergeMeta.SourceCount, mergeMeta.TotalPages));
+            ShowHudStatus(Strings.Format("MergeCompletedHud", mergeMeta.SourceCount), IconKind.Merge);
         }
         else
         {
             UpdateStatus();
+            if (showReloadHud)
+            {
+                ShowHudStatus(Strings.Get("DocumentReloadedHud"), IconKind.Reload);
+            }
         }
         _viewer.Focus();
         PersistSession();
@@ -3277,13 +3285,14 @@ public sealed partial class MainWindow : Form
         ShowPageContextMenu(center, new Point(_viewer.ClientSize.Width / 2, _viewer.ClientSize.Height / 3));
     }
 
-    private void ShowPageContextMenu(Point screenLocation, Point viewerLocation)
+    internal IReadOnlyList<ContextMenuItem> BuildPageContextMenuItems(Point viewerLocation)
     {
         if (_document is null || _showingStartTab)
         {
-            return;
+            return [];
         }
 
+        var targetPageIndex = _viewer.PageIndexAt(viewerLocation) ?? _viewer.FirstVisiblePage;
         var items = new List<ContextMenuItem>
         {
             new(Strings.Get("Copy"), CopySelection, IconKind.Copy, _viewer.HasSelection) { InputGestureText = "Ctrl+C" },
@@ -3311,6 +3320,7 @@ public sealed partial class MainWindow : Form
             ToggleCurrentPageBookmark,
             bookmarked ? IconKind.BookmarkFilled : IconKind.Bookmark,
             true));
+        items.Add(new ContextMenuItem(Strings.Get("SavePageAs"), () => SavePageAsDocument(targetPageIndex), IconKind.Save, true));
         items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true) { InputGestureText = "Ctrl+S" });
         items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true) { InputGestureText = "Ctrl+P" });
         items.Add(ContextMenuItem.Separator());
@@ -3319,6 +3329,16 @@ public sealed partial class MainWindow : Form
             ContextMenuItem.Separator(),
             new ContextMenuItem(Strings.Get("TrayAbout"), () => ShowAboutDialog(), IconKind.Info)
         ]));
+        return items;
+    }
+
+    private void ShowPageContextMenu(Point screenLocation, Point viewerLocation)
+    {
+        var items = BuildPageContextMenuItems(viewerLocation);
+        if (items.Count == 0)
+        {
+            return;
+        }
 
         var menu = ThemedContextMenu.Create(items.ToArray());
         _activePageMenu = menu;
@@ -3515,6 +3535,12 @@ public sealed partial class MainWindow : Form
         var hasDoc = _document is not null && !_showingStartTab;
         _handToolButton.IsActive = hasDoc && tool == ViewerTool.Pan;
         _selectToolButton.IsActive = hasDoc && tool == ViewerTool.Select;
+        if (hasDoc)
+        {
+            ShowHudStatus(
+                tool == ViewerTool.Pan ? Strings.Get("HandToolHud") : Strings.Get("SelectTool"),
+                tool == ViewerTool.Pan ? IconKind.Hand : IconKind.TextCursor);
+        }
     }
 
     private void GoToPage(int pageIndex)
@@ -3804,6 +3830,7 @@ public sealed partial class MainWindow : Form
 
         var savedPath = result.OutputPath ?? saveDialog.FileName;
         UpdateStatus(Strings.Format("MergeCompletedStatus", selected.Count, result.TotalPages, Path.GetFileName(savedPath)));
+        ShowHudStatus(Strings.Format("MergeCompletedHud", selected.Count), IconKind.Merge);
         if (dialog.OpenMergedDocument)
         {
             OpenDocument(savedPath, forceReload: true);
@@ -4258,10 +4285,19 @@ public sealed partial class MainWindow : Form
                 Strings.Get("PageRotateRight"),
                 () => RotateActiveDocumentPage(pageIndex, 1),
                 IconKind.RotateRight),
+            ContextMenuItem.Separator(),
             new ContextMenuItem(
                 Strings.Get("ExtractPages"),
                 () => ExtractActiveDocumentPages(pageIndex),
                 IconKind.PageExtract),
+            new ContextMenuItem(
+                Strings.Get("SavePageAs"),
+                () => SavePageAsDocument(pageIndex),
+                IconKind.Save),
+            new ContextMenuItem(
+                Strings.Get("SaveAs"),
+                SaveAsDocument,
+                IconKind.Save) { InputGestureText = "Ctrl+S" },
             ContextMenuItem.Separator(),
             new ContextMenuItem(
                 Strings.Get("Undo"),
@@ -4367,6 +4403,9 @@ public sealed partial class MainWindow : Form
                         OpenDocument(result.OutputPath, forceReload: true);
                     }
                     UpdateStatus(status);
+                    ShowHudStatus(
+                        Strings.Format(result.TotalPages == 1 ? "ExtractPagesOneHud" : "ExtractPagesHud", result.TotalPages),
+                        IconKind.PageExtract);
                 });
             },
             _ =>
@@ -4544,6 +4583,123 @@ public sealed partial class MainWindow : Form
         ShowHudStatus(hudText, hudIcon);
     }
 
+    private void SavePageAsDocument(int pageIndex)
+    {
+        if (_document is null || _showingStartTab || _reorderingPages)
+        {
+            return;
+        }
+        if (_activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+        var session = _sessions[_activeSessionIndex];
+        if ((uint)pageIndex >= (uint)session.Document.PageCount)
+        {
+            return;
+        }
+
+        var baseSource = session.OriginalSavePath ?? session.FilePath;
+        var baseName = Path.GetFileNameWithoutExtension(string.IsNullOrWhiteSpace(baseSource) ? Strings.Get("MergedDocumentTitle") : baseSource);
+        var suggestedDir = Path.GetDirectoryName(baseSource);
+        if (string.IsNullOrWhiteSpace(suggestedDir) || !Directory.Exists(suggestedDir))
+        {
+            suggestedDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = Strings.Get("SavePageAsTitle"),
+            Filter = Strings.Get("PdfFilter"),
+            DefaultExt = "pdf",
+            AddExtension = true,
+            OverwritePrompt = true,
+            InitialDirectory = suggestedDir,
+            FileName = $"{baseName}-p{pageIndex + 1}.pdf",
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(saveDialog.FileName))
+        {
+            return;
+        }
+
+        var outputPath = saveDialog.FileName;
+        if (!string.IsNullOrWhiteSpace(session.FilePath)
+            && string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        SavePageAsToPathCore(session, pageIndex, outputPath);
+    }
+
+    internal void SavePageAsToPathForTest(int pageIndex, string outputPath)
+    {
+        if (_document is null || _activeSessionIndex < 0 || _activeSessionIndex >= _sessions.Count)
+        {
+            return;
+        }
+        SavePageAsToPathCore(_sessions[_activeSessionIndex], pageIndex, outputPath);
+    }
+
+    private void SavePageAsToPathCore(DocumentSession session, int pageIndex, string outputPath)
+    {
+        if ((uint)pageIndex >= (uint)session.Document.PageCount)
+        {
+            return;
+        }
+        var range = (pageIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        UpdateStatus(Strings.Get("ExtractPagesWorking"));
+        var queued = _engine.ExtractPages(
+            session.Document,
+            range,
+            outputPath,
+            result =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed)
+                    {
+                        return;
+                    }
+                    if (!result.Success || string.IsNullOrWhiteSpace(result.OutputPath))
+                    {
+                        MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                        return;
+                    }
+
+                    var status = Strings.Format("SavedAsStatus", Path.GetFileName(result.OutputPath));
+                    UpdateStatus(status);
+                    ShowHudStatus(status.TrimEnd('.'), IconKind.Save);
+                });
+            },
+            _ =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed)
+                    {
+                        MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateStatus();
+                    }
+                });
+            });
+
+        if (!queued)
+        {
+            UpdateStatus();
+        }
+    }
+
     private void SaveAsDocument()
     {
         if (_document is null || _showingStartTab || string.IsNullOrWhiteSpace(_documentPath))
@@ -4701,6 +4857,7 @@ public sealed partial class MainWindow : Form
             return;
         }
         SaveViewState();
+        _pendingReloadHud = true;
         OpenDocument(_documentPath, forceReload: true);
     }
 

@@ -28,6 +28,10 @@ public sealed class ZoomSliderTests
         "HighlightRemovedHud",
         "PageUndoneHud",
         "PageRedoneHud",
+        "DocumentReloadedHud",
+        "HandToolHud",
+        "SelectTool",
+        "ExtractPagesOneHud",
         "ViewContinuous",
         "ViewSinglePage",
         "ViewTwoPages",
@@ -878,6 +882,8 @@ public sealed class ZoomSliderTests
                             Strings.Format("PageRotatedHud", 2),
                             Strings.Format("PageDeletedHud", 2),
                             Strings.Format("PageReorderedHud", 2, 4),
+                            Strings.Format("ExtractPagesHud", 3),
+                            Strings.Format("MergeCompletedHud", 4),
                         };
                         foreach (var text in formattedStatuses)
                         {
@@ -971,6 +977,152 @@ public sealed class ZoomSliderTests
                 Assert.True(zoomBanner.IsActuallyVisible);
                 Assert.False(zoomBanner.ShowsMeter);
                 Assert.Equal(Strings.Get("PageRedoneHud"), zoomBanner.DisplayText);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ContextMenusKeepSavePageAsAndSaveDocumentAsAdjacent()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-save-menus-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.Combine(dir, "two-pages.pdf");
+            WriteValidTwoPagePdf(pdfPath);
+
+            RunOnStaThread(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.SuppressPersistenceOnClose();
+                window.Show();
+                window.OpenDocument(pdfPath);
+                Application.DoEvents();
+
+                var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(25);
+                }
+                Assert.True(window.HasDocument);
+
+                var thumbItems = window.BuildThumbnailContextMenuItems(1);
+                var thumbSavePage = thumbItems.ToList().FindIndex(i => i.Text == Strings.Get("SavePageAs"));
+                var thumbSaveDoc = thumbItems.ToList().FindIndex(i => i.Text == Strings.Get("SaveAs"));
+                Assert.True(thumbSavePage >= 0 && thumbSaveDoc == thumbSavePage + 1);
+                Assert.Equal("Ctrl+S", thumbItems[thumbSaveDoc].InputGestureText);
+
+                var pageItems = window.BuildPageContextMenuItems(new Point(100, 100));
+                var pageSavePage = pageItems.ToList().FindIndex(i => i.Text == Strings.Get("SavePageAs"));
+                var pageSaveDoc = pageItems.ToList().FindIndex(i => i.Text == Strings.Get("SaveAs"));
+                Assert.True(pageSavePage >= 0 && pageSaveDoc == pageSavePage + 1);
+                Assert.Equal("Ctrl+S", pageItems[pageSaveDoc].InputGestureText);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SavePageAsReloadAndToolSwitchShowExpectedHudAndSaveSinglePage()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-save-page-hud-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.Combine(dir, "two-pages.pdf");
+            var singlePageOut = Path.Combine(dir, "saved-page-2.pdf");
+            WriteValidTwoPagePdf(pdfPath);
+
+            RunOnStaThread(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.SuppressPersistenceOnClose();
+                window.Show();
+                window.OpenDocument(pdfPath);
+                Application.DoEvents();
+
+                var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(25);
+                }
+                Assert.True(window.HasDocument);
+
+                var zoomBanner = GetField<ZoomBanner>(window, "_zoomBanner");
+
+                // Save page 2 as a standalone single-page PDF and verify HUD.
+                window.SavePageAsToPathForTest(1, singlePageOut);
+                var saveDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while ((!File.Exists(singlePageOut) || !zoomBanner.DisplayText.Contains("saved-page-2.pdf", StringComparison.OrdinalIgnoreCase))
+                    && DateTime.UtcNow < saveDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                Assert.True(File.Exists(singlePageOut));
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Contains("saved-page-2.pdf", zoomBanner.DisplayText, StringComparison.OrdinalIgnoreCase);
+
+                using (var openDone = new ManualResetEventSlim(false))
+                {
+                    CyberPDF.Core.Documents.PdfOpenResult? checkRes = null;
+                    engine.OpenDocument(singlePageOut, null, r => { checkRes = r; openDone.Set(); });
+                    Assert.True(openDone.Wait(TimeSpan.FromSeconds(10)));
+                    Assert.True(checkRes?.Success);
+                    Assert.Equal(1, checkRes!.Document!.PageCount);
+                    engine.CloseDocument(checkRes.Document);
+                }
+
+                // Tool switch HUD confirmations.
+                var setTool = typeof(MainWindow).GetMethod("SetActiveTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                setTool.Invoke(window, [ViewerTool.Select]);
+                Application.DoEvents();
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Get("SelectTool"), zoomBanner.DisplayText);
+
+                setTool.Invoke(window, [ViewerTool.Pan]);
+                Application.DoEvents();
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Get("HandToolHud"), zoomBanner.DisplayText);
+
+                // Reload HUD confirmation.
+                var reload = typeof(MainWindow).GetMethod("ReloadDocument", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                reload.Invoke(window, null);
+                var reloadDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (zoomBanner.DisplayText != Strings.Get("DocumentReloadedHud") && DateTime.UtcNow < reloadDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                Assert.True(zoomBanner.IsActuallyVisible);
+                Assert.False(zoomBanner.ShowsMeter);
+                Assert.Equal(Strings.Get("DocumentReloadedHud"), zoomBanner.DisplayText);
             });
         }
         finally
