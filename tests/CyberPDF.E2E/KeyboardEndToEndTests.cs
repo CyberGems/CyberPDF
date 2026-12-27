@@ -140,6 +140,49 @@ public sealed class KeyboardEndToEndTests : IDisposable
             "Ctrl+Minus decreases the zoom label",
             () => ZoomSend(0x6D, VirtualKeyShort.SUBTRACT));
 
+        // Right-clicking ZoomLabel opens the inline custom zoom editor; entering
+        // "135%" and pressing Enter commits 135% and closes the editor.
+        var zoomLabel = WaitForElement(app2, "ZoomLabel");
+        var zoomLabelHwnd = zoomLabel.Properties.NativeWindowHandle.ValueOrDefault;
+        var zoomEditAttempts = 0;
+        RepeatUntil(
+            () =>
+            {
+                var real = zoomEditAttempts++ % 2 != 0;
+                if (!real && zoomLabelHwnd != IntPtr.Zero)
+                {
+                    SharedDesktop.PostRightClick(zoomLabelHwnd);
+                }
+                else
+                {
+                    app2.BringToFront();
+                    Mouse.RightClick(zoomLabel.GetClickablePoint());
+                }
+                if (!SharedDesktop.WaitFor(() => SharedDesktop.IsShown(app2, "ZoomEditField"), TimeSpan.FromMilliseconds(700)))
+                {
+                    return;
+                }
+                var field = app2.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ZoomEditField"));
+                var value = field?.Patterns.Value.PatternOrDefault;
+                if (value is null)
+                {
+                    return;
+                }
+                value.SetValue("135%");
+                var editHwnd = field!.Properties.NativeWindowHandle.ValueOrDefault;
+                if (!real && editHwnd != IntPtr.Zero)
+                {
+                    SharedDesktop.PostKey(editHwnd, 0x0D);
+                }
+                else
+                {
+                    app2.BringToFront();
+                    Keyboard.Press(VirtualKeyShort.RETURN);
+                }
+            },
+            () => ReadZoomPercent(app2) == 135 && !SharedDesktop.IsShown(app2, "ZoomEditField"),
+            "ZoomEditField commits 135%");
+
         // PageViewer scroll keys: End reaches the last page area, Home the top.
         var viewer = WaitForElement(app2, "PageViewer");
         var pageAttempts = 0;

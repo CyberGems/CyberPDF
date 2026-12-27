@@ -55,11 +55,14 @@ public sealed partial class MainWindow : Form
     private readonly ToolButton _nextPageButton = new();
     private readonly Label _pageLabel = new();
     private readonly UndoableTextBox _pageJumpField = new();
+    private readonly InlineFieldHost _pageJumpHost;
     private readonly Label _zoomLabel = new();
     private readonly UndoableTextBox _zoomEditField = new();
+    private readonly InlineFieldHost _zoomEditHost;
     private readonly BufferedPanel _zoomCluster = new();
     private readonly ToolButton _statusFitButton = new();
     private readonly ZoomSlider _zoomSlider = new();
+    private readonly ZoomBanner _zoomBanner = new();
     private readonly SingleLineTitleLabel _titleLabel = new();
     private readonly ToolButton _openButton = new();
     private readonly ToolButton _zoomOutButton = new();
@@ -191,6 +194,8 @@ public sealed partial class MainWindow : Form
         _annotations = _annotationStore.Load();
         _viewer = new PageViewer(engine);
         _sidePanel = new SidePanel(engine);
+        _pageJumpHost = new InlineFieldHost(_pageJumpField);
+        _zoomEditHost = new InlineFieldHost(_zoomEditField);
 
         var windowIcon = LoadEmbeddedWindowIcon();
         if (windowIcon is not null)
@@ -826,10 +831,6 @@ public sealed partial class MainWindow : Form
         _pageLabel.Click += (_, _) => BeginPageJump();
 
         _pageJumpField.Name = "PageJumpField";
-        _pageJumpField.Visible = false;
-        _pageJumpField.BorderStyle = BorderStyle.FixedSingle;
-        _pageJumpField.BackColor = Theme.Canvas;
-        _pageJumpField.ForeColor = Theme.Text;
         _pageJumpField.TextAlign = HorizontalAlignment.Center;
         _pageJumpField.KeyDown += OnPageJumpKeyDown;
         _pageJumpField.LostFocus += (_, _) =>
@@ -839,6 +840,12 @@ public sealed partial class MainWindow : Form
                 EndPageJump(commit: false);
             }
         };
+        _pageJumpHost.Validator = text =>
+            string.IsNullOrWhiteSpace(text)
+            || (_document is not null
+                && int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var pageNum)
+                && pageNum >= 1
+                && pageNum <= _document.PageCount);
 
         _zoomCluster.Dock = DockStyle.Right;
         _zoomCluster.BackColor = Theme.Surface;
@@ -870,9 +877,13 @@ public sealed partial class MainWindow : Form
             {
                 var label = Strings.Format("ZoomPercent", (int)Math.Round(z * 100));
                 _zoomLabel.Text = label;
-                if (_zoomSlider.IsDragging && _toolTip is not null)
+                if (_zoomSlider.IsDragging)
                 {
-                    _toolTip.ShowImmediateRegion(_zoomSlider, _zoomSlider.ThumbClientBounds, label, null, preferAbove: true);
+                    if (_toolTip is not null)
+                    {
+                        _toolTip.ShowImmediateRegion(_zoomSlider, _zoomSlider.ThumbClientBounds, label, null, preferAbove: true);
+                    }
+                    ShowZoomBanner(z, holdOpen: true);
                 }
             }
         };
@@ -881,16 +892,16 @@ public sealed partial class MainWindow : Form
             if (_document is not null && !_showingStartTab)
             {
                 _fitPageActive = false;
-                ApplyZoom(z);
+                ApplyZoom(z, showBanner: !_zoomSlider.IsDragging);
             }
         };
-        _zoomSlider.DragEnded += (_, _) => _toolTip?.Dismiss();
+        _zoomSlider.DragEnded += (_, _) =>
+        {
+            _toolTip?.Dismiss();
+            _zoomBanner.ReleaseHold();
+        };
 
         _zoomEditField.Name = "ZoomEditField";
-        _zoomEditField.Visible = false;
-        _zoomEditField.BorderStyle = BorderStyle.FixedSingle;
-        _zoomEditField.BackColor = Theme.Canvas;
-        _zoomEditField.ForeColor = Theme.Text;
         _zoomEditField.TextAlign = HorizontalAlignment.Center;
         _zoomEditField.AccessibleName = Strings.Get("ZoomCustom");
         _zoomEditField.KeyDown += OnZoomEditKeyDown;
@@ -901,7 +912,10 @@ public sealed partial class MainWindow : Form
                 EndZoomEdit(commit: false);
             }
         };
+        _zoomEditHost.Validator = text =>
+            string.IsNullOrWhiteSpace(text) || ZoomSlider.TryParseZoomPercent(text, out _);
 
+        _zoomLabel.Name = "ZoomLabel";
         _zoomLabel.AutoSize = false;
         _zoomLabel.Dock = DockStyle.None;
         _zoomLabel.TextAlign = ContentAlignment.MiddleRight;
@@ -936,7 +950,7 @@ public sealed partial class MainWindow : Form
         _zoomCluster.Controls.Add(_zoomSlider);
         _zoomCluster.Controls.Add(_zoomInButton);
         _zoomCluster.Controls.Add(_zoomLabel);
-        _zoomCluster.Controls.Add(_zoomEditField);
+        _zoomCluster.Controls.Add(_zoomEditHost);
         LayoutZoomCluster(DeviceDpi > 0 ? DeviceDpi / 96f : 1f);
 
         // Dock.Left places the last-added control at the far left edge.
@@ -944,7 +958,7 @@ public sealed partial class MainWindow : Form
         _statusBar.Controls.Add(_nextPageButton);
         _statusBar.Controls.Add(_pageLabel);
         _statusBar.Controls.Add(_prevPageButton);
-        _statusBar.Controls.Add(_pageJumpField);
+        _statusBar.Controls.Add(_pageJumpHost);
     }
 
     private void LayoutZoomCluster(float scale)
@@ -975,7 +989,8 @@ public sealed partial class MainWindow : Form
         x += labelW;
 
         _zoomCluster.Width = x;
-        if (_zoomEditField.Visible)
+        _zoomEditHost.ScaleFactor = scale;
+        if (_zoomEditHost.Visible)
         {
             PositionZoomEditField(scale);
         }
@@ -983,14 +998,15 @@ public sealed partial class MainWindow : Form
 
     private void PositionZoomEditField(float scale)
     {
-        var height = Math.Max(18, _statusBar.Height - 6);
+        var height = Math.Max(20, _statusBar.Height - 6);
         var padRight = (int)Math.Round(6 * scale);
-        var width = Math.Max(46, _zoomLabel.Width - (int)Math.Round(4 * scale));
-        _zoomEditField.Bounds = new Rectangle(
+        var width = Math.Max(48, _zoomLabel.Width - (int)Math.Round(2 * scale));
+        _zoomEditHost.Bounds = new Rectangle(
             Math.Max(0, _zoomCluster.Width - padRight - width),
             (_statusBar.Height - height) / 2,
             width,
             height);
+        _zoomEditHost.LayoutInput();
     }
 
     /// <summary>
@@ -1415,10 +1431,10 @@ public sealed partial class MainWindow : Form
                 Thread.Sleep(120);
             }
 
-            ApplyZoom(_viewer.Zoom * 1.25f);
+            ApplyZoom(_viewer.Zoom * 1.25f, showBanner: false);
             Application.DoEvents();
             Thread.Sleep(200);
-            ApplyZoom(_viewer.Zoom / 1.25f);
+            ApplyZoom(_viewer.Zoom / 1.25f, showBanner: false);
             Application.DoEvents();
             Thread.Sleep(200);
         }
@@ -1455,7 +1471,9 @@ public sealed partial class MainWindow : Form
         _sidePanelHandle.AccessibleName = Strings.Get("ToggleSidePanel");
         _sidePanelHandle.Click += (_, _) => ToggleSidePanel();
         _viewer.Controls.Add(_searchBar);
+        _viewer.Controls.Add(_zoomBanner);
         _viewer.Controls.Add(_sidePanelHandle);
+        _viewer.SizeChanged += (_, _) => PositionZoomBanner();
         _welcomeView.Dock = DockStyle.Fill;
         _welcomeView.Visible = true;
 
@@ -2108,6 +2126,7 @@ public sealed partial class MainWindow : Form
         {
             CloseSearch();
         }
+        _zoomBanner.DismissImmediate();
         _viewer.Visible = false;
         _sidePanel.Visible = false;
         _scrollBar.Visible = false;
@@ -2647,6 +2666,7 @@ public sealed partial class MainWindow : Form
         {
             _searchBar.BringToFront();
         }
+        PositionZoomBanner();
     }
 
     private void PositionSearchPill()
@@ -2667,6 +2687,66 @@ public sealed partial class MainWindow : Form
         {
             _searchBar.BringToFront();
         }
+        PositionZoomBanner();
+    }
+
+    private void PositionZoomBanner()
+    {
+        if (_viewer.ClientSize.Width <= 0)
+        {
+            return;
+        }
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var margin = (int)Math.Round(14 * scale);
+        var top = _searchBar.Visible
+            ? _searchBar.Bottom + (int)Math.Round(10 * scale)
+            : margin;
+        var left = Math.Max(margin, (_viewer.ClientSize.Width - _zoomBanner.Width) / 2);
+        var nextLocation = new Point(left, top);
+        if (_zoomBanner.Location != nextLocation)
+        {
+            _zoomBanner.Location = nextLocation;
+        }
+        if (_zoomBanner.Visible)
+        {
+            _zoomBanner.BringToFront();
+        }
+    }
+
+    private (string? Badge, IconKind Icon) ResolveZoomBannerMode(float zoom)
+    {
+        if (_fitPageActive)
+        {
+            return (Strings.Get("FitPage"), IconKind.FitPage);
+        }
+        if (!_userZoomed)
+        {
+            return (Strings.Get("FitWidth"), IconKind.FitWidth);
+        }
+        if (Math.Abs(zoom - 1f) < 0.005f)
+        {
+            return (Strings.Get("ZoomReset"), IconKind.ZoomIn);
+        }
+        return (null, IconKind.ZoomIn);
+    }
+
+    private void ShowZoomBanner(float zoom, bool holdOpen = false)
+    {
+        if (_document is null || _showingStartTab)
+        {
+            return;
+        }
+        var (badge, icon) = ResolveZoomBannerMode(zoom);
+        _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.ShowZoom(zoom, badge, icon, holdOpen);
+        PositionZoomBanner();
+    }
+
+    internal void ShowZoomBannerForTest(float zoom, string? modeBadge = null, IconKind icon = IconKind.ZoomIn)
+    {
+        _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.ShowZoom(zoom, modeBadge, icon, holdOpen: true);
+        PositionZoomBanner();
     }
 
     private void UpdateSearchPillRegion()
@@ -3216,7 +3296,7 @@ public sealed partial class MainWindow : Form
         ApplyZoom(_viewer.Zoom * factor);
     }
 
-    private void ApplyZoom(float zoom, bool userInitiated = true)
+    private void ApplyZoom(float zoom, bool userInitiated = true, bool showBanner = true)
     {
         if (userInitiated)
         {
@@ -3227,6 +3307,10 @@ public sealed partial class MainWindow : Form
         SyncScrollBar();
         UpdateZoomIndicators();
         UpdateStatus();
+        if (showBanner)
+        {
+            ShowZoomBanner(_zoom);
+        }
         SaveViewState();
     }
 
@@ -3401,27 +3485,30 @@ public sealed partial class MainWindow : Form
 
         var scale = DeviceDpi / 96f;
         var width = Math.Max(56, (int)Math.Round(68 * scale));
-        var height = Math.Max(18, _statusBar.Height - 6);
-        _pageJumpField.Bounds = new Rectangle(
+        var height = Math.Max(20, _statusBar.Height - 6);
+        _pageJumpHost.ScaleFactor = scale;
+        _pageJumpHost.Bounds = new Rectangle(
             _pageLabel.Left + (int)Math.Round(6 * scale),
             (_statusBar.Height - height) / 2,
             width,
             height);
+        _pageJumpHost.LayoutInput();
         _pageJumpField.ResetHistory((_viewer.FirstVisiblePage + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        _pageJumpField.Visible = true;
-        _pageJumpField.BringToFront();
+        _pageJumpHost.Revalidate();
+        _pageJumpHost.Visible = true;
+        _pageJumpHost.BringToFront();
         _pageJumpField.Focus();
         _pageJumpField.SelectAll();
     }
 
     private void EndPageJump(bool commit)
     {
-        if (!_pageJumpField.Visible)
+        if (!_pageJumpHost.Visible)
         {
             return;
         }
         var text = _pageJumpField.Text.Trim();
-        _pageJumpField.Visible = false;
+        _pageJumpHost.Visible = false;
         if (commit && int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var pageNumber))
         {
             GoToPage(pageNumber - 1);
@@ -3457,22 +3544,24 @@ public sealed partial class MainWindow : Form
         }
 
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomEditHost.ScaleFactor = scale;
         PositionZoomEditField(scale);
         _zoomEditField.ResetHistory(((int)Math.Round(_viewer.Zoom * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        _zoomEditField.Visible = true;
-        _zoomEditField.BringToFront();
+        _zoomEditHost.Revalidate();
+        _zoomEditHost.Visible = true;
+        _zoomEditHost.BringToFront();
         _zoomEditField.Focus();
         _zoomEditField.SelectAll();
     }
 
     private void EndZoomEdit(bool commit)
     {
-        if (!_zoomEditField.Visible)
+        if (!_zoomEditHost.Visible)
         {
             return;
         }
         var text = _zoomEditField.Text;
-        _zoomEditField.Visible = false;
+        _zoomEditHost.Visible = false;
         if (commit && ZoomSlider.TryParseZoomPercent(text, out var targetZoom))
         {
             _fitPageActive = false;
@@ -5019,10 +5108,9 @@ public sealed partial class MainWindow : Form
         LayoutSearchPill();
         _prevPageButton.Invalidate();
         _nextPageButton.Invalidate();
-        _pageJumpField.BackColor = Theme.Canvas;
-        _pageJumpField.ForeColor = Theme.Text;
-        _zoomEditField.BackColor = Theme.Canvas;
-        _zoomEditField.ForeColor = Theme.Text;
+        _pageJumpHost.RefreshTheme();
+        _zoomEditHost.RefreshTheme();
+        _zoomBanner.ApplyTheme();
         _handToolButton.Invalidate();
         _selectToolButton.Invalidate();
         _viewModeButton.Invalidate();
@@ -5842,6 +5930,9 @@ public sealed partial class MainWindow : Form
         _nextPageButton.Width = (int)Math.Round(28 * scale);
         LayoutZoomCluster(scale);
         LayoutSearchPill();
+        _pageJumpHost.ScaleFactor = scale;
+        _zoomBanner.ScaleFactor = scale;
+        PositionZoomBanner();
         _sidePanelHandle.ApplyScale(scale);
         PositionSidePanelHandle();
         _pageLabel.Width = ComputePageLabelWidth();
