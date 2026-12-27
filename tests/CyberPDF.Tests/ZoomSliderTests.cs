@@ -381,8 +381,24 @@ public sealed class ZoomSliderTests
                     Assert.Equal(1.35f, zoomSlider.Zoom, precision: 2);
                     Assert.Equal("135%", zoomLabel.Text);
                     Assert.False(statusFit.IsActive);
-                    Assert.True(zoomBanner.Visible);
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.True(zoomBanner.ShowsMeter);
                     Assert.Equal(1.35f, zoomBanner.Zoom, precision: 2);
+
+                    // Rotating and changing view mode reuse the compact HUD pill.
+                    var rotateMethod = typeof(MainWindow).GetMethod("Rotate", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    rotateMethod.Invoke(window, [90]);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal("90°", zoomBanner.DisplayText);
+
+                    var setViewModeMethod = typeof(MainWindow).GetMethod("SetViewMode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    setViewModeMethod.Invoke(window, [PageLayoutMode.TwoPage]);
+                    Application.DoEvents();
+                    Assert.True(zoomBanner.IsActuallyVisible);
+                    Assert.False(zoomBanner.ShowsMeter);
+                    Assert.Equal(Common.I18n.Strings.Get("ViewTwoPages"), zoomBanner.DisplayText);
 
                     window.BeginZoomEditForTest();
                     zoomEdit.Text = "250%";
@@ -424,10 +440,13 @@ public sealed class ZoomSliderTests
                 };
 
                 banner.ShowZoom(1.35f, "Fit width", IconKind.FitWidth, holdOpen: true);
-                Assert.True(banner.Visible);
+                Assert.True(banner.IsActuallyVisible);
+                Assert.True(banner.ShowsMeter);
                 Assert.True(banner.IsPinnedForDrag);
                 Assert.Equal(1.35f, banner.Zoom, precision: 2);
                 Assert.Equal("Fit width", banner.ModeBadge);
+                var fitWidth = banner.Width;
+                var zoomHeight = banner.Height;
 
                 // Verify WM_NCHITTEST -> HTTRANSPARENT (-1) and WM_MOUSEACTIVATE -> MA_NOACTIVATE (3).
                 var hitTest = Message.Create(banner.Handle, 0x0084, IntPtr.Zero, IntPtr.Zero);
@@ -440,15 +459,53 @@ public sealed class ZoomSliderTests
                 Assert.Equal(-1, ((Message)hitArgs[0]).Result.ToInt32());
                 Assert.Equal(3, ((Message)actArgs[0]).Result.ToInt32());
 
+                // Verify fade-out starts and is cancelled immediately by a fresh show.
+                banner.StartFadeOutForTest();
+                Assert.True(banner.IsFadingOut);
+                banner.ShowZoom(1.59f, null, IconKind.ZoomIn, holdOpen: true);
+                Assert.False(banner.IsFadingOut);
+                Assert.Equal(1.0, banner.Opacity, precision: 3);
+                Assert.True(banner.ShowsMeter);
+                Assert.Null(banner.ModeBadge);
+                Assert.Equal("159%", banner.DisplayText);
+                Assert.True(banner.Width <= fitWidth);
+
+                // Compact status pill for rotation / view-mode transitions is shorter and meter-free.
+                banner.ShowStatus("90°", IconKind.RotateRight, holdOpen: true);
+                Assert.True(banner.IsActuallyVisible);
+                Assert.False(banner.ShowsMeter);
+                Assert.Equal("90°", banner.DisplayText);
+                Assert.True(banner.Height < zoomHeight);
+
                 foreach (var theme in AllThemes)
                 {
                     Theme.Apply(theme, AccentTints.Cyan);
                     banner.ApplyTheme();
                     host.RefreshTheme();
 
-                    using var bBmp = new Bitmap(banner.Width, banner.Height);
-                    banner.DrawToBitmap(bBmp, banner.ClientRectangle);
-                    Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    banner.ShowZoom(1.59f, null, IconKind.ZoomIn, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
+                    banner.ShowZoom(1.35f, "Fit width", IconKind.FitWidth, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
+
+                    banner.ShowStatus("90°", IconKind.RotateRight, holdOpen: true);
+                    using (var bBmp = new Bitmap(banner.Width, banner.Height))
+                    using (var g = Graphics.FromImage(bBmp))
+                    {
+                        banner.PaintInto(g);
+                        Assert.True(bBmp.Width > 0 && bBmp.Height > 0);
+                    }
 
                     input.Text = "bad";
                     Assert.False(host.IsValid);
@@ -464,7 +521,7 @@ public sealed class ZoomSliderTests
                 banner.ReleaseHold();
                 Assert.False(banner.IsPinnedForDrag);
                 banner.DismissImmediate();
-                Assert.False(banner.Visible);
+                Assert.False(banner.IsActuallyVisible);
             }
             finally
             {

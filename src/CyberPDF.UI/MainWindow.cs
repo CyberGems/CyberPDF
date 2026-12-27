@@ -62,7 +62,7 @@ public sealed partial class MainWindow : Form
     private readonly BufferedPanel _zoomCluster = new();
     private readonly ToolButton _statusFitButton = new();
     private readonly ZoomSlider _zoomSlider = new();
-    private readonly ZoomBanner _zoomBanner = new();
+    private readonly ZoomBanner _zoomBanner;
     private readonly SingleLineTitleLabel _titleLabel = new();
     private readonly ToolButton _openButton = new();
     private readonly ToolButton _zoomOutButton = new();
@@ -196,6 +196,7 @@ public sealed partial class MainWindow : Form
         _sidePanel = new SidePanel(engine);
         _pageJumpHost = new InlineFieldHost(_pageJumpField);
         _zoomEditHost = new InlineFieldHost(_zoomEditField);
+        _zoomBanner = new ZoomBanner(this);
 
         var windowIcon = LoadEmbeddedWindowIcon();
         if (windowIcon is not null)
@@ -1471,9 +1472,16 @@ public sealed partial class MainWindow : Form
         _sidePanelHandle.AccessibleName = Strings.Get("ToggleSidePanel");
         _sidePanelHandle.Click += (_, _) => ToggleSidePanel();
         _viewer.Controls.Add(_searchBar);
-        _viewer.Controls.Add(_zoomBanner);
         _viewer.Controls.Add(_sidePanelHandle);
         _viewer.SizeChanged += (_, _) => PositionZoomBanner();
+        LocationChanged += (_, _) => PositionZoomBanner();
+        VisibleChanged += (_, _) =>
+        {
+            if (!Visible)
+            {
+                _zoomBanner.DismissImmediate();
+            }
+        };
         _welcomeView.Dock = DockStyle.Fill;
         _welcomeView.Visible = true;
 
@@ -2690,27 +2698,22 @@ public sealed partial class MainWindow : Form
         PositionZoomBanner();
     }
 
+    private int ComputeZoomBannerTopOffset()
+    {
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var margin = (int)Math.Round(14 * scale);
+        return _searchBar.Visible
+            ? _searchBar.Bottom + (int)Math.Round(10 * scale)
+            : margin;
+    }
+
     private void PositionZoomBanner()
     {
-        if (_viewer.ClientSize.Width <= 0)
+        if (_zoomBanner.IsDisposed || _viewer.ClientSize.Width <= 0)
         {
             return;
         }
-        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        var margin = (int)Math.Round(14 * scale);
-        var top = _searchBar.Visible
-            ? _searchBar.Bottom + (int)Math.Round(10 * scale)
-            : margin;
-        var left = Math.Max(margin, (_viewer.ClientSize.Width - _zoomBanner.Width) / 2);
-        var nextLocation = new Point(left, top);
-        if (_zoomBanner.Location != nextLocation)
-        {
-            _zoomBanner.Location = nextLocation;
-        }
-        if (_zoomBanner.Visible)
-        {
-            _zoomBanner.BringToFront();
-        }
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
     }
 
     private (string? Badge, IconKind Icon) ResolveZoomBannerMode(float zoom)
@@ -2732,21 +2735,62 @@ public sealed partial class MainWindow : Form
 
     private void ShowZoomBanner(float zoom, bool holdOpen = false)
     {
-        if (_document is null || _showingStartTab)
+        if (_document is null || _showingStartTab || _zoomBanner.IsDisposed)
         {
             return;
         }
         var (badge, icon) = ResolveZoomBannerMode(zoom);
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
         _zoomBanner.ShowZoom(zoom, badge, icon, holdOpen);
-        PositionZoomBanner();
+    }
+
+    private void ShowHudStatus(string text, IconKind icon, bool holdOpen = false)
+    {
+        if (_document is null || _showingStartTab || _zoomBanner.IsDisposed)
+        {
+            return;
+        }
+        _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
+        _zoomBanner.ShowStatus(text, icon, holdOpen);
     }
 
     internal void ShowZoomBannerForTest(float zoom, string? modeBadge = null, IconKind icon = IconKind.ZoomIn)
     {
         _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
         _zoomBanner.ShowZoom(zoom, modeBadge, icon, holdOpen: true);
-        PositionZoomBanner();
+    }
+
+    internal void ShowHudStatusForTest(string text, IconKind icon)
+    {
+        _zoomBanner.ScaleFactor = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        _zoomBanner.PositionOver(_viewer, ComputeZoomBannerTopOffset());
+        _zoomBanner.ShowStatus(text, icon, holdOpen: true);
+    }
+
+    internal void CompositeZoomBannerForTest(Bitmap target)
+    {
+        if (!_zoomBanner.IsActuallyVisible || !_viewer.IsHandleCreated || _viewer.IsDisposed)
+        {
+            return;
+        }
+        var local = PointToClient(_zoomBanner.Location);
+        var w = _zoomBanner.Width;
+        var h = _zoomBanner.Height;
+        if (w <= 0 || h <= 0)
+        {
+            return;
+        }
+        using var patch = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var pg = Graphics.FromImage(patch))
+        {
+            pg.DrawImage(target, new Rectangle(0, 0, w, h), new Rectangle(local.X, local.Y, w, h), GraphicsUnit.Pixel);
+            _zoomBanner.PaintInto(pg);
+        }
+        using var tg = Graphics.FromImage(target);
+        tg.DrawImageUnscaled(patch, local.X, local.Y);
     }
 
     private void UpdateSearchPillRegion()
@@ -3366,7 +3410,9 @@ public sealed partial class MainWindow : Form
         return Math.Min(byWidth, byHeight);
     }
 
-    private void FitPage()
+    private void FitPage() => FitPageCore(showBanner: true);
+
+    private void FitPageCore(bool showBanner)
     {
         if (_document is null)
         {
@@ -3379,7 +3425,7 @@ public sealed partial class MainWindow : Form
         // the rotated page: GetPageSize already reports the rotated size, and
         // ApplyZoom rebuilds the layout, which is enough.
         _fitPageActive = true;
-        ApplyZoom(zoom);
+        ApplyZoom(zoom, showBanner: showBanner);
         _viewer.ScrollToPage(page);
     }
 
@@ -3444,7 +3490,7 @@ public sealed partial class MainWindow : Form
         _sidePanel.SetRotation(_rotation);
         if (_fitPageActive)
         {
-            FitPage();
+            FitPageCore(showBanner: false);
         }
         else if (!_userZoomed)
         {
@@ -3452,6 +3498,7 @@ public sealed partial class MainWindow : Form
         }
         SyncScrollBar();
         UpdateStatus();
+        ShowHudStatus($"{_rotation}°", degrees < 0 ? IconKind.RotateLeft : IconKind.RotateRight);
         SaveViewState();
     }
 
@@ -4667,6 +4714,13 @@ public sealed partial class MainWindow : Form
         SyncScrollBar();
         UpdateCommandStates();
         UpdateStatus();
+        var (label, icon) = mode switch
+        {
+            PageLayoutMode.SinglePage => (Strings.Get("ViewSinglePage"), IconKind.SinglePage),
+            PageLayoutMode.TwoPage => (Strings.Get("ViewTwoPages"), IconKind.TwoPages),
+            _ => (Strings.Get("ViewContinuous"), IconKind.ContinuousPage),
+        };
+        ShowHudStatus(label, icon);
     }
 
     private void ToggleDarkPageMode()
@@ -5706,6 +5760,7 @@ public sealed partial class MainWindow : Form
         base.OnResize(e);
         if (WindowState == FormWindowState.Minimized || ClientSize.Width <= 0 || ClientSize.Height <= 0)
         {
+            _zoomBanner.DismissImmediate();
             return;
         }
         if (_maximizeButton.Icon != IconKind.None)
@@ -5726,6 +5781,7 @@ public sealed partial class MainWindow : Form
             UpdateStatus();
         }
         TrackWindowBoundsChange();
+        PositionZoomBanner();
         Invalidate();
     }
 
@@ -6511,6 +6567,7 @@ public sealed partial class MainWindow : Form
             {
                 if (CanHideToTray())
                 {
+                    _zoomBanner.DismissImmediate();
                     PersistWindowBounds();
                     Hide();
                 }
@@ -6595,6 +6652,7 @@ public sealed partial class MainWindow : Form
                 e.Cancel = true;
                 if (CanHideToTray())
                 {
+                    _zoomBanner.DismissImmediate();
                     PersistWindowBounds();
                     Hide();
                 }
@@ -6642,6 +6700,8 @@ public sealed partial class MainWindow : Form
         _explorerMergeTimer.Stop();
         _explorerMergeTimer.Dispose();
         FlushPendingTempDeletes();
+        _zoomBanner.DismissImmediate();
+        _zoomBanner.Dispose();
         _toolTip?.Dispose();
         DisposeUpdateState();
         _trayController?.Dispose();
