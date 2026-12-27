@@ -122,18 +122,155 @@ public sealed class ZoomSliderTests
                 var toolbar = GetField<Control>(window, "_toolbar");
                 var zoomCluster = GetField<Control>(window, "_zoomCluster");
                 var zoomSlider = GetField<ZoomSlider>(window, "_zoomSlider");
+                var statusFit = GetField<ToolButton>(window, "_statusFitButton");
                 var zoomOut = GetField<Control>(window, "_zoomOutButton");
                 var zoomIn = GetField<Control>(window, "_zoomInButton");
                 var zoomLabel = GetField<Label>(window, "_zoomLabel");
 
                 Assert.Same(statusBar, zoomCluster.Parent);
+                Assert.Same(zoomCluster, statusFit.Parent);
                 Assert.Same(zoomCluster, zoomOut.Parent);
                 Assert.Same(zoomCluster, zoomSlider.Parent);
                 Assert.Same(zoomCluster, zoomIn.Parent);
                 Assert.Same(zoomCluster, zoomLabel.Parent);
                 Assert.False(toolbar.Contains(zoomOut));
                 Assert.False(toolbar.Contains(zoomIn));
+                Assert.False(statusFit.Enabled);
                 Assert.False(zoomSlider.Enabled);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ThumbClientBoundsMoveMonotonicallyFromMinToMax()
+    {
+        RunOnStaThread(() =>
+        {
+            using var slider = new ZoomSlider { Size = new Size(120, 28) };
+            slider.SetZoom(ZoomSlider.MinZoom);
+            var minRect = slider.ThumbClientBounds;
+
+            slider.SetZoom(ZoomSlider.DefaultZoom);
+            var midRect = slider.ThumbClientBounds;
+
+            slider.SetZoom(ZoomSlider.MaxZoom);
+            var maxRect = slider.ThumbClientBounds;
+
+            Assert.True(minRect.Left < midRect.Left);
+            Assert.True(midRect.Left < maxRect.Left);
+            Assert.True(minRect.Left >= 0);
+            Assert.True(maxRect.Right <= slider.Width);
+            Assert.True(midRect.Top >= 0 && midRect.Bottom <= slider.Height);
+        });
+    }
+
+    [Fact]
+    public void FooterFitIndicatorAndLiveDragBubbleWorkAcrossThemes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-fit-bubble-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pdfPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "artifacts", "multipage.pdf"));
+            if (!File.Exists(pdfPath))
+            {
+                pdfPath = Path.Combine(dir, "sample.pdf");
+                File.WriteAllText(
+                    pdfPath,
+                    "%PDF-1.4\n" +
+                    "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+                    "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+                    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\n" +
+                    "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \n" +
+                    "trailer<</Size 4/Root 1 0 R>>\nstartxref\n163\n%%EOF\n");
+            }
+
+            RunOnStaThread(() =>
+            {
+                var prevTheme = Theme.CurrentTheme;
+                try
+                {
+                    var store = new SettingsStore(dir);
+                    using var engine = new PdfEngine(8 * 1024 * 1024);
+                    using var window = new MainWindow(engine, store.Load(), store)
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-4000, -4000),
+                        Size = new Size(900, 600),
+                    };
+                    window.Show();
+                    window.OpenDocument(pdfPath);
+                    Application.DoEvents();
+
+                    var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                    while (!window.HasDocument && DateTime.UtcNow < waitUntil)
+                    {
+                        Application.DoEvents();
+                        Thread.Sleep(25);
+                    }
+                    Assert.True(window.HasDocument);
+
+                    var statusFit = GetField<ToolButton>(window, "_statusFitButton");
+                    var zoomSlider = GetField<ZoomSlider>(window, "_zoomSlider");
+                    var zoomLabel = GetField<Label>(window, "_zoomLabel");
+                    var toolTip = GetField<ThemedToolTip>(window, "_toolTip");
+                    var toggleFit = typeof(MainWindow).GetMethod("ToggleFooterFitMode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var applyZoom = typeof(MainWindow).GetMethod("ApplyZoom", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var updateIndicators = typeof(MainWindow).GetMethod("UpdateZoomIndicators", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                    foreach (var theme in AllThemes)
+                    {
+                        Theme.Apply(theme, AccentTints.Cyan);
+                        window.GetType().GetMethod("ApplyTheme", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+
+                        // Fit Width active initially on open.
+                        Assert.True(statusFit.Enabled);
+                        Assert.True(statusFit.IsActive);
+                        Assert.Equal(IconKind.FitWidth, statusFit.Icon);
+                        Assert.Equal(Theme.Accent.ToArgb(), zoomLabel.ForeColor.ToArgb());
+
+                        // Toggle switches to Fit Page.
+                        toggleFit.Invoke(window, null);
+                        Application.DoEvents();
+                        Assert.True(statusFit.IsActive);
+                        Assert.Equal(IconKind.FitPage, statusFit.Icon);
+                        Assert.Equal(Theme.Accent.ToArgb(), zoomLabel.ForeColor.ToArgb());
+
+                        // Manual zoom clears fit highlight and returns label to muted text.
+                        window.GetType().GetField("_fitPageActive", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false);
+                        applyZoom.Invoke(window, [1.5f, true]);
+                        updateIndicators.Invoke(window, null);
+                        Assert.False(statusFit.IsActive);
+                        Assert.Equal(IconKind.FitWidth, statusFit.Icon);
+                        Assert.Equal(Theme.TextMuted.ToArgb(), zoomLabel.ForeColor.ToArgb());
+
+                        // Toggle from manual zoom returns to Fit Width.
+                        toggleFit.Invoke(window, null);
+                        Application.DoEvents();
+                        Assert.True(statusFit.IsActive);
+                        Assert.Equal(IconKind.FitWidth, statusFit.Icon);
+                        Assert.Equal(Theme.Accent.ToArgb(), zoomLabel.ForeColor.ToArgb());
+                    }
+
+                    // Live drag percentage bubble appears immediately and hides on drag end.
+                    zoomSlider.SimulateDragForTest(1.5f);
+                    Application.DoEvents();
+                    Assert.True(toolTip.IsVisibleForTest);
+                    Assert.Equal("150%", toolTip.CurrentTextForTest);
+                    Assert.Equal("150%", zoomLabel.Text);
+
+                    zoomSlider.EndDragForTest();
+                    Application.DoEvents();
+                    Assert.False(toolTip.IsVisibleForTest);
+                }
+                finally
+                {
+                    Theme.Apply(prevTheme);
+                }
             });
         }
         finally

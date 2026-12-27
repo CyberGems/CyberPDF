@@ -72,11 +72,32 @@ public sealed class ZoomSlider : Control
 
     public bool IsDragging => _dragging;
 
+    /// <summary>Client-space bounding box of the circular thumb, used to anchor live drag tooltips.</summary>
+    public Rectangle ThumbClientBounds
+    {
+        get
+        {
+            var thumbDiameter = S(15);
+            var thumbRadius = thumbDiameter / 2f;
+            var (trackLeft, trackWidth) = GetTrackMetrics();
+            var thumbX = trackLeft + trackWidth * ZoomToNormalized(_zoom);
+            var centerY = Height / 2f;
+            return new Rectangle(
+                (int)Math.Round(thumbX - thumbRadius),
+                (int)Math.Round(centerY - thumbRadius),
+                thumbDiameter,
+                thumbDiameter);
+        }
+    }
+
     /// <summary>Raised immediately while dragging for live percentage feedback.</summary>
     public event EventHandler<float>? ZoomPreviewChanged;
 
     /// <summary>Raised throttled during drag and immediately on release, click, wheel, double-click, or key step.</summary>
     public event EventHandler<float>? ZoomCommitted;
+
+    /// <summary>Raised when an interactive drag ends, is canceled, or completes via double-click reset.</summary>
+    public event EventHandler? DragEnded;
 
     /// <summary>
     /// Updates the displayed zoom value without raising events. Ignored while the
@@ -127,6 +148,27 @@ public sealed class ZoomSlider : Control
     internal void ApplyKeyForTest(Keys key) => HandleSliderKey(key);
 
     internal void ResetToDefaultForTest() => CommitZoom(DefaultZoom);
+
+    internal void SimulateDragForTest(float zoom)
+    {
+        _dragging = true;
+        _zoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        Invalidate();
+        ZoomPreviewChanged?.Invoke(this, _zoom);
+    }
+
+    internal void EndDragForTest()
+    {
+        if (!_dragging)
+        {
+            return;
+        }
+        _dragging = false;
+        _commitTimer.Stop();
+        _commitPending = false;
+        Invalidate();
+        DragEnded?.Invoke(this, EventArgs.Empty);
+    }
 
     protected override bool IsInputKey(Keys keyData)
     {
@@ -196,7 +238,7 @@ public sealed class ZoomSlider : Control
         Focus();
         _dragging = true;
         Capture = true;
-        UpdateFromPointer(e.X, commitImmediately: false);
+        UpdateFromPointer(e.X, commitImmediately: false, forcePreview: true);
         Invalidate();
     }
 
@@ -221,6 +263,7 @@ public sealed class ZoomSlider : Control
         _commitTimer.Stop();
         _commitPending = false;
         UpdateFromPointer(e.X, commitImmediately: true);
+        DragEnded?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
 
@@ -236,6 +279,7 @@ public sealed class ZoomSlider : Control
                 _commitPending = false;
                 ZoomCommitted?.Invoke(this, _zoom);
             }
+            DragEnded?.Invoke(this, EventArgs.Empty);
             Invalidate();
         }
     }
@@ -245,9 +289,11 @@ public sealed class ZoomSlider : Control
         base.OnMouseDoubleClick(e);
         if (Enabled && e.Button == MouseButtons.Left)
         {
+            _dragging = false;
             _commitTimer.Stop();
             _commitPending = false;
             CommitZoom(DefaultZoom);
+            DragEnded?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -284,11 +330,12 @@ public sealed class ZoomSlider : Control
             Capture = false;
             _commitTimer.Stop();
             _commitPending = false;
+            DragEnded?.Invoke(this, EventArgs.Empty);
         }
         Invalidate();
     }
 
-    private void UpdateFromPointer(int x, bool commitImmediately)
+    private void UpdateFromPointer(int x, bool commitImmediately, bool forcePreview = false)
     {
         var (trackLeft, trackWidth) = GetTrackMetrics();
         if (trackWidth <= 0f)
@@ -300,7 +347,7 @@ public sealed class ZoomSlider : Control
         var changed = Math.Abs(next - _zoom) >= 0.0005f;
         _zoom = next;
 
-        if (changed)
+        if (changed || forcePreview)
         {
             ZoomPreviewChanged?.Invoke(this, _zoom);
             Invalidate();

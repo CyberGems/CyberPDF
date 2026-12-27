@@ -177,6 +177,33 @@ public sealed class ThemedToolTip : IDisposable
         }
     }
 
+    internal bool IsVisibleForTest => _window.IsActuallyVisible;
+
+    internal string CurrentTextForTest => _window.CurrentText;
+
+    /// <summary>
+    /// Displays or repositions a live region tooltip immediately without the
+    /// hover delay, used for interactive drag readouts such as the zoom slider.
+    /// </summary>
+    internal void ShowImmediateRegion(
+        Control owner,
+        Rectangle clientBounds,
+        string text,
+        string? shortcut = null,
+        bool preferAbove = false)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        _pending = null;
+        _pendingRegion = null;
+        _delay.Stop();
+        if (string.IsNullOrWhiteSpace(text) || !owner.IsHandleCreated || !owner.Visible)
+        {
+            Hide();
+            return;
+        }
+        _window.ShowAtRect(owner, clientBounds, text, shortcut, preferAbove);
+    }
+
     private void OnHandleDestroyed(object? sender, EventArgs e) => Hide();
 
     private void Show(Control control)
@@ -385,10 +412,19 @@ public sealed class ThemedToolTip : IDisposable
             }
         }
 
+        public string CurrentText => _text;
+
+        public bool IsActuallyVisible => IsHandleCreated && IsWindowVisible(Handle);
+
         public void Show(Control anchor, string text, string? shortcut)
             => ShowAtRect(anchor, new Rectangle(Point.Empty, anchor.Size), text, shortcut);
 
-        public void ShowAtRect(Control anchor, Rectangle clientBounds, string text, string? shortcut)
+        public void ShowAtRect(
+            Control anchor,
+            Rectangle clientBounds,
+            string text,
+            string? shortcut,
+            bool preferAbove = false)
         {
             _text = text;
             _shortcut = shortcut;
@@ -451,14 +487,35 @@ public sealed class ThemedToolTip : IDisposable
                 screen.Left + S(4),
                 Math.Max(screen.Left + S(4), screen.Right - width - S(4)));
 
-            var y = anchorCenter.Y + anchorGap;
-            if (y + height > screen.Bottom - S(4))
+            int y;
+            if (preferAbove)
             {
-                // No room below: show above the control instead of clipping it.
                 y = anchor.PointToScreen(clientBounds.Location).Y - height - anchorGap;
+                if (y < screen.Top + S(4))
+                {
+                    y = anchorCenter.Y + anchorGap;
+                }
+            }
+            else
+            {
+                y = anchorCenter.Y + anchorGap;
+                if (y + height > screen.Bottom - S(4))
+                {
+                    // No room below: show above the control instead of clipping it.
+                    y = anchor.PointToScreen(clientBounds.Location).Y - height - anchorGap;
+                }
             }
 
             BackColor = Theme.TooltipSurface;
+
+            // During live drag updates of the same size on Windows 11, reposition
+            // directly without re-applying DWM attributes on every pointer pixel.
+            if (IsActuallyVisible && Width == width && Height == height && _usesDwmRounding)
+            {
+                SetWindowPos(Handle, HwndTopmost, x, y, width, height, SwpNoActivate);
+                Invalidate();
+                return;
+            }
 
             // Size and position first (hidden), apply DWM rounding and border
             // color before first show, then reveal strictly with SWP_NOACTIVATE.
@@ -621,5 +678,9 @@ public sealed class ThemedToolTip : IDisposable
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SetWindowPos(
             IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
     }
 }
