@@ -152,6 +152,7 @@ public sealed class TrayControllerDisposeTests
                 var watchingTooltipSequence = false;
                 var sequenceCompleted = false;
                 var visibleDuringShow = false;
+                var tooltipVisibleDuringShow = false;
                 var visibleAfterHide = false;
                 var tooltipHandle = IntPtr.Zero;
                 var exStyle = 0L;
@@ -182,10 +183,19 @@ public sealed class TrayControllerDisposeTests
                         return;
                     }
 
+                    // Drain the initial WM_MOUSEMOVE / show messages queued by
+                    // PresentAtCursor before showing tooltips, so a stray mouse-move
+                    // outside any row cannot dismiss the tooltip right after trigger.
+                    Application.DoEvents();
+                    if (menu.IsDisposed || !menu.Visible)
+                    {
+                        return;
+                    }
+
                     watchingTooltipSequence = true;
 
                     menu.TriggerRecentTooltipForTest();
-                    Application.DoEvents();
+                    tooltipVisibleDuringShow = menu.IsTooltipVisibleForTest;
                     tooltipHandle = menu.TooltipHandleForTest;
                     if (tooltipHandle != IntPtr.Zero)
                     {
@@ -195,16 +205,16 @@ public sealed class TrayControllerDisposeTests
                         mouseActivateResult = SendMessagePtr(tooltipHandle, WmMouseActivate, IntPtr.Zero, IntPtr.Zero).ToInt32();
                         ncHitTestResult = SendMessagePtr(tooltipHandle, WmNcHitTest, IntPtr.Zero, IntPtr.Zero).ToInt32();
                     }
+                    Application.DoEvents();
                     visibleDuringShow = menu.Visible
-                        && controller.ActiveTrayFormForTest is not null
-                        && menu.IsTooltipVisibleForTest;
+                        && controller.ActiveTrayFormForTest is not null;
 
                     menu.TriggerHeaderTooltipForTest();
+                    tooltipVisibleDuringShow = tooltipVisibleDuringShow && menu.IsTooltipVisibleForTest;
                     Application.DoEvents();
                     visibleDuringShow = visibleDuringShow
                         && menu.Visible
-                        && controller.ActiveTrayFormForTest is not null
-                        && menu.IsTooltipVisibleForTest;
+                        && controller.ActiveTrayFormForTest is not null;
 
                     menu.DismissTooltipForTest();
                     Application.DoEvents();
@@ -223,6 +233,7 @@ public sealed class TrayControllerDisposeTests
                 Assert.False(string.IsNullOrWhiteSpace(Strings.Get("TrayAboutTooltip")));
                 Assert.True(sequenceCompleted);
                 Assert.False(deactivatedByInProcessPopup);
+                Assert.True(tooltipVisibleDuringShow);
                 Assert.True(visibleDuringShow);
                 Assert.True(visibleAfterHide);
                 Assert.NotEqual(IntPtr.Zero, tooltipHandle);
