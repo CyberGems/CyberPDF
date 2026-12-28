@@ -1161,6 +1161,118 @@ public sealed class ZoomSliderTests
         }
     }
 
+    [Fact]
+    public void OpenExportedDocumentOpensNewTabAndReloadsExistingTabInPlace()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cyberpdf-open-exported-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var sourcePath = Path.Combine(dir, "source.pdf");
+            var exportedPath = Path.Combine(dir, "exported.pdf");
+            WriteValidTwoPagePdf(sourcePath);
+            WriteValidOnePagePdf(exportedPath);
+
+            RunOnStaThread(() =>
+            {
+                var store = new SettingsStore(dir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.SuppressPersistenceOnClose();
+                window.Show();
+                window.OpenDocument(sourcePath);
+                Application.DoEvents();
+
+                var sessionsField = typeof(MainWindow).GetField("_sessions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var activeIndexField = typeof(MainWindow).GetField("_activeSessionIndex", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var activeDocField = typeof(MainWindow).GetField("_document", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var activateSession = typeof(MainWindow).GetMethod("ActivateSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                int SessionCount() => ((System.Collections.ICollection)sessionsField.GetValue(window)!).Count;
+                int ActiveIndex() => (int)activeIndexField.GetValue(window)!;
+                CyberPDF.Core.Documents.PdfDocument? ActiveDoc() => (CyberPDF.Core.Documents.PdfDocument?)activeDocField.GetValue(window);
+                (string FilePath, int PageCount) SessionInfo(int index)
+                {
+                    var list = (System.Collections.IList)sessionsField.GetValue(window)!;
+                    var session = list[index]!;
+                    var filePath = (string)session.GetType().GetProperty("FilePath")!.GetValue(session)!;
+                    var doc = (CyberPDF.Core.Documents.PdfDocument)session.GetType().GetProperty("Document")!.GetValue(session)!;
+                    return (filePath, doc.PageCount);
+                }
+
+                var openDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!window.HasDocument && DateTime.UtcNow < openDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(25);
+                }
+                Assert.True(window.HasDocument);
+                Assert.Equal(1, SessionCount());
+
+                // First open creates a second tab without replacing the source document.
+                window.OpenExportedDocument(exportedPath);
+                var exportDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while ((SessionCount() < 2 || ActiveIndex() != 1 || ActiveDoc()?.PageCount != 1)
+                    && DateTime.UtcNow < exportDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                Assert.Equal(2, SessionCount());
+                Assert.Equal(1, ActiveIndex());
+                Assert.Equal(Path.GetFullPath(sourcePath), Path.GetFullPath(SessionInfo(0).FilePath), ignoreCase: true);
+                Assert.Equal(2, SessionInfo(0).PageCount);
+                Assert.Equal(Path.GetFullPath(exportedPath), Path.GetFullPath(SessionInfo(1).FilePath), ignoreCase: true);
+                Assert.Equal(1, SessionInfo(1).PageCount);
+
+                // Switch back to source tab, overwrite exported PDF on disk, and reopen it:
+                // must activate tab 1 and reload it in place instead of creating a duplicate tab.
+                activateSession.Invoke(window, [0]);
+                Application.DoEvents();
+                Assert.Equal(0, ActiveIndex());
+
+                WriteValidTwoPagePdf(exportedPath);
+                window.OpenExportedDocument(exportedPath);
+                var reloadDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while ((ActiveIndex() != 1 || ActiveDoc()?.PageCount != 2)
+                    && DateTime.UtcNow < reloadDeadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
+                Assert.Equal(2, SessionCount());
+                Assert.Equal(1, ActiveIndex());
+                Assert.Equal(Path.GetFullPath(sourcePath), Path.GetFullPath(SessionInfo(0).FilePath), ignoreCase: true);
+                Assert.Equal(2, SessionInfo(0).PageCount);
+                Assert.Equal(Path.GetFullPath(exportedPath), Path.GetFullPath(SessionInfo(1).FilePath), ignoreCase: true);
+                Assert.Equal(2, SessionInfo(1).PageCount);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    private static void WriteValidOnePagePdf(string path)
+    {
+        const string stream = "BT /F1 18 Tf 20 120 Td (Single Page) Tj ET";
+        var objects = new List<string>
+        {
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[4 0 R]/Count 1>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Resources<</Font<</F1 3 0 R>>>>/Contents 5 0 R>>",
+            $"<</Length {stream.Length}>>stream\n{stream}\nendstream",
+        };
+        WritePdfObjects(path, objects);
+    }
+
     private static void WriteValidTwoPagePdf(string path)
     {
         var objects = new List<string>
@@ -1176,6 +1288,11 @@ public sealed class ZoomSliderTests
             objects.Add($"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Resources<</Font<</F1 3 0 R>>>>/Contents {contentObj} 0 R>>");
             objects.Add($"<</Length {stream.Length}>>stream\n{stream}\nendstream");
         }
+        WritePdfObjects(path, objects);
+    }
+
+    private static void WritePdfObjects(string path, List<string> objects)
+    {
         var sb = new StringBuilder("%PDF-1.4\n");
         var offsets = new int[objects.Count];
         for (var i = 0; i < objects.Count; i++)
