@@ -1804,6 +1804,26 @@ public sealed partial class MainWindow : Form
         });
     }
 
+    /// <summary>
+    /// Opens an exported, extracted or merged PDF in a new tab without
+    /// replacing the active source document. If the destination file is
+    /// already open in another tab, activates that tab and reloads it in
+    /// place so the updated file is shown without creating a duplicate.
+    /// </summary>
+    internal void OpenExportedDocument(string path)
+    {
+        var normalized = NormalizePath(path);
+        var existing = _sessions.FindIndex(s => string.Equals(s.FilePath, normalized, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+        {
+            ActivateSession(existing);
+            OpenDocument(path, forceReload: true);
+            return;
+        }
+
+        OpenDocument(path, forceReload: false);
+    }
+
     private void OnDocumentOpened(string path, PdfOpenResult result, bool replaceActive)
     {
         var showReloadHud = _pendingReloadHud;
@@ -3835,7 +3855,7 @@ public sealed partial class MainWindow : Form
         ShowHudStatus(Strings.Format("MergeCompletedHud", selected.Count), IconKind.Merge);
         if (dialog.OpenMergedDocument)
         {
-            OpenDocument(savedPath, forceReload: true);
+            OpenExportedDocument(savedPath);
         }
     }
 
@@ -4407,7 +4427,7 @@ public sealed partial class MainWindow : Form
                     var status = Strings.Format("ExtractPagesCompletedStatus", result.TotalPages, Path.GetFileName(result.OutputPath));
                     if (openAfter)
                     {
-                        OpenDocument(result.OutputPath, forceReload: true);
+                        OpenExportedDocument(result.OutputPath);
                     }
                     UpdateStatus(status);
                     ShowHudStatus(
@@ -4683,7 +4703,7 @@ public sealed partial class MainWindow : Form
                     var status = Strings.Format("SavedAsStatus", Path.GetFileName(result.OutputPath));
                     if (_settings.OpenSavedPageAfterSave)
                     {
-                        OpenDocument(result.OutputPath);
+                        OpenExportedDocument(result.OutputPath);
                     }
                     UpdateStatus(status);
                     ShowHudStatus(status.TrimEnd('.'), IconKind.Save);
