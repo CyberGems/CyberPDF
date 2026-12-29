@@ -85,6 +85,9 @@ public sealed class TrayController : IDisposable
         _onExit = onExit;
         _onShortcuts = onShortcuts;
 
+#if DEBUG
+        icon = icon is null ? null : DevTrayBadge.Apply(icon);
+#endif
         _notifyIcon = new NotifyIcon
         {
             Icon = icon ?? SystemIcons.Application,
