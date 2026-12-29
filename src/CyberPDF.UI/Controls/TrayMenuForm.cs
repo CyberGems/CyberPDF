@@ -653,12 +653,22 @@ internal sealed class TrayMenuForm : Form
         var badgeW = hasVersion
             ? Math.Max(S(26), TextRenderer.MeasureText(g, verText, verFont!, Size.Empty, flags).Width + S(12))
             : 0;
+#if DEBUG
+        using var devFont = new Font("Segoe UI Semibold", 9.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        var devW = hasVersion
+            ? Math.Max(S(24), TextRenderer.MeasureText(g, "Dev", devFont, Size.Empty, flags).Width + S(10))
+            : 0;
+        var devGap = S(6);
+#else
+        var devW = 0;
+        var devGap = 0;
+#endif
 
         var tileGap = S(9);
         var badgeGap = S(8);
         var startX = _headerHitRect.X + S(2);
         var maxRight = _closeHitRect.Left - S(6);
-        var fullGroupW = tileSize + tileGap + nameW + (hasVersion ? badgeGap + badgeW : 0);
+        var fullGroupW = tileSize + tileGap + nameW + (hasVersion ? badgeGap + badgeW + (devW > 0 ? devGap + devW : 0) : 0);
         var showBadge = hasVersion && (startX + fullGroupW <= maxRight);
         var groupW = showBadge ? fullGroupW : tileSize + tileGap + nameW;
         _headerBrandBounds = new Rectangle(startX, _headerHitRect.Y, groupW, _headerHitRect.Height);
@@ -712,6 +722,28 @@ internal sealed class TrayMenuForm : Form
                 ThemePainter.DrawRounded(g, badge, S(5), Theme.TrayVersionPillBorder, 1f);
                 TextRenderer.DrawText(g, verText, verFont!, badge, Theme.TrayVersionPillText, flags | TextFormatFlags.HorizontalCenter);
             }
+#if DEBUG
+            if (devW > 0)
+            {
+                var devBadge = new Rectangle(
+                    badge.Right + devGap,
+                    _headerHitRect.Y + (_headerHitRect.Height - S(18)) / 2,
+                    devW,
+                    S(18));
+                if (devBadge.Right <= _closeHitRect.Left - S(4))
+                {
+                    var devTextColor = Theme.IsDark
+                        ? Color.FromArgb(255, 183, 77)
+                        : Color.FromArgb(180, 83, 9);
+                    var devBorderColor = Theme.IsDark
+                        ? Color.FromArgb(102, 255, 183, 77)
+                        : Color.FromArgb(90, 180, 83, 9);
+                    ThemePainter.FillRounded(g, devBadge, S(5), Theme.TrayVersionPillFill);
+                    ThemePainter.DrawRounded(g, devBadge, S(5), devBorderColor, 1f);
+                    TextRenderer.DrawText(g, "Dev", devFont, devBadge, devTextColor, flags | TextFormatFlags.HorizontalCenter);
+                }
+            }
+#endif
         }
 
         if (_closeHovered)
