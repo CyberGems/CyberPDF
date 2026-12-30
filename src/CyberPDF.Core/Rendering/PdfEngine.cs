@@ -42,6 +42,17 @@ public sealed class PdfEngine : IDisposable
     private volatile bool _disposed;
 
     /// <summary>
+    /// Documents closed after shutdown started, when the pump may still be
+    /// inside a native call on them. They are disposed only once the pump has
+    /// exited; direct disposal from the caller would race PDFium.
+    /// </summary>
+    private readonly ConcurrentQueue<PdfDocument> _shutdownDocuments = new();
+
+    /// <summary>Guards resource disposal so only one path tears down the engine.</summary>
+    private int _disposeState;
+    private int _resourcesDisposed;
+
+    /// <summary>
     /// True once the pump thread has left its loop. Only then is a native call
     /// on the engine thread impossible, which is what makes disposing a
     /// document from the caller's thread safe.
@@ -257,35 +268,22 @@ public sealed class PdfEngine : IDisposable
         }
         if (_disposed)
         {
-            // The pump drains the queue after CompleteAdding, so a close
-            // enqueued here still runs on the engine thread instead of racing
-            // a render that is finishing from the caller's thread. If adding
-            // fails outright, the pump is either gone (a direct dispose is
-            // safe) or still inside a native call on this document, where a
-            // dispose from this thread would race it and crash inside PDFium.
-            // A shutdown that outlives the two-second join lets the process
-            // exit reclaim the document instead.
-            try
-            {
-                _work.Add(new CloseWorkItem(document));
-                return;
-            }
-            catch (InvalidOperationException)
-            {
-            }
+            // Shutdown has started: the pump may still be inside a native call
+            // on this document, so it cannot be disposed from this thread yet.
+            // The pump's finally drains this queue after its last native call.
+            _shutdownDocuments.Enqueue(document);
             if (_pumpFinished)
             {
-                document.Dispose();
+                DrainShutdownDocuments();
             }
             return;
         }
         if (!Enqueue(new CloseWorkItem(document)))
         {
+            _shutdownDocuments.Enqueue(document);
             if (_pumpFinished)
             {
-                // Engine stopped and the pump exited: nothing else touches the
-                // document now.
-                document.Dispose();
+                DrainShutdownDocuments();
             }
         }
     }
@@ -312,18 +310,30 @@ public sealed class PdfEngine : IDisposable
         if (bulk)
         {
             _bulk.Enqueue(item);
-            _workSignal.Set();
+            SignalWork();
             return true;
         }
         try
         {
             _work.Add(item);
-            _workSignal.Set();
+            SignalWork();
             return true;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
             return false;
+        }
+    }
+
+    private void SignalWork()
+    {
+        try
+        {
+            _workSignal.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutdown already tore the signal down; the pump is exiting.
         }
     }
 
@@ -373,6 +383,8 @@ public sealed class PdfEngine : IDisposable
 
                 if (item.IsCanceled || _disposed)
                 {
+                    // Canceling a CloseWorkItem disposes its document; other
+                    // items settle without running any native call.
                     item.Cancel();
                     continue;
                 }
@@ -400,35 +412,82 @@ public sealed class PdfEngine : IDisposable
         }
         catch (ObjectDisposedException)
         {
-            // Dispose() completes adding, waits two seconds for a long render to
-            // finish and then disposes the queues under this loop. The pump
-            // must not die from that: the process is exiting, pending callers
-            // already gave up, and an unhandled exception here would crash it.
+            // Defensive: Dispose only tears resources down after the pump has
+            // finished, so this should not be reachable anymore. If it is, the
+            // process is exiting and pending callers already gave up.
         }
         finally
         {
             // From this point no native call can be in flight on the engine
-            // thread, which is what CloseDocument's direct-dispose path relies
-            // on.
+            // thread, which is what CloseDocument and the shutdown queue rely
+            // on. Resources are disposed here when Dispose could not join the
+            // thread in time, so the cache is never dismantled under a render.
             _pumpFinished = true;
+            DisposeResources();
+            DrainShutdownDocuments();
+        }
+    }
+
+    private void DisposeResources()
+    {
+        if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0)
+        {
+            return;
+        }
+        try
+        {
+            _work.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        try
+        {
+            _workSignal.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        _cache.Dispose();
+    }
+
+    private void DrainShutdownDocuments()
+    {
+        while (_shutdownDocuments.TryDequeue(out var document))
+        {
+            document.Dispose();
         }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        // Only one caller may start shutdown; a concurrent second call returns
+        // instead of racing past an unsynchronized _disposed check.
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
         {
             return;
         }
         _disposed = true;
-        _work.CompleteAdding();
-        // Wake the pump so it can observe the shutdown flag and drain both
-        // queues instead of sleeping on an empty one.
-        _workSignal.Set();
-        _thread.Join(TimeSpan.FromSeconds(2));
-        _work.Dispose();
-        _workSignal.Dispose();
-        _cache.Dispose();
+        try
+        {
+            _work.CompleteAdding();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        // Wake the pump so it can observe the shutdown flag and leave instead
+        // of sleeping on an empty queue.
+        SignalWork();
+
+        // If the pump is inside a long native call the join expires; the pump's
+        // finally then disposes the queues and cache once the call returns, so
+        // nothing is torn down while PDFium is still using it.
+        var joined = _thread.Join(TimeSpan.FromSeconds(2));
+        if (joined || _pumpFinished)
+        {
+            DisposeResources();
+            DrainShutdownDocuments();
+        }
     }
 
     // --- Work items ---------------------------------------------------------
@@ -544,8 +603,25 @@ public sealed class PdfEngine : IDisposable
 
         public override void Run(PdfEngine engine)
         {
+            if (_pixelWidth <= 0 || _pixelHeight <= 0
+                || _pixelWidth > MaxDimension || _pixelHeight > MaxDimension)
+            {
+                throw new InvalidOperationException(
+                    $"Render size {_pixelWidth}x{_pixelHeight} is outside the supported range.");
+            }
+            if (_tileOffsetY < 0
+                || _fullPixelHeight < _pixelHeight
+                || (long)_tileOffsetY + _pixelHeight > _fullPixelHeight)
+            {
+                throw new InvalidOperationException(
+                    $"Render band {_tileOffsetY}+{_pixelHeight} does not fit in a {_fullPixelHeight}px page.");
+            }
             if (_document.IsDisposed)
             {
+                // The viewer may have raced a close. Fail the item so callers
+                // that track in-flight work (PageViewer's _inFlight set) settle
+                // instead of waiting forever for a callback that never comes.
+                Fail(new ObjectDisposedException(nameof(PdfDocument)));
                 return;
             }
 
@@ -571,13 +647,6 @@ public sealed class PdfEngine : IDisposable
                     cached.Dispose();
                 }
                 return;
-            }
-
-            if (_pixelWidth <= 0 || _pixelHeight <= 0
-                || _pixelWidth > MaxDimension || _pixelHeight > MaxDimension)
-            {
-                throw new InvalidOperationException(
-                    $"Render size {_pixelWidth}x{_pixelHeight} is outside the supported range.");
             }
 
             var pageHandle = PdfiumNative.FPDF_LoadPage(_document.Handle, _pageIndex);
@@ -663,6 +732,7 @@ public sealed class PdfEngine : IDisposable
         {
             if (_document.IsDisposed)
             {
+                Fail(new ObjectDisposedException(nameof(PdfDocument)));
                 return;
             }
             var layer = TextExtractor.Extract(_document, _pageIndex);
@@ -698,6 +768,7 @@ public sealed class PdfEngine : IDisposable
         {
             if (_document.IsDisposed)
             {
+                Fail(new ObjectDisposedException(nameof(PdfDocument)));
                 return;
             }
             var bookmarks = BookmarkReader.Read(_document);
@@ -735,6 +806,7 @@ public sealed class PdfEngine : IDisposable
         {
             if (_document.IsDisposed)
             {
+                Fail(new ObjectDisposedException(nameof(PdfDocument)));
                 return;
             }
             var links = LinkReader.Read(_document, _pageIndex);
@@ -770,6 +842,7 @@ public sealed class PdfEngine : IDisposable
         {
             if (_document.IsDisposed)
             {
+                Fail(new ObjectDisposedException(nameof(PdfDocument)));
                 return;
             }
             var metadata = MetadataReader.Read(_document);

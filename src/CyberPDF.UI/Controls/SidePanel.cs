@@ -80,6 +80,8 @@ public sealed class SidePanel : Control
             true);
         BackColor = Theme.Surface;
         TabStop = true;
+        AccessibleRole = AccessibleRole.List;
+        AccessibleName = Strings.Get("Thumbnails");
 
         // The app's own thin scrollbar, positioned below the tab header so it
         // never overlaps the tab captions or the right splitter.
@@ -186,6 +188,9 @@ public sealed class SidePanel : Control
         CancelRenamePersonalBookmark();
         FinishPageDrag(commit: false);
         _mode = mode == 0 ? 0 : 1;
+        _hoverBookmark = -1;
+        _hoverBookmarkDelete = false;
+        AccessibleName = Strings.Get(_mode == 1 ? "Bookmarks" : "Thumbnails");
         _smooth.Sync(0);
         _smoothTimer.Stop();
         _scroll.Value = 0;
@@ -204,6 +209,9 @@ public sealed class SidePanel : Control
         _personalBookmarkPages.Clear();
         ClearThumbnails();
         _currentPage = 0;
+        _hoverBookmark = -1;
+        _hoverBookmarkDelete = false;
+        _hoverIndex = -1;
         _smooth.Sync(0);
         _smoothTimer.Stop();
         _scroll.Value = 0;
@@ -1249,6 +1257,12 @@ public sealed class SidePanel : Control
         }
     }
 
+    protected override bool IsInputKey(Keys keyData) => keyData switch
+    {
+        Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.Enter or Keys.Space or Keys.PageUp or Keys.PageDown => true,
+        _ => base.IsInputKey(keyData),
+    };
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (_draggingPage >= 0 && e.KeyCode == Keys.Escape)
@@ -1257,7 +1271,140 @@ public sealed class SidePanel : Control
             e.Handled = true;
             return;
         }
+        if (!_renameBox.Visible)
+        {
+            if (IsBookmarks ? HandleBookmarkNavigationKey(e.KeyCode) : HandleThumbnailNavigationKey(e.KeyCode))
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
+        }
         base.OnKeyDown(e);
+    }
+
+    private bool HandleThumbnailNavigationKey(Keys key)
+    {
+        if (_thumbnails.Count == 0)
+        {
+            return false;
+        }
+        var last = _thumbnails.Count - 1;
+        var next = key switch
+        {
+            Keys.Up or Keys.PageUp => Math.Max(0, _currentPage - 1),
+            Keys.Down or Keys.PageDown => Math.Min(last, _currentPage + 1),
+            Keys.Home => 0,
+            Keys.End => last,
+            _ => -1,
+        };
+        if (next >= 0)
+        {
+            if (next != _currentPage)
+            {
+                _currentPage = next;
+                EnsureThumbnail(next);
+                RevealThumbnail(next);
+                Invalidate();
+                PageRequested?.Invoke(this, next);
+            }
+            return true;
+        }
+        if (key is Keys.Enter or Keys.Space)
+        {
+            PageRequested?.Invoke(this, Math.Clamp(_currentPage, 0, last));
+            return true;
+        }
+        return false;
+    }
+
+    private bool HandleBookmarkNavigationKey(Keys key)
+    {
+        var rows = BuildBookmarkRows();
+        if (rows.Count == 0)
+        {
+            return false;
+        }
+        var current = _hoverBookmark >= 0 && _hoverBookmark < rows.Count && !rows[_hoverBookmark].IsHeader
+            ? _hoverBookmark
+            : -1;
+        var next = current;
+        switch (key)
+        {
+            case Keys.Up:
+            case Keys.PageUp:
+                for (var i = (current < 0 ? rows.Count : current) - 1; i >= 0; i--)
+                {
+                    if (!rows[i].IsHeader)
+                    {
+                        next = i;
+                        break;
+                    }
+                }
+                break;
+            case Keys.Down:
+            case Keys.PageDown:
+                for (var i = (current < 0 ? -1 : current) + 1; i < rows.Count; i++)
+                {
+                    if (!rows[i].IsHeader)
+                    {
+                        next = i;
+                        break;
+                    }
+                }
+                break;
+            case Keys.Home:
+                next = rows.FindIndex(row => !row.IsHeader);
+                break;
+            case Keys.End:
+                for (var i = rows.Count - 1; i >= 0; i--)
+                {
+                    if (!rows[i].IsHeader)
+                    {
+                        next = i;
+                        break;
+                    }
+                }
+                break;
+            case Keys.Enter:
+            case Keys.Space:
+                if (current >= 0 && !rows[current].IsHeader)
+                {
+                    PageRequested?.Invoke(this, rows[current].PageIndex);
+                }
+                return true;
+            default:
+                return false;
+        }
+
+        if (next >= 0 && next != current)
+        {
+            _hoverBookmark = next;
+            _hoverBookmarkDelete = false;
+            RevealBookmarkRow(next);
+            Invalidate();
+        }
+        return true;
+    }
+
+    private void RevealBookmarkRow(int rowIndex)
+    {
+        var rowTop = TabHeight - _scroll.Value + rowIndex * RowHeight;
+        var viewTop = TabHeight;
+        var viewBottom = Math.Max(viewTop + RowHeight, ClientSize.Height);
+        var offset = _scroll.Value;
+        if (rowTop < viewTop)
+        {
+            offset -= viewTop - rowTop;
+        }
+        else if (rowTop + RowHeight > viewBottom)
+        {
+            offset += rowTop + RowHeight - viewBottom;
+        }
+        if (offset != _scroll.Value)
+        {
+            ApplyScrollValue(offset, syncSmooth: true);
+        }
     }
 
     private void OnDragAutoScrollTick(object? sender, EventArgs e)

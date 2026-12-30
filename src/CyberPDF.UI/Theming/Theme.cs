@@ -42,7 +42,9 @@ public static class Theme
         string HighlightBlue,
         string HighlightPink,
         string DonateHeart,
-        string StatusSuccess);
+        string StatusSuccess,
+        string DevBadgeText,
+        string DevBadgeBorder);
 
     private static readonly Dictionary<AppTheme, Palette> Palettes = new()
     {
@@ -77,7 +79,9 @@ public static class Theme
             HighlightBlue: "#7848B8E8",
             HighlightPink: "#78E874B0",
             DonateHeart: "#F43F5E",
-            StatusSuccess: "#4ADE80"),
+            StatusSuccess: "#4ADE80",
+            DevBadgeText: "#FFFFB74D",
+            DevBadgeBorder: "#66FFB74D"),
 
         [AppTheme.Gray] = new Palette(
             Bg: "#151517",
@@ -110,7 +114,9 @@ public static class Theme
             HighlightBlue: "#785EAEE0",
             HighlightPink: "#78DA77A6",
             DonateHeart: "#F43F5E",
-            StatusSuccess: "#8FB49B"),
+            StatusSuccess: "#8FB49B",
+            DevBadgeText: "#FFFFB74D",
+            DevBadgeBorder: "#66FFB74D"),
 
         [AppTheme.Light] = new Palette(
             Bg: "#F4F1EC",
@@ -143,7 +149,9 @@ public static class Theme
             HighlightBlue: "#7646ABE0",
             HighlightPink: "#76E26FA8",
             DonateHeart: "#E11D48",
-            StatusSuccess: "#15803D"),
+            StatusSuccess: "#15803D",
+            DevBadgeText: "#FFB45309",
+            DevBadgeBorder: "#5AB45309"),
     };
 
     public record TintPalette(string DefaultHex, string GrayHex, string LightHex);
@@ -205,6 +213,12 @@ public static class Theme
     public static Color WordmarkPrefix(Color surface) => BrandPalettes.PrefixColor(Text, surface);
 
     public static bool IsDark => CurrentTheme != AppTheme.Light;
+
+    /// <summary>Foreground ink of the DEBUG-only Dev badge in the tray header.</summary>
+    public static Color DevBadgeText => FromHex(Current.DevBadgeText);
+
+    /// <summary>Hairline border of the DEBUG-only Dev badge in the tray header.</summary>
+    public static Color DevBadgeBorder => FromHex(Current.DevBadgeBorder);
 
     public static event Action? Changed;
 

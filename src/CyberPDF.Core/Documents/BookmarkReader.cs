@@ -26,6 +26,13 @@ public static class BookmarkReader
 
     private const int MaxDepth = 32;
 
+    /// <summary>
+    /// Cap on a single outline title in UTF-16 bytes. Real titles are dozens of
+    /// bytes; a corrupt document reporting a huge length must not trigger a
+    /// giant native allocation.
+    /// </summary>
+    private const uint MaxTitleBytes = 65536;
+
     public static IReadOnlyList<BookmarkEntry> Read(PdfDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -103,7 +110,7 @@ public static class BookmarkReader
     private static string ReadTitle(nint bookmark)
     {
         var length = Interop.PdfiumNative.FPDFBookmark_GetTitle(bookmark, nint.Zero, 0);
-        if (length == 0)
+        if (length == 0 || length > MaxTitleBytes)
         {
             return string.Empty;
         }
@@ -117,7 +124,7 @@ public static class BookmarkReader
             // changed between the two calls, which can happen while a document
             // is still loading.
             var written = Interop.PdfiumNative.FPDFBookmark_GetTitle(bookmark, buffer, length);
-            if (written == 0)
+            if (written == 0 || written > length)
             {
                 return string.Empty;
             }

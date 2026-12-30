@@ -40,9 +40,22 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 $project = Join-Path $repoRoot 'src/CyberPDF.UI/CyberPDF.UI.csproj'
 $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $nativeDll = Join-Path $repoRoot 'native/pdfium/bin/pdfium.dll'
+$versionFile = Join-Path $repoRoot 'native/pdfium/pdfium-version.ps1'
 
 if (-not (Test-Path $nativeDll)) {
     throw "PDFium is missing. Run scripts/Fetch-Pdfium.ps1 first."
+}
+if (-not (Test-Path $versionFile)) {
+    throw "PDFium version file is missing: $versionFile"
+}
+. $versionFile
+if ($PdfiumDllHashes.Keys -notcontains $Architecture) {
+    throw "Architecture '$Architecture' has no pinned pdfium.dll hash in native/pdfium/pdfium-version.ps1."
+}
+$actualDllHash = (Get-FileHash -Path $nativeDll -Algorithm SHA256).Hash.ToLowerInvariant()
+$expectedDllHash = $PdfiumDllHashes[$Architecture]
+if ($actualDllHash -ne $expectedDllHash) {
+    throw "pdfium.dll checksum mismatch before publish.`n  expected: $expectedDllHash`n  actual:   $actualDllHash`nRun scripts/Fetch-Pdfium.ps1 -Force to restore a verified copy."
 }
 
 if (Test-Path $outputPath) {

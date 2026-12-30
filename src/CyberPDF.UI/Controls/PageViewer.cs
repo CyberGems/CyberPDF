@@ -71,6 +71,13 @@ public sealed class PageViewer : Control
     private PdfLink? _hoveredLink;
 
     /// <summary>
+    /// A click that landed on a page whose link layer was still being fetched.
+    /// It is replayed against the layer as soon as it arrives, so the first
+    /// click on an unvisited page is not silently lost.
+    /// </summary>
+    private (int PageIndex, double PdfX, double PdfY)? _pendingLinkClick;
+
+    /// <summary>
     /// Pages already searched for the current query. Text extraction can serve
     /// the same request twice (a queued continuation plus the retry that runs
     /// when a layer lands), so this keeps the work and the result list at one
@@ -139,6 +146,9 @@ public sealed class PageViewer : Control
             true);
         BackColor = Theme.Canvas;
         TabStop = true;
+        AccessibleRole = AccessibleRole.Document;
+        AccessibleName = Strings.Get("AppTitle");
+        AccessibleDescription = Strings.Get("DefaultPdfTypeName");
         _dragScrollTimer.Tick += OnDragScrollTick;
         _smoothScrollTimer.Tick += OnSmoothScrollTick;
     }
@@ -218,6 +228,9 @@ public sealed class PageViewer : Control
     public void SetDocument(PdfDocument? document, bool dropCache = true)
     {
         _document = document;
+        AccessibleName = document?.FilePath is { Length: > 0 } path
+            ? Path.GetFileName(path)
+            : Strings.Get("AppTitle");
         ResetTiles();
         if (dropCache)
         {
@@ -228,6 +241,7 @@ public sealed class PageViewer : Control
         _selectionSequence++;
         _linkLayers.Clear();
         _linksInFlight.Clear();
+        _pendingLinkClick = null;
         _hoveredLink = null;
         LinkHovered?.Invoke(this, null);
         _highlightCache.Clear();
@@ -259,12 +273,16 @@ public sealed class PageViewer : Control
         bool darkPageMode)
     {
         _document = document;
+        AccessibleName = document.FilePath is { Length: > 0 } path
+            ? Path.GetFileName(path)
+            : Strings.Get("AppTitle");
         ResetTiles();
         _textLayers.Clear();
         _textInFlight.Clear();
         _selectionSequence++;
         _linkLayers.Clear();
         _linksInFlight.Clear();
+        _pendingLinkClick = null;
         _hoveredLink = null;
         LinkHovered?.Invoke(this, null);
         _highlightCache.Clear();
@@ -721,6 +739,12 @@ public sealed class PageViewer : Control
         {
             return;
         }
+        // While pages are still being extracted a wrap would jump before the
+        // remaining matches exist, so hold at the end until the scan finishes.
+        if (_activeMatch + 1 >= _matches.Count && !SearchExtractionComplete)
+        {
+            return;
+        }
         _activeMatch = (_activeMatch + 1) % _matches.Count;
         InvalidateOverlays();
         RevealActiveMatch();
@@ -733,10 +757,16 @@ public sealed class PageViewer : Control
         {
             return;
         }
+        if (_activeMatch <= 0 && !SearchExtractionComplete)
+        {
+            return;
+        }
         _activeMatch = (_activeMatch - 1 + _matches.Count) % _matches.Count;
         InvalidateOverlays();
         RevealActiveMatch();
     }
+
+    private bool SearchExtractionComplete => _document is null || _searchedPages.Count >= _document.PageCount;
 
     /// <summary>Clears the search and its highlights.</summary>
     public void ClearSearch()
@@ -922,6 +952,12 @@ public sealed class PageViewer : Control
                         if (doc == _document)
                         {
                             _textInFlight.Remove(pageIndex);
+                            if (_searchTerm.Length > 0)
+                            {
+                                // A failed extraction still completes the scan
+                                // for this page so navigation can wrap normally.
+                                _searchedPages.Add(pageIndex);
+                            }
                         }
                     });
                 }
@@ -1134,7 +1170,7 @@ public sealed class PageViewer : Control
 
                 _inFlight.Add(key);
                 var captured = key;
-                _engine.Render(
+                var queued = _engine.Render(
                     _document,
                     slot.PageIndex,
                     pageWidth,
@@ -1144,6 +1180,12 @@ public sealed class PageViewer : Control
                     error => OnTileFailed(captured, error),
                     tileOffsetY: bandTop,
                     fullPixelHeight: pageHeight);
+                if (!queued)
+                {
+                    // Shutdown or a closed document: no callback will arrive,
+                    // so release the in-flight slot instead of pinning it.
+                    _inFlight.Remove(key);
+                }
             }
         }
     }
@@ -1849,6 +1891,20 @@ public sealed class PageViewer : Control
                         if (doc == _document)
                         {
                             _linkLayers[pageIndex] = layer;
+                            if (_pendingLinkClick is { } pending && pending.PageIndex == pageIndex)
+                            {
+                                _pendingLinkClick = null;
+                                var pendingLink = layer.HitTest(pending.PdfX, pending.PdfY);
+                                if (pendingLink is not null)
+                                {
+                                    ActivateLink(pendingLink);
+                                }
+                            }
+                            var hoverPoint = PointToClient(Cursor.Position);
+                            if (ClientRectangle.Contains(hoverPoint))
+                            {
+                                UpdateHoverCursor(hoverPoint);
+                            }
                         }
                     });
                 }
@@ -1888,11 +1944,26 @@ public sealed class PageViewer : Control
 
     private bool TryActivateLink(Point location)
     {
-        var link = HitTestLink(location);
-        if (link is null)
+        if (HitTestPdfPoint(location) is not var (pageIndex, pdfX, pdfY))
         {
+            _pendingLinkClick = null;
             return false;
         }
+        if (!_linkLayers.TryGetValue(pageIndex, out var layer))
+        {
+            // The first click on an unvisited page: remember the PDF-space
+            // point and replay it when the asynchronous link layer lands.
+            EnsureLinkLayer(pageIndex);
+            _pendingLinkClick = (pageIndex, pdfX, pdfY);
+            return true;
+        }
+        _pendingLinkClick = null;
+        var link = layer.HitTest(pdfX, pdfY);
+        return link is not null && ActivateLink(link);
+    }
+
+    private bool ActivateLink(PdfLink link)
+    {
         if (link.TargetPage is int targetPage)
         {
             ScrollToPage(targetPage);

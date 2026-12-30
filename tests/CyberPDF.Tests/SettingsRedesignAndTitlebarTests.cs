@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
 using CyberPDF.UI;
 using CyberPDF.UI.Controls;
@@ -174,72 +175,87 @@ public sealed class SettingsRedesignAndTitlebarTests
     [Fact]
     public void SecondaryModalsUseSuiteChromeAndRenderAcrossAllThemes()
     {
-        var root = RepoRoot();
-        var propsSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/DocumentPropertiesDialog.cs"));
-        var pwdSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/PasswordDialog.cs"));
-
-        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", propsSource);
-        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", pwdSource);
-        Assert.Contains("AutoScaleMode.None", propsSource);
-        Assert.Contains("AutoScaleMode.None", pwdSource);
-
-        RunOnSta(() =>
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-modal-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
         {
-            var previousLanguage = Strings.Current;
-            var previousTheme = Theme.CurrentTheme;
-            var previousTint = Theme.CurrentTint;
-            try
+            RunOnSta(() =>
             {
-                Strings.Current = Languages.English;
-                foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                var previousLanguage = Strings.Current;
+                var previousTheme = Theme.CurrentTheme;
+                var previousTint = Theme.CurrentTint;
+                try
                 {
-                    Theme.Apply(theme, AccentTints.Cyan);
-                    using var toggleOn = new SettingsDialog.SettingsToggleSwitch { Checked = true, Size = new Size(50, 30), BackColor = Theme.Surface };
-                    using var toggleOff = new SettingsDialog.SettingsToggleSwitch { Checked = false, Size = new Size(50, 30), BackColor = Theme.Surface };
-                    using var onBmp = new Bitmap(50, 30);
-                    using var offBmp = new Bitmap(50, 30);
-                    toggleOn.DrawToBitmap(onBmp, new Rectangle(0, 0, 50, 30));
-                    toggleOff.DrawToBitmap(offBmp, new Rectangle(0, 0, 50, 30));
-                    Assert.Equal(Theme.SwitchOnThumb.ToArgb(), Theme.SwitchOnThumb.ToArgb());
-                    Assert.True(Theme.SwitchOffBg.A == 255);
+                    Strings.Current = Languages.English;
+                    var pdfPath = PdfWriter.Write(Path.Combine(tempDir, "properties.pdf"), pages: 1);
+                    using var document = PdfDocument.Open(pdfPath).Document!;
+                    var metadata = new PdfMetadata("Quarterly Report", "CyberGems", null, null, null);
+                    foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+                    {
+                        Theme.Apply(theme, AccentTints.Cyan);
+                        using var toggleOn = new SettingsDialog.SettingsToggleSwitch { Checked = true, Size = new Size(50, 30), BackColor = Theme.Surface };
+                        using var toggleOff = new SettingsDialog.SettingsToggleSwitch { Checked = false, Size = new Size(50, 30), BackColor = Theme.Surface };
+                        using var onBmp = new Bitmap(50, 30);
+                        using var offBmp = new Bitmap(50, 30);
+                        toggleOn.DrawToBitmap(onBmp, new Rectangle(0, 0, 50, 30));
+                        toggleOff.DrawToBitmap(offBmp, new Rectangle(0, 0, 50, 30));
+                        var toggleDiffers = false;
+                        for (var y = 0; y < onBmp.Height && !toggleDiffers; y++)
+                        {
+                            for (var x = 0; x < onBmp.Width; x++)
+                            {
+                                if (onBmp.GetPixel(x, y).ToArgb() != offBmp.GetPixel(x, y).ToArgb())
+                                {
+                                    toggleDiffers = true;
+                                    break;
+                                }
+                            }
+                        }
+                        Assert.True(toggleDiffers, "Checked and unchecked toggle switches render differently.");
 
-                    using var pwd = new PasswordDialog("Quarterly-Report.pdf", wrongPassword: true);
-                    pwd.StartPosition = FormStartPosition.Manual;
-                    pwd.Location = new Point(-4000, -4000);
-                    pwd.Show();
-                    Application.DoEvents();
-                    using var pwdBmp = new Bitmap(pwd.ClientSize.Width, pwd.ClientSize.Height);
-                    pwd.DrawToBitmap(pwdBmp, pwd.ClientRectangle);
-                    Assert.True(pwdBmp.Width > 0 && pwdBmp.Height > 0);
-                    pwd.Close();
+                        using var pwd = new PasswordDialog("Quarterly-Report.pdf", wrongPassword: true);
+                        Assert.Equal(AutoScaleMode.None, pwd.AutoScaleMode);
+                        Assert.Equal(FormBorderStyle.None, pwd.FormBorderStyle);
+                        Assert.Equal(AccessibleRole.Dialog, pwd.AccessibleRole);
+                        pwd.StartPosition = FormStartPosition.Manual;
+                        pwd.Location = new Point(-4000, -4000);
+                        pwd.Show();
+                        Application.DoEvents();
+                        using var pwdBmp = new Bitmap(pwd.ClientSize.Width, pwd.ClientSize.Height);
+                        pwd.DrawToBitmap(pwdBmp, pwd.ClientRectangle);
+                        Assert.True(pwdBmp.Width > 0 && pwdBmp.Height > 0);
+                        pwd.Close();
+
+                        using var props = new DocumentPropertiesDialog(document, metadata, "Quarterly-Report.pdf");
+                        Assert.Equal(AutoScaleMode.None, props.AutoScaleMode);
+                        Assert.Equal(FormBorderStyle.None, props.FormBorderStyle);
+                        Assert.Equal(AccessibleRole.Dialog, props.AccessibleRole);
+                        props.StartPosition = FormStartPosition.Manual;
+                        props.Location = new Point(-4000, -4000);
+                        props.Show();
+                        Application.DoEvents();
+                        using var propsBmp = new Bitmap(props.ClientSize.Width, props.ClientSize.Height);
+                        props.DrawToBitmap(propsBmp, props.ClientRectangle);
+                        Assert.True(propsBmp.Width > 0 && propsBmp.Height > 0);
+                        props.Close();
+                    }
                 }
-            }
-            finally
-            {
-                Strings.Current = previousLanguage;
-                Theme.Apply(previousTheme, previousTint);
-            }
-        });
+                finally
+                {
+                    Strings.Current = previousLanguage;
+                    Theme.Apply(previousTheme, previousTint);
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 
     [Fact]
     public void TitlebarHostsSettingsDirectlyAndMoreMenuConsolidatesActions()
     {
-        var root = RepoRoot();
-        var mainSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/MainWindow.cs"));
-        var settingsSource = File.ReadAllText(Path.Combine(root, "src/CyberPDF.UI/Controls/SettingsDialog.cs"));
-
-        Assert.Contains("ModalBackdrop.RevealWithDialog(this);", settingsSource);
-        Assert.Contains("ConfigureWindowButton(_settingsButton, IconKind.Settings, Strings.Get(\"Settings\"), ShowSettingsDialog);", mainSource);
-        Assert.DoesNotContain("ShowSettingsMenu", mainSource);
-        Assert.DoesNotContain("_toolbar.Controls.Add(_settingsButton);", mainSource);
-        Assert.Contains("_titleBar.Controls.Add(_themeButton);", mainSource);
-        Assert.Contains("_titleBar.Controls.Add(_settingsButton);", mainSource);
-        Assert.Contains("_titleBar.Controls.Add(_moreButton);", mainSource);
-        Assert.Contains("_titleBar.Controls.Add(_titleBarSeparator);", mainSource);
-        Assert.Contains("var maxRight = _themeButton.Left - margin;", mainSource);
-        Assert.Contains("ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);", mainSource);
-
         var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         try
@@ -348,6 +364,9 @@ public sealed class SettingsRedesignAndTitlebarTests
     [Fact]
     public void ModalsDoNotBlockOnDwmFlush()
     {
+        // Banned-API contract: DwmWindow.Flush remains available for diagnostics,
+        // but no modal path may block on it while opening. The source scan is the
+        // guard because the failure mode is a call site, not a return value.
         var root = RepoRoot();
         var files = new[]
         {

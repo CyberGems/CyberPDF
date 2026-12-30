@@ -95,6 +95,7 @@ public sealed class AboutDialog : Form
     private int _wordmarkYCenter;
     private Rectangle _versionRect;
     private Rectangle _descRect;
+    private Rectangle _editScopeRect;
     private Rectangle _maintenanceHeaderRect;
     private Rectangle _maintenanceCardRect;
     private Rectangle _statusHeadlineRect;
@@ -403,7 +404,13 @@ public sealed class AboutDialog : Form
         switch (normalized)
         {
             case "available":
-                _availableVersionText = "0.5.0";
+                // Derive the sample newer version from the build instead of
+                // hardcoding a release number that drifts with every bump.
+                var installed = Version.Parse(AppVersion.Format());
+                _availableVersionText = new Version(
+                    installed.Major,
+                    installed.Minor,
+                    Math.Max(0, installed.Build) + 1).ToString(3);
                 _availableReleaseUrl = $"{RepoUrl}/releases/latest";
                 _checkUpdatesBtn.Text = Strings.Get(AppPaths.IsPortable ? "UpdateDownloadPortable" : "UpdateDownload");
                 _checkUpdatesBtn.AccessibleName = _checkUpdatesBtn.Text;
@@ -567,7 +574,17 @@ public sealed class AboutDialog : Form
                 descWidth);
             var descH = Math.Max(S(22), descMeasure.Height + S(4));
             _descRect = new Rectangle((width - descWidth) / 2, y, descWidth, descH);
-            y += descH + S(22);
+            y += descH + S(8);
+
+            var scopeText = Strings.Get("AboutEditScope");
+            var scopeMeasure = MeasureTextAccurate(
+                scopeText,
+                _statusDetailFont!,
+                TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.TextBoxControl,
+                descWidth);
+            var scopeH = Math.Max(S(18), scopeMeasure.Height + S(2));
+            _editScopeRect = new Rectangle((width - descWidth) / 2, y, descWidth, scopeH);
+            y += scopeH + S(16);
 
             // System & Updates section header.
             var sectionH = S(16);
@@ -1000,6 +1017,17 @@ public sealed class AboutDialog : Form
                 Strings.Get("AboutDesc"),
                 _descFont!,
                 _descRect,
+                Theme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+        }
+
+        if (!_editScopeRect.IsEmpty)
+        {
+            TextRenderer.DrawText(
+                g,
+                Strings.Get("AboutEditScope"),
+                _statusDetailFont!,
+                _editScopeRect,
                 Theme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
         }

@@ -32,6 +32,7 @@ internal static class KeyboardShortcutsSheet
                 Entry("theme", Strings.Get("ChangeTheme"), "Alt+T"),
                 Entry("dark-page", Strings.Get("DarkPageMode"), "Alt+N"),
                 Entry("more", Strings.Get("MoreOptions"), "Alt+M"),
+                Entry("fullscreen", Strings.Get("ShortcutsFullscreen"), "F11"),
                 Entry("shortcuts", Strings.Get("ShortcutsSheetTitle"), "Ctrl+/")
             }),
             new ShortcutGroup("navigation", Strings.Get("ShortcutsGroupNavigation"), new[]
@@ -44,8 +45,11 @@ internal static class KeyboardShortcutsSheet
                 Entry("go-to-page", Strings.Get("GoToPage"), "Ctrl+G"),
                 Entry("new-tab", Strings.Get("NewTabTitle"), "Ctrl+T"),
                 Entry("next-tab", Strings.Get("ShortcutsNextTab"), "Ctrl+Tab"),
+                Entry("previous-tab", Strings.Get("ShortcutsPreviousTab"), "Ctrl+Shift+Tab"),
                 Entry("reopen-tab", Strings.Get("TabsReopen"), "Ctrl+Shift+T"),
                 Entry("close-tab", Strings.Get("ShortcutsCloseTabWindow"), "Ctrl+W"),
+                Entry("zoom-wheel", Strings.Get("ShortcutsZoomWheel"), "Ctrl+Wheel"),
+                Entry("scroll-horizontal", Strings.Get("ShortcutsScrollHorizontal"), "Shift+Wheel"),
                 Entry("side-panel", Strings.Get("ToggleSidePanel"), "F4"),
                 Entry("scroll", Strings.Get("ShortcutsScrollPage"), "PageUp", "PageDown"),
                 Entry("first-last", Strings.Get("ShortcutsFirstLastPage"), "Home", "End")
@@ -66,6 +70,7 @@ internal static class KeyboardShortcutsSheet
             new ShortcutGroup("search", Strings.Get("ShortcutsGroupSearch"), new[]
             {
                 Entry("find", Strings.Get("Search"), "Ctrl+F"),
+                Entry("search-field-enter", Strings.Get("ShortcutsSearchFieldNavigate"), "Enter", "Shift+Enter"),
                 Entry("next-match", Strings.Get("SearchNext"), "F3"),
                 Entry("previous-match", Strings.Get("SearchPrevious"), "Shift+F3"),
                 Entry("clear", Strings.Get("SearchClear"), "Esc")

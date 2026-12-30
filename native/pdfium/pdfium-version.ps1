@@ -17,3 +17,10 @@ $PdfiumHashes = @{
     # 'win-x86'     = ''
     # 'win-arm64'   = ''
 }
+
+# SHA-256 of the extracted pdfium.dll for each architecture. Verified on every
+# run, including cache hits, so a stale or poisoned DLL in native/pdfium/bin or
+# in a CI cache cannot be shipped silently.
+$PdfiumDllHashes = @{
+    'win-x64' = 'b9324fe77556753e24443b8ff1d03b39a3aa01ccd6e56e7debb82922438e8965'
+}

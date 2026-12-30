@@ -21,7 +21,11 @@ public static class PdfAssociationHelper
             return string.Empty;
         }
 
-        var trimmed = path.Trim().Trim('"');
+        var trimmed = path.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+        {
+            trimmed = trimmed[1..^1].Trim();
+        }
         try
         {
             return Path.GetFullPath(trimmed);
@@ -41,6 +45,15 @@ public static class PdfAssociationHelper
     public static string BuildDefaultIconValue(string executablePath)
         => $"\"{NormalizeExecutablePath(executablePath)}\",0";
 
+    /// <summary>
+    /// Evaluates the effective <c>.pdf</c> handler. Precedence mirrors Windows:
+    /// an explicit <paramref name="userChoiceProgId"/> wins, and anything other
+    /// than CyberPDF's ProgID means another reader is pinned. When the choice
+    /// is ours, a supplied command line must still resolve to
+    /// <paramref name="currentExePath"/> so a stale ProgID pointing at another
+    /// executable is not reported as default. Without a UserChoice the usual
+    /// ProgID, executable and command tokens are checked in order.
+    /// </summary>
     public static bool MatchesDefaultHandler(
         string? queriedProgId,
         string? queriedExe,
@@ -48,12 +61,34 @@ public static class PdfAssociationHelper
         string? queriedCommand,
         string? currentExePath)
     {
+        var currentExe = NormalizeExecutablePath(currentExePath);
+        var hasUserChoice = !string.IsNullOrWhiteSpace(userChoiceProgId);
+        if (hasUserChoice
+            && !string.Equals(userChoiceProgId!.Trim(), ProgId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // A command line is only available from some callers; when both sides
+        // exist, require the executable token to be this binary. This covers
+        // both the UserChoice branch and the fallback branch and rejects a
+        // different executable whose path merely contains this one.
+        if (!string.IsNullOrEmpty(currentExe) && !string.IsNullOrWhiteSpace(queriedCommand))
+        {
+            if (!string.Equals(
+                    NormalizeExecutablePath(ExtractCommandExecutable(queriedCommand!)),
+                    currentExe,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
         if (string.Equals(queriedProgId?.Trim(), ProgId, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        var currentExe = NormalizeExecutablePath(currentExePath);
         var associatedExe = NormalizeExecutablePath(queriedExe);
         if (!string.IsNullOrEmpty(currentExe) &&
             string.Equals(associatedExe, currentExe, StringComparison.OrdinalIgnoreCase))
@@ -61,22 +96,13 @@ public static class PdfAssociationHelper
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(userChoiceProgId))
+        if (hasUserChoice)
         {
-            return string.Equals(userChoiceProgId.Trim(), ProgId, StringComparison.OrdinalIgnoreCase);
+            // Our ProgID is pinned and no available evidence contradicts it.
+            return true;
         }
 
-        // The command branch exists for callers that report only the full
-        // command line. Take its executable token, quoted or not, and compare
-        // paths exactly: a substring match accepts any command that merely
-        // contains the current path inside a longer one, such as a backup
-        // folder named after the executable.
-        if (!string.IsNullOrEmpty(currentExe) &&
-            !string.IsNullOrWhiteSpace(queriedCommand) &&
-            string.Equals(
-                NormalizeExecutablePath(ExtractCommandExecutable(queriedCommand!)),
-                currentExe,
-                StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrEmpty(currentExe) && !string.IsNullOrWhiteSpace(queriedCommand))
         {
             return true;
         }

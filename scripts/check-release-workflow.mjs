@@ -40,6 +40,23 @@ if (!/^\s*attestations:\s*write\s*$/m.test(release)) {
 if (!/^\s*subject-path:\s*\|?\s*$/m.test(release)) {
   problems.push('the provenance step has no subject-path');
 }
+const subjectBlock = /^[ \t]*subject-path:[^\n]*\n((?:[ \t]+[^\n]*\n?)+)/m.exec(release)?.[1] ?? '';
+if (!/sbom\.spdx\.json/.test(subjectBlock)) {
+  problems.push('the provenance attestation does not cover sbom.spdx.json');
+}
+
+if (!/\bneeds:\s*\[\s*tests\s*,\s*e2e\s*,\s*smoke\s*\]/.test(release)) {
+  problems.push('the release job must depend on tests, e2e and smoke');
+}
+if (!/node scripts\/smoke\.mjs --release/.test(release)) {
+  problems.push('the smoke job does not run node scripts/smoke.mjs --release');
+}
+if (!/name:\s*Package/.test(release) || !/Publish-CyberPDF\.ps1/.test(release) || !/ISCC\.exe/.test(release)) {
+  problems.push('the package gate does not publish and compile the installer');
+}
+if (!/Verify Version Consistency/.test(release) || !/Directory\.Build\.props/.test(release)) {
+  problems.push('the release job does not verify the tag against Directory.Build.props');
+}
 
 if (!/uses:\s*anchore\/sbom-action@[0-9a-f]{40}\b/.test(release)) {
   problems.push('release.yml does not generate an SBOM with anchore/sbom-action');

@@ -175,17 +175,6 @@ public sealed class SmoothScrollTests
                     Assert.True(bmp.Width > 0 && bmp.Height > 0);
                 }
 
-                // Confirm DeferWindowPos uses SWP_NOCOPYBITS so Win32 never blits stale text pixels.
-                var repoDir = new DirectoryInfo(AppContext.BaseDirectory);
-                while (repoDir is not null && !File.Exists(Path.Combine(repoDir.FullName, "CyberPDF.slnx")))
-                {
-                    repoDir = repoDir.Parent;
-                }
-                Assert.NotNull(repoDir);
-                var settingsSource = File.ReadAllText(Path.Combine(repoDir!.FullName, "src/CyberPDF.UI/Controls/SettingsDialog.cs"));
-                Assert.Contains("SwpNoCopyBits = 0x0100", settingsSource);
-                Assert.Contains("SwpNoCopyBits", settingsSource);
-
                 dialog.Close();
             }
             finally

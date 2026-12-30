@@ -415,7 +415,7 @@ public sealed class TrayController : IDisposable
         var result = await GitHubStarService.StarAsync();
         if (result == GitHubStarResult.Failed)
         {
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 Strings.Get("GitHubStarFailed"),
                 Strings.Get("AppTitle"),
                 MessageBoxButtons.OK,

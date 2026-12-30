@@ -30,8 +30,19 @@ public static class SettingsSearch
     private static readonly IReadOnlyList<string> TintOptionKeys =
         AccentTints.All.Select(AccentTints.LabelKey).ToArray();
 
+    // Every spelling the language registry accepts (native name, English
+    // name, culture code and legacy aliases) is searchable, so "english",
+    // "en-US" or "pt" find the language setting regardless of UI language.
     private static readonly IReadOnlyList<string> LanguageNames =
-        Languages.All.Select(language => language.NativeName).ToArray();
+        Languages.All
+            .SelectMany(language => language.Aliases
+                .Prepend(language.NativeName)
+                .Append(language.EnglishName)
+                .Append(language.CultureName)
+                .Append(language.Code)
+                .Append(language.InnoName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     public static readonly IReadOnlyList<SettingsSearchEntry> Entries =
     [
@@ -62,6 +73,9 @@ public static class SettingsSearch
             "AccentTint", "AccentTintDesc",
             OptionKeys: TintOptionKeys),
 
+        // CacheMbFormat is a localized template ("{0} MB"), not a formatted
+        // label; the dialog resolves it through extraTexts with the real sizes
+        // so searches like "64 mo" match in every language.
         new("performance.renderCache", 2, "SettingsNavPerformance",
             "RenderCacheBudget", "RenderCacheBudgetDesc",
             OptionKeys: ["CacheMbFormat"],

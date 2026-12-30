@@ -35,6 +35,10 @@ public sealed class DocumentLayout
     {
         ArgumentNullException.ThrowIfNull(pageSizes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(zoom);
+        if (!float.IsFinite(zoom))
+        {
+            throw new ArgumentOutOfRangeException(nameof(zoom));
+        }
         ArgumentOutOfRangeException.ThrowIfNegative(horizontalPadding);
 
         Zoom = zoom;
@@ -47,8 +51,10 @@ public sealed class DocumentLayout
 
         var count = pageSizes.Count;
         var slots = new PageSlot[count];
-        var top = horizontalPadding;
-        var maxWidth = 0;
+        // Accumulate in long so an extreme zoom or a huge page count cannot
+        // overflow the int positions packed into PageSlot.
+        var top = (long)horizontalPadding;
+        long maxWidth = 0;
 
         if (mode == PageLayoutMode.TwoPage)
         {
@@ -58,17 +64,19 @@ public sealed class DocumentLayout
                 if (i + 1 < count)
                 {
                     var (w1, h1) = MeasureSlotSize(pageSizes[i + 1], zoom, swapAxes);
-                    var rowWidth = w0 + Gap + w1;
+                    var rowWidth = (long)w0 + Gap + w1;
                     var rowHeight = Math.Max(h0, h1);
-                    slots[i] = new PageSlot(i, top, w0, h0, LeftOffset: 0, RowWidth: rowWidth);
-                    slots[i + 1] = new PageSlot(i + 1, top, w1, h1, LeftOffset: w0 + Gap, RowWidth: rowWidth);
-                    top += rowHeight + Gap;
+                    var topInt = SaturateToInt(top);
+                    var rowWidthInt = SaturateToInt(rowWidth);
+                    slots[i] = new PageSlot(i, topInt, w0, h0, LeftOffset: 0, RowWidth: rowWidthInt);
+                    slots[i + 1] = new PageSlot(i + 1, topInt, w1, h1, LeftOffset: SaturateToInt((long)w0 + Gap), RowWidth: rowWidthInt);
+                    top = SaturateToLong(top + rowHeight + Gap);
                     maxWidth = Math.Max(maxWidth, rowWidth);
                 }
                 else
                 {
-                    slots[i] = new PageSlot(i, top, w0, h0, LeftOffset: 0, RowWidth: w0);
-                    top += h0 + Gap;
+                    slots[i] = new PageSlot(i, SaturateToInt(top), w0, h0, LeftOffset: 0, RowWidth: w0);
+                    top = SaturateToLong(top + h0 + Gap);
                     maxWidth = Math.Max(maxWidth, w0);
                 }
             }
@@ -78,15 +86,17 @@ public sealed class DocumentLayout
             for (var i = 0; i < count; i++)
             {
                 var (width, height) = MeasureSlotSize(pageSizes[i], zoom, swapAxes);
-                slots[i] = new PageSlot(i, top, width, height);
-                top += height + Gap;
+                slots[i] = new PageSlot(i, SaturateToInt(top), width, height);
+                top = SaturateToLong(top + height + Gap);
                 maxWidth = Math.Max(maxWidth, width);
             }
         }
 
         Slots = slots;
-        ContentWidth = maxWidth + horizontalPadding * 2;
-        ContentHeight = count == 0 ? horizontalPadding * 2 : top - Gap + horizontalPadding;
+        ContentWidth = SaturateToInt(maxWidth + horizontalPadding * 2L);
+        ContentHeight = count == 0
+            ? horizontalPadding * 2
+            : SaturateToInt(top - Gap + horizontalPadding);
     }
 
     private static (int Width, int Height) MeasureSlotSize(PageSize raw, float zoom, bool swapAxes)
@@ -102,8 +112,22 @@ public sealed class DocumentLayout
         {
             (widthPt, heightPt) = (heightPt, widthPt);
         }
-        return (Math.Max(1, (int)Math.Round(widthPt * zoom)), Math.Max(1, (int)Math.Round(heightPt * zoom)));
+        return (ScaleToInt(widthPt, zoom), ScaleToInt(heightPt, zoom));
     }
+
+    private static int ScaleToInt(double points, float zoom)
+    {
+        var scaled = points * zoom;
+        if (!double.IsFinite(scaled) || scaled >= int.MaxValue)
+        {
+            return int.MaxValue;
+        }
+        return Math.Max(1, (int)Math.Round(scaled));
+    }
+
+    private static int SaturateToInt(long value) => (int)Math.Clamp(value, 0, int.MaxValue);
+
+    private static long SaturateToLong(long value) => Math.Min(value, int.MaxValue);
 
     /// <summary>Convenience overload for an open document.</summary>
     public static DocumentLayout ForDocument(

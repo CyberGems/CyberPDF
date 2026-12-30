@@ -30,6 +30,12 @@ internal sealed class CyberPdfApp : IDisposable
     public AutomationElement Desktop => _automation.GetDesktop();
 
     public static CyberPdfApp Launch(TestProfile profile, string? documentPath = null)
+        => LaunchCore(profile, documentPath is null ? [] : [documentPath]);
+
+    public static CyberPdfApp LaunchWithDocuments(TestProfile profile, params string[] documentPaths)
+        => LaunchCore(profile, documentPaths);
+
+    private static CyberPdfApp LaunchCore(TestProfile profile, IReadOnlyList<string> documentPaths)
     {
         KillLeftoverInstances();
 
@@ -46,7 +52,7 @@ internal sealed class CyberPdfApp : IDisposable
         };
         startInfo.Environment[AppPaths.UserDataDirEnvVar] = profile.Root;
         startInfo.ArgumentList.Add("--lang=en");
-        if (documentPath is not null)
+        foreach (var documentPath in documentPaths)
         {
             startInfo.ArgumentList.Add(documentPath);
         }

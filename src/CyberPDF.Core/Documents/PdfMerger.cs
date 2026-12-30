@@ -76,6 +76,14 @@ internal static class PdfMerger
             return PdfMergeResult.Fail(outputPath, PdfOpenError.AccessDenied, ex.Message);
         }
 
+        if (sources.Any(source => source is not null && IsSamePath(source.FilePath, fullOutputPath)))
+        {
+            return PdfMergeResult.Fail(
+                fullOutputPath,
+                PdfOpenError.InvalidFormat,
+                "Output path must differ from every source PDF.");
+        }
+
         try
         {
             PdfiumLibrary.EnsureInitialized();
@@ -117,12 +125,14 @@ internal static class PdfMerger
                     }
 
                     var imported = PdfiumNative.FPDF_ImportPages(destRaw, openResult.Document.Handle, parsedRange.NormalizedRange, insertAt);
-                    if (imported == 0)
+                    var expectedPages = parsedRange.SelectedPageCount ?? openResult.Document.PageCount;
+                    var importedPages = PdfiumNative.FPDF_GetPageCount(destRaw) - insertAt;
+                    if (imported == 0 || importedPages != expectedPages)
                     {
                         return PdfMergeResult.Fail(
                             source.FilePath,
                             PdfOpenError.Unsupported,
-                            $"PDFium failed to import pages from '{Path.GetFileName(source.FilePath)}'.");
+                            $"PDFium imported {importedPages} of {expectedPages} requested page(s) from '{Path.GetFileName(source.FilePath)}'.");
                     }
                 }
             }
@@ -180,6 +190,13 @@ internal static class PdfMerger
             return PdfReorderResult.Fail(ex.Message);
         }
 
+        if (IsSamePath(sourceDocument.FilePath, fullOutputPath))
+        {
+            return PdfReorderResult.Fail("Output path must differ from the source document.");
+        }
+
+        var outputExistedBefore = File.Exists(fullOutputPath);
+        var createdOutput = false;
         try
         {
             var order = PdfPageOrder.BuildReorderedIndices(sourceDocument.PageCount, fromIndex, toIndex);
@@ -198,9 +215,12 @@ internal static class PdfMerger
             }
 
             _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
-            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0) == 0)
+            var imported = PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0);
+            var importedPages = PdfiumNative.FPDF_GetPageCount(destRaw);
+            if (imported == 0 || importedPages != order.Length)
             {
-                return PdfReorderResult.Fail("PDFium failed to import reordered pages.");
+                return PdfReorderResult.Fail(
+                    $"PDFium imported {importedPages} of {order.Length} reordered page(s).");
             }
 
             var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
@@ -208,11 +228,12 @@ internal static class PdfMerger
             {
                 return PdfReorderResult.Fail(saveError ?? "PDFium failed to write reordered document.");
             }
+            createdOutput = !outputExistedBefore;
 
             var openResult = PdfDocument.Open(fullOutputPath);
             if (!openResult.Success || openResult.Document is null)
             {
-                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                TryDeleteCreatedOutput(fullOutputPath, createdOutput);
                 return PdfReorderResult.Fail("Failed to reopen reordered document.");
             }
 
@@ -220,12 +241,12 @@ internal static class PdfMerger
         }
         catch (Exception ex) when (ex is ArgumentOutOfRangeException or IOException or UnauthorizedAccessException)
         {
-            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            TryDeleteCreatedOutput(fullOutputPath, createdOutput);
             return PdfReorderResult.Fail(ex.Message);
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            TryDeleteCreatedOutput(fullOutputPath, createdOutput);
             return PdfReorderResult.Fail(ex.Message);
         }
     }
@@ -260,6 +281,13 @@ internal static class PdfMerger
             return PdfReorderResult.Fail(ex.Message);
         }
 
+        if (IsSamePath(sourceDocument.FilePath, fullOutputPath))
+        {
+            return PdfReorderResult.Fail("Output path must differ from the source document.");
+        }
+
+        var outputExistedBefore = File.Exists(fullOutputPath);
+        var createdOutput = false;
         try
         {
             PdfiumLibrary.EnsureInitialized();
@@ -271,9 +299,12 @@ internal static class PdfMerger
             }
 
             _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
-            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, null, 0) == 0)
+            var imported = PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, null, 0);
+            var importedPages = PdfiumNative.FPDF_GetPageCount(destRaw);
+            if (imported == 0 || importedPages != sourceDocument.PageCount)
             {
-                return PdfReorderResult.Fail("PDFium failed to import document pages.");
+                return PdfReorderResult.Fail(
+                    $"PDFium imported {importedPages} of {sourceDocument.PageCount} page(s).");
             }
 
             var page = PdfiumNative.FPDF_LoadPage(destRaw, pageIndex);
@@ -297,11 +328,12 @@ internal static class PdfMerger
             {
                 return PdfReorderResult.Fail(saveError ?? "PDFium failed to write rotated document.");
             }
+            createdOutput = !outputExistedBefore;
 
             var openResult = PdfDocument.Open(fullOutputPath);
             if (!openResult.Success || openResult.Document is null)
             {
-                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                TryDeleteCreatedOutput(fullOutputPath, createdOutput);
                 return PdfReorderResult.Fail("Failed to reopen rotated document.");
             }
 
@@ -309,7 +341,7 @@ internal static class PdfMerger
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            TryDeleteCreatedOutput(fullOutputPath, createdOutput);
             return PdfReorderResult.Fail(ex.Message);
         }
     }
@@ -348,6 +380,13 @@ internal static class PdfMerger
             return PdfReorderResult.Fail(ex.Message);
         }
 
+        if (IsSamePath(sourceDocument.FilePath, fullOutputPath))
+        {
+            return PdfReorderResult.Fail("Output path must differ from the source document.");
+        }
+
+        var outputExistedBefore = File.Exists(fullOutputPath);
+        var createdOutput = false;
         try
         {
             var keepOrder = PdfPageOrder.BuildWithoutPage(sourceDocument.PageCount, pageIndex);
@@ -366,9 +405,12 @@ internal static class PdfMerger
             }
 
             _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
-            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0) == 0)
+            var imported = PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, range, 0);
+            var importedPages = PdfiumNative.FPDF_GetPageCount(destRaw);
+            if (imported == 0 || importedPages != keepOrder.Length)
             {
-                return PdfReorderResult.Fail("PDFium failed to import remaining pages.");
+                return PdfReorderResult.Fail(
+                    $"PDFium imported {importedPages} of {keepOrder.Length} remaining page(s).");
             }
 
             var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
@@ -376,11 +418,12 @@ internal static class PdfMerger
             {
                 return PdfReorderResult.Fail(saveError ?? "PDFium failed to write document.");
             }
+            createdOutput = !outputExistedBefore;
 
             var openResult = PdfDocument.Open(fullOutputPath);
             if (!openResult.Success || openResult.Document is null)
             {
-                try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+                TryDeleteCreatedOutput(fullOutputPath, createdOutput);
                 return PdfReorderResult.Fail("Failed to reopen modified document.");
             }
 
@@ -388,7 +431,7 @@ internal static class PdfMerger
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(fullOutputPath)) File.Delete(fullOutputPath); } catch { }
+            TryDeleteCreatedOutput(fullOutputPath, createdOutput);
             return PdfReorderResult.Fail(ex.Message);
         }
     }
@@ -432,6 +475,14 @@ internal static class PdfMerger
             return PdfMergeResult.Fail(outputPath, PdfOpenError.AccessDenied, ex.Message);
         }
 
+        if (IsSamePath(sourceDocument.FilePath, fullOutputPath))
+        {
+            return PdfMergeResult.Fail(
+                fullOutputPath,
+                PdfOpenError.InvalidFormat,
+                "Output path must differ from the source document.");
+        }
+
         try
         {
             PdfiumLibrary.EnsureInitialized();
@@ -443,18 +494,15 @@ internal static class PdfMerger
             }
 
             _ = PdfiumNative.FPDF_CopyViewerPreferences(destRaw, sourceDocument.Handle);
-            if (PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, parsedRange.NormalizedRange, 0) == 0)
+            var imported = PdfiumNative.FPDF_ImportPages(destRaw, sourceDocument.Handle, parsedRange.NormalizedRange, 0);
+            var expectedPages = parsedRange.SelectedPageCount ?? sourceDocument.PageCount;
+            var totalPages = PdfiumNative.FPDF_GetPageCount(destRaw);
+            if (imported == 0 || totalPages != expectedPages)
             {
                 return PdfMergeResult.Fail(
                     fullOutputPath,
                     PdfOpenError.Unsupported,
-                    "PDFium failed to import the requested pages.");
-            }
-
-            var totalPages = PdfiumNative.FPDF_GetPageCount(destRaw);
-            if (totalPages <= 0)
-            {
-                return PdfMergeResult.Fail(null, PdfOpenError.InvalidFormat, "Extracted document contains no pages.");
+                    $"PDFium imported {totalPages} of {expectedPages} requested page(s).");
             }
 
             var (saved, saveError) = SaveDocumentToFile(destRaw, fullOutputPath);
@@ -511,8 +559,11 @@ internal static class PdfMerger
                         }
                         return 1;
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+                    catch (Exception ex)
                     {
+                        // Anything escaping a native callback would unwind
+                        // through PDFium without a managed handler and crash
+                        // the process. A failed save is a result, not a crash.
                         writeError = ex;
                         return 0;
                     }
@@ -553,6 +604,44 @@ internal static class PdfMerger
             {
                 // Best-effort cleanup of temp file.
             }
+        }
+    }
+
+    private static bool IsSamePath(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+        {
+            return false;
+        }
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(left),
+                Path.GetFullPath(right),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDeleteCreatedOutput(string fullOutputPath, bool createdOutput)
+    {
+        if (!createdOutput)
+        {
+            return;
+        }
+        try
+        {
+            if (File.Exists(fullOutputPath))
+            {
+                File.Delete(fullOutputPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The caller already receives the original failure.
         }
     }
 }

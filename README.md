@@ -73,7 +73,7 @@ Three themes with 10 accent tints (including Silver), six interface languages (E
 
 ## 🖼️ Screenshots
 
-<img src="./docs/screenshots/main-en.png" alt="CyberPDF main window showing Project Orion PDF, bookmarks panel and yellow highlight" />
+<img src="./docs/screenshots/main-en.png" alt="CyberPDF main window showing CyberGems Horizon PDF, bookmarks panel and yellow highlight" />
 
 _Reader window in Default theme with the side panel (personal bookmarks and document outline) and a saved text highlight._
 
@@ -92,7 +92,7 @@ The engine paints straight into the bitmap the window draws, pages render in hor
 ## ✨ Key Features
 
 - Start tab and new document tabs (`+` or `Ctrl+T`) with recent files and drag-and-drop support
-- Multiple PDFs open at once (`Ctrl+Tab` to switch, `Ctrl+W` to close a tab)
+- Multiple PDFs open at once (`Ctrl+Tab` / `Ctrl+Shift+Tab` to switch, `Ctrl+W` to close a tab)
 - Session restore on startup (optional, on by default): window size and open tabs come back when the app relaunches
 - Open by dialog, drag and drop or command line, with a themed password prompt for protected files
 - Continuous, single-page and two-page layouts, plus an optional dark page filter (`Alt+N`)
@@ -154,7 +154,7 @@ For the full walkthrough, see [How Do You Use CyberPDF?](https://github.com/Cybe
 | **Architecture** | x64 |
 | **Processor** | Dual-core 2 GHz or equivalent |
 | **Memory** | 2 GB |
-| **Disk space** | ~150 MB |
+| **Disk space** | ~130 MB |
 | **Runtime** | None (self-contained build) |
 | **Privileges** | Standard user |
 
@@ -265,6 +265,7 @@ Found a wording issue or a better translation? Open a pull request against one l
 | `Ctrl+T` | Open a new start tab |
 | `Ctrl+Shift+T` | Reopen the last closed tab |
 | `Ctrl+Tab` | Next open tab |
+| `Ctrl+Shift+Tab` | Previous open tab |
 | `Ctrl+W` | Close active tab or window |
 | `F11` | Maximize / restore |
 | `Alt+M` | Open the More menu |

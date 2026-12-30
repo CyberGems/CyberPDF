@@ -1027,9 +1027,10 @@ public sealed partial class MainWindow : Form
 
     /// <summary>
     /// Schedules the dump. Runs after <see cref="Shown"/> so the window has real
-    /// dimensions, and waits long enough for the render queue to settle: bands
-    /// arrive over several frames, so an immediate reading would report almost no
-    /// memory and hide real growth.
+    /// dimensions, waits for an in-flight document open to finish, and then
+    /// leaves enough time for the render queue to settle: bands arrive over
+    /// several frames, so an immediate reading would report almost no memory and
+    /// hide real growth.
     /// </summary>
     private void ScheduleDiagnosticsDump()
     {
@@ -1038,9 +1039,37 @@ public sealed partial class MainWindow : Form
             return;
         }
 
-        var timer = new System.Windows.Forms.Timer { Interval = _stressRequested ? 800 : 3000 };
+        var settleMs = _stressRequested ? 800 : 3000;
+        var maximumWaitMs = 20_000;
+        var started = Environment.TickCount64;
+        var settleDeadline = started + settleMs;
+        var maximumDeadline = started + maximumWaitMs;
+        var sawPendingOpen = false;
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
         timer.Tick += (_, _) =>
         {
+            var now = Environment.TickCount64;
+            if (_pendingOpens.Count > 0)
+            {
+                sawPendingOpen = true;
+                if (now < maximumDeadline)
+                {
+                    return;
+                }
+            }
+            else if (sawPendingOpen)
+            {
+                // Restart the settle window after the document lands so the
+                // report includes the first rendered bands.
+                sawPendingOpen = false;
+                settleDeadline = now + settleMs;
+            }
+
+            if (now < settleDeadline)
+            {
+                return;
+            }
+
             timer.Stop();
             timer.Dispose();
             WriteDiagnosticsDump();
@@ -2570,7 +2599,7 @@ public sealed partial class MainWindow : Form
         };
 
         var message = key is null ? Strings.Format("ErrorUnknown", code) : Strings.Get(key);
-        MessageBox.Show(this, message, Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        ThemedMessageBox.Show(this, message, Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         UpdateStatus();
     }
 
@@ -3845,7 +3874,7 @@ public sealed partial class MainWindow : Form
         }
         if (!result.Success)
         {
-            MessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             UpdateStatus();
             return;
         }
@@ -3882,7 +3911,7 @@ public sealed partial class MainWindow : Form
         if (!result.Success)
         {
             TryDeleteFile(tempPath);
-            MessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, Strings.Get("MergeError"), Strings.Get("MergeDocumentsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             UpdateStatus();
             return;
         }
@@ -4217,7 +4246,7 @@ public sealed partial class MainWindow : Form
                     if (!result.Success || result.Document is null || string.IsNullOrWhiteSpace(result.OutputPath))
                     {
                         TryDeleteFile(tempPath);
-                        MessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                         return;
                     }
@@ -4271,7 +4300,7 @@ public sealed partial class MainWindow : Form
                     TryDeleteFile(tempPath);
                     if (!IsDisposed)
                     {
-                        MessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get(errorKey), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                     }
                 });
@@ -4396,7 +4425,7 @@ public sealed partial class MainWindow : Form
         if (!string.IsNullOrWhiteSpace(session.FilePath)
             && string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -4419,7 +4448,7 @@ public sealed partial class MainWindow : Form
                     }
                     if (!result.Success || string.IsNullOrWhiteSpace(result.OutputPath))
                     {
-                        MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                         return;
                     }
@@ -4445,7 +4474,7 @@ public sealed partial class MainWindow : Form
                 {
                     if (!IsDisposed)
                     {
-                        MessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get("ExtractPagesError"), Strings.Get("ExtractPagesTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                     }
                 });
@@ -4527,7 +4556,7 @@ public sealed partial class MainWindow : Form
                 }
                 if (!openResult.Success || openResult.Document is null)
                 {
-                    MessageBox.Show(this, Strings.Get("PageEditError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    ThemedMessageBox.Show(this, Strings.Get("PageEditError"), Strings.Get("AppTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     UpdateStatus();
                     return;
                 }
@@ -4653,7 +4682,7 @@ public sealed partial class MainWindow : Form
         if (!string.IsNullOrWhiteSpace(session.FilePath)
             && string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -4695,7 +4724,7 @@ public sealed partial class MainWindow : Form
                     }
                     if (!result.Success || string.IsNullOrWhiteSpace(result.OutputPath))
                     {
-                        MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                         return;
                     }
@@ -4719,7 +4748,7 @@ public sealed partial class MainWindow : Form
                 {
                     if (!IsDisposed)
                     {
-                        MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ThemedMessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SavePageAsTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         UpdateStatus();
                     }
                 });
@@ -4783,6 +4812,12 @@ public sealed partial class MainWindow : Form
         {
             if (string.Equals(Path.GetFullPath(session.FilePath), Path.GetFullPath(dialog.FileName), StringComparison.OrdinalIgnoreCase))
             {
+                var sameFileMessage = Strings.Get("SaveAsSameFile");
+                UpdateStatus(sameFileMessage);
+                if (reopenIfActive)
+                {
+                    ShowHudStatus(sameFileMessage.TrimEnd('.'), IconKind.Info, mutedIcon: true);
+                }
                 return false;
             }
             if (!DocumentSaver.SaveCopy(session.FilePath, dialog.FileName))
@@ -4853,7 +4888,7 @@ public sealed partial class MainWindow : Form
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Core.Diagnostics.AppLog.Warn($"Save As failed: {ex.Message}");
-            MessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SaveAs"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, Strings.Get("SaveAsError"), Strings.Get("SaveAs"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
     }
@@ -5109,7 +5144,7 @@ public sealed partial class MainWindow : Form
         var result = await GitHubStarService.StarAsync();
         if (result == GitHubStarResult.Failed && !IsDisposed)
         {
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 this,
                 Strings.Get("GitHubStarFailed"),
                 Strings.Get("AppTitle"),
@@ -5942,23 +5977,34 @@ public sealed partial class MainWindow : Form
     {
         if (keyData == (Keys.Control | Keys.Tab))
         {
-            var total = _sessions.Count + (_showingStartTab ? 1 : 0);
-            if (total > 1)
-            {
-                var current = _showingStartTab ? _sessions.Count : _activeSessionIndex;
-                var next = (current + 1) % total;
-                if (next < _sessions.Count)
-                {
-                    ActivateSession(next);
-                }
-                else
-                {
-                    OpenStartTab();
-                }
-                return true;
-            }
+            CycleSessionTab(1);
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Shift | Keys.Tab))
+        {
+            CycleSessionTab(-1);
+            return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void CycleSessionTab(int direction)
+    {
+        var total = _sessions.Count + (_showingStartTab ? 1 : 0);
+        if (total <= 1)
+        {
+            return;
+        }
+        var current = _showingStartTab ? _sessions.Count : _activeSessionIndex;
+        var next = (current + direction + total) % total;
+        if (next < _sessions.Count)
+        {
+            ActivateSession(next);
+        }
+        else
+        {
+            OpenStartTab();
+        }
     }
 
     private bool _userZoomed;

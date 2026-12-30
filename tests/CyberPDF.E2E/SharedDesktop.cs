@@ -16,6 +16,8 @@ internal static class SharedDesktop
     private const int GwlExStyle = -20;
     private const long WsExLayered = 0x00080000;
     private const uint WmMouseMove = 0x0200;
+    private const uint WmLButtonDown = 0x0201;
+    private const uint WmLButtonUp = 0x0202;
     private const uint WmRButtonDown = 0x0204;
     private const uint WmRButtonUp = 0x0205;
 
@@ -116,6 +118,30 @@ internal static class SharedDesktop
         }
     }
 
+    public static void PostLeftClick(IntPtr hwnd)
+    {
+        if (!GetClientRect(hwnd, out var rect))
+        {
+            throw new InvalidOperationException("Target window client rect is available.");
+        }
+        var x = Math.Max(1, rect.Right / 2);
+        var y = Math.Max(1, rect.Bottom / 2);
+        var lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
+        if (!PostMessage(hwnd, WmMouseMove, IntPtr.Zero, lParam))
+        {
+            throw new InvalidOperationException("Target window receives mouse move.");
+        }
+        if (!PostMessage(hwnd, WmLButtonDown, (IntPtr)0x0001, lParam))
+        {
+            throw new InvalidOperationException("Target window receives left-button down.");
+        }
+        Thread.Sleep(30);
+        if (!PostMessage(hwnd, WmLButtonUp, IntPtr.Zero, lParam))
+        {
+            throw new InvalidOperationException("Target window receives left-button up.");
+        }
+    }
+
     public static void PerformDefaultAction(AutomationElement element, string description)
     {
         var invoke = element.Patterns.Invoke.PatternOrDefault;
@@ -195,6 +221,10 @@ internal static class SharedDesktop
 
     public static IntPtr GetOwner(IntPtr hwnd) => GetWindow(hwnd, GwOwner);
 
+    public static void MaximizeWindow(IntPtr hwnd) => ShowWindow(hwnd, 3);
+
+    public static bool IsWindowEnabled(IntPtr hwnd) => IsWindowEnabledNative(hwnd);
+
     public static bool IsDialogSized(IntPtr hwnd)
     {
         if (!GetWindowRect(hwnd, out var rect))
@@ -266,6 +296,12 @@ internal static class SharedDesktop
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int command);
+
+    [DllImport("user32.dll", EntryPoint = "IsWindowEnabled")]
+    private static extern bool IsWindowEnabledNative(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect rect);

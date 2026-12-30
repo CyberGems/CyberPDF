@@ -86,15 +86,21 @@ public sealed class SettingsStore
 
     public void Save(AppSettings settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
         try
         {
+            // Sanitize and mutate a copy: callers keep their in-memory object,
+            // and invalid state never reaches disk even when it came from code
+            // instead of a hand-edited file.
+            var copy = Clone(settings);
             lock (StickyTrayPinSeenPaths)
             {
                 if (StickyTrayPinSeenPaths.Contains(Path.GetFullPath(FilePath)))
                 {
-                    settings.HasSeenTrayPinTip = true;
+                    copy.HasSeenTrayPinTip = true;
                 }
             }
+            Sanitize(copy);
             var directory = Path.GetDirectoryName(FilePath);
             if (!string.IsNullOrEmpty(directory))
             {
@@ -108,7 +114,7 @@ public sealed class SettingsStore
             var temp = $"{FilePath}.{Guid.NewGuid():N}.tmp";
             try
             {
-                File.WriteAllText(temp, JsonSerializer.Serialize(settings, WriteInfo));
+                File.WriteAllText(temp, JsonSerializer.Serialize(copy, WriteInfo));
                 File.Move(temp, FilePath, overwrite: true);
             }
             catch
@@ -117,9 +123,10 @@ public sealed class SettingsStore
                 {
                     File.Delete(temp);
                 }
-                catch (IOException)
+                catch (Exception)
                 {
-                    // The debris holds a half-written file nobody reads.
+                    // The debris holds a half-written file nobody reads; never
+                    // let cleanup mask the original write error.
                 }
                 throw;
             }
@@ -161,6 +168,17 @@ public sealed class SettingsStore
 
     private static void Sanitize(AppSettings settings)
     {
+        if (!Enum.IsDefined(settings.Theme))
+        {
+            settings.Theme = AppTheme.Default;
+        }
+        if (!string.IsNullOrWhiteSpace(settings.Language))
+        {
+            // Canonicalize known spellings/cultures to the shipped code; an
+            // unknown value becomes null so the app follows the OS instead of
+            // re-persisting garbage forever.
+            settings.Language = Languages.Find(settings.Language)?.Code;
+        }
         if (settings.RenderCacheBudgetMb is < 32 or > 2048)
         {
             settings.RenderCacheBudgetMb = 64;
@@ -168,12 +186,17 @@ public sealed class SettingsStore
         settings.AccentTint = AccentTints.Normalize(settings.AccentTint);
         settings.HighlightColor = HighlightColors.Normalize(settings.HighlightColor);
         settings.CloseBehavior = CloseBehaviors.Normalize(settings.CloseBehavior);
-        settings.RecentFiles ??= new List<string>();
-        if (settings.RecentFiles.Count > AppSettings.MaxRecentFiles)
+        settings.RecentFiles = SanitizePathList(settings.RecentFiles, AppSettings.MaxRecentFiles);
+        settings.SessionDocuments = SanitizePathList(settings.SessionDocuments, int.MaxValue);
+        if (string.IsNullOrWhiteSpace(settings.SessionActiveDocument))
         {
-            settings.RecentFiles.RemoveRange(AppSettings.MaxRecentFiles, settings.RecentFiles.Count - AppSettings.MaxRecentFiles);
+            settings.SessionActiveDocument = null;
         }
-        settings.ViewStates ??= new Dictionary<string, DocumentViewState>(StringComparer.OrdinalIgnoreCase);
+        else
+        {
+            settings.SessionActiveDocument = settings.SessionActiveDocument.Trim();
+        }
+        settings.ViewStates = SanitizeViewStates(settings.ViewStates);
 
         // A width outside the allowed range, or a tab that does not exist, comes
         // from a hand-edited file or an older build; fall back to the defaults
@@ -187,6 +210,149 @@ public sealed class SettingsStore
         {
             settings.SidePanelTab = 0;
         }
+
+        // Window size must be positive; coordinates may be negative on a
+        // secondary monitor, but absurd values are rejected rather than
+        // handed to Win32.
+        if (settings.WindowWidth is <= 0 or > MaxWindowDimension)
+        {
+            settings.WindowWidth = null;
+        }
+        if (settings.WindowHeight is <= 0 or > MaxWindowDimension)
+        {
+            settings.WindowHeight = null;
+        }
+        if (settings.WindowX is < -MaxWindowCoordinate or > MaxWindowCoordinate)
+        {
+            settings.WindowX = null;
+        }
+        if (settings.WindowY is < -MaxWindowCoordinate or > MaxWindowCoordinate)
+        {
+            settings.WindowY = null;
+        }
+    }
+
+    private const int MaxWindowDimension = 100_000;
+    private const int MaxWindowCoordinate = 1_000_000;
+
+    private static List<string> SanitizePathList(List<string>? source, int maxCount)
+    {
+        var result = new List<string>();
+        if (source is null)
+        {
+            return result;
+        }
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in source)
+        {
+            if (string.IsNullOrWhiteSpace(value) || result.Count >= maxCount)
+            {
+                continue;
+            }
+            var trimmed = value.Trim();
+            if (seen.Add(trimmed))
+            {
+                result.Add(trimmed);
+            }
+        }
+        return result;
+    }
+
+    private static Dictionary<string, DocumentViewState> SanitizeViewStates(Dictionary<string, DocumentViewState>? source)
+    {
+        var result = new Dictionary<string, DocumentViewState>(StringComparer.OrdinalIgnoreCase);
+        if (source is null)
+        {
+            return result;
+        }
+        foreach (var pair in source)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null)
+            {
+                continue;
+            }
+            SanitizeViewState(pair.Value);
+            result[pair.Key.Trim()] = pair.Value;
+        }
+        return result;
+    }
+
+    private static void SanitizeViewState(DocumentViewState state)
+    {
+        if (state.Page < 0)
+        {
+            state.Page = 0;
+        }
+        // The viewer supports 10%-800%; non-finite values would poison layout.
+        state.Zoom = !float.IsFinite(state.Zoom) || state.Zoom <= 0
+            ? 1f
+            : Math.Clamp(state.Zoom, 0.1f, 8f);
+        var rotation = ((state.Rotation % 360) + 360) % 360;
+        state.Rotation = rotation % 90 == 0 ? rotation : 0;
+        if (state.SidePanelTab is int tab && (tab < 0 || tab > 1))
+        {
+            state.SidePanelTab = 0;
+        }
+    }
+
+    private static AppSettings Clone(AppSettings source)
+    {
+        return new AppSettings
+        {
+            Theme = source.Theme,
+            AccentTint = source.AccentTint,
+            Language = source.Language,
+            RestoreSession = source.RestoreSession,
+            RememberPagePosition = source.RememberPagePosition,
+            AutoCheckForUpdates = source.AutoCheckForUpdates,
+            SkippedUpdateVersion = source.SkippedUpdateVersion,
+            ShowSuiteRecommendations = source.ShowSuiteRecommendations,
+            SidePanelOpen = source.SidePanelOpen,
+            SidePanelTab = source.SidePanelTab,
+            SidePanelWidth = source.SidePanelWidth,
+            RenderCacheBudgetMb = source.RenderCacheBudgetMb,
+            HighlightColor = source.HighlightColor,
+            CloseBehavior = source.CloseBehavior,
+            RecentFiles = source.RecentFiles is null ? new List<string>() : new List<string>(source.RecentFiles),
+            SessionDocuments = source.SessionDocuments is null ? new List<string>() : new List<string>(source.SessionDocuments),
+            SessionActiveDocument = source.SessionActiveDocument,
+            ViewStates = CloneViewStates(source.ViewStates),
+            WindowX = source.WindowX,
+            WindowY = source.WindowY,
+            WindowWidth = source.WindowWidth,
+            WindowHeight = source.WindowHeight,
+            WindowMaximized = source.WindowMaximized,
+            OnboardingCompleted = source.OnboardingCompleted,
+            HasSeenTrayPinTip = source.HasSeenTrayPinTip,
+            MergeOpenAfterSave = source.MergeOpenAfterSave,
+            ExtractOpenAfterSave = source.ExtractOpenAfterSave,
+            OpenSavedPageAfterSave = source.OpenSavedPageAfterSave,
+        };
+    }
+
+    private static Dictionary<string, DocumentViewState> CloneViewStates(Dictionary<string, DocumentViewState>? source)
+    {
+        var result = new Dictionary<string, DocumentViewState>(StringComparer.OrdinalIgnoreCase);
+        if (source is null)
+        {
+            return result;
+        }
+        foreach (var pair in source)
+        {
+            if (pair.Value is null)
+            {
+                continue;
+            }
+            result[pair.Key] = new DocumentViewState
+            {
+                Page = pair.Value.Page,
+                Zoom = pair.Value.Zoom,
+                Rotation = pair.Value.Rotation,
+                SidePanelOpen = pair.Value.SidePanelOpen,
+                SidePanelTab = pair.Value.SidePanelTab,
+            };
+        }
+        return result;
     }
 
     /// <summary>

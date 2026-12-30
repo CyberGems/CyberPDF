@@ -732,15 +732,9 @@ internal sealed class TrayMenuForm : Form
                     S(18));
                 if (devBadge.Right <= _closeHitRect.Left - S(4))
                 {
-                    var devTextColor = Theme.IsDark
-                        ? Color.FromArgb(255, 183, 77)
-                        : Color.FromArgb(180, 83, 9);
-                    var devBorderColor = Theme.IsDark
-                        ? Color.FromArgb(102, 255, 183, 77)
-                        : Color.FromArgb(90, 180, 83, 9);
                     ThemePainter.FillRounded(g, devBadge, S(5), Theme.TrayVersionPillFill);
-                    ThemePainter.DrawRounded(g, devBadge, S(5), devBorderColor, 1f);
-                    TextRenderer.DrawText(g, "Dev", devFont, devBadge, devTextColor, flags | TextFormatFlags.HorizontalCenter);
+                    ThemePainter.DrawRounded(g, devBadge, S(5), Theme.DevBadgeBorder, 1f);
+                    TextRenderer.DrawText(g, "Dev", devFont, devBadge, Theme.DevBadgeText, flags | TextFormatFlags.HorizontalCenter);
                 }
             }
 #endif

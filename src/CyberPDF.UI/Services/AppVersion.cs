@@ -13,8 +13,19 @@ public static class AppVersion
     public static string Format()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        return ver is null
-            ? "0.1.0"
-            : string.Create(CultureInfo.InvariantCulture, $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
+        if (ver is not null)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
+        }
+        var informational = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            var plus = informational.IndexOf('+');
+            return plus >= 0 ? informational[..plus] : informational;
+        }
+        // Only reachable if the build metadata is stripped entirely; avoid
+        // claiming a specific historical release number.
+        return "0.0.0";
     }
 }

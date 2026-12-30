@@ -63,15 +63,18 @@ public static class TextExtractor
         for (var i = 0; i < count; i++)
         {
             var unicode = PdfiumNative.FPDFText_GetUnicode(handle, i);
+            // PDFium returns 0 for unmapped glyphs; anything beyond the Unicode
+            // range is corrupt data and must not wrap when stored as an int.
+            var scalar = unicode <= 0x10FFFF ? (int)unicode : 0;
             if (!PdfiumNative.FPDFText_GetCharBox(handle, i, out var left, out var right, out var bottom, out var top))
             {
                 // A character without a box still belongs in the text stream, so
                 // it can be selected as part of a range; it just has no area.
-                characters[i] = new TextCharacter(i, (int)unicode, 0, 0, 0, 0);
+                characters[i] = new TextCharacter(i, scalar, 0, 0, 0, 0);
                 continue;
             }
 
-            characters[i] = new TextCharacter(i, (int)unicode, left, right, bottom, top);
+            characters[i] = new TextCharacter(i, scalar, left, right, bottom, top);
         }
 
         characters = RestoreDocumentReadingOrder(characters);
@@ -175,8 +178,10 @@ public static class TextExtractor
         }
 
         // Failed boxes carry no line of their own: they trail the nearest
-        // preceding glyph in extraction order.
-        var lastLine = 0;
+        // preceding glyph in extraction order. Leading whitespace belongs to
+        // the first real line (line numbering starts at one), never to a
+        // synthetic line zero that would insert a newline before the text.
+        var lastLine = 1;
         for (var i = 0; i < characters.Length; i++)
         {
             if (isStructural[i])

@@ -10,6 +10,9 @@
 #define AppName "CyberPDF"
 #define AppPublisher "CyberGems"
 #define AppURL "https://cybergems.org"
+; AppDescription sets Windows shell metadata and the uninstall entry; it stays
+; English by design (the same surface check-i18n documents as an installer
+; exception). All wizard strings live in [CustomMessages] in six languages.
 #define AppDescription "A fast, lightweight PDF reader for Windows."
 #define AppExeName "CyberPDF.exe"
 #define AppId "{{7B2F4A61-9C3E-4D58-8F1A-2E6D5C4B9A70}"
@@ -50,6 +53,8 @@ ChangesAssociations=yes
 ; a future {group} entry cannot reintroduce the folder silently; DefaultGroupName
 ; and AllowNoIcons are gone with it, since they only ever configured that page.
 DisableProgramGroupPage=yes
+; LICENSE is the single GPL-3.0 text shipped with every install; it is legal
+; text and deliberately not localized per language.
 LicenseFile=LICENSE
 
 [Languages]
