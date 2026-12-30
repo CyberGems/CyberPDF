@@ -5975,14 +5975,9 @@ public sealed partial class MainWindow : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData == (Keys.Control | Keys.Tab))
+        if (keyData == (Keys.Control | Keys.Tab) || keyData == (Keys.Control | Keys.Shift | Keys.Tab))
         {
-            CycleSessionTab(1);
-            return true;
-        }
-        if (keyData == (Keys.Control | Keys.Shift | Keys.Tab))
-        {
-            CycleSessionTab(-1);
+            CycleSessionTab(keyData.HasFlag(Keys.Shift) ? -1 : 1);
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);

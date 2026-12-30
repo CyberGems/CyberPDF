@@ -103,9 +103,16 @@ public sealed class DocumentWorkflowEndToEndTests : IDisposable
             var nativeHandle = mergeButton.Properties.NativeWindowHandle.ValueOrDefault;
             if (nativeHandle != IntPtr.Zero)
             {
-                SharedDesktop.PostLeftClick(nativeHandle);
+                if (attempt % 2 == 0)
+                {
+                    SharedDesktop.PostKey(nativeHandle, 0x20);
+                }
+                else
+                {
+                    SharedDesktop.PostLeftClick(nativeHandle);
+                }
             }
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
             while (DateTime.UtcNow < deadline && mergeHwnd == IntPtr.Zero)
             {
                 Thread.Sleep(100);
@@ -178,8 +185,62 @@ public sealed class DocumentWorkflowEndToEndTests : IDisposable
         string outputPath)
     {
         var hwnd = WaitForWindowWithTitle(processId, expectedTitle, $"the '{expectedTitle}' dialog appears and is enabled");
-        SetSaveFileName(app, hwnd, expectedTitle, outputPath);
+        var saveButton = WaitForSaveButton(app, hwnd, expectedTitle);
 
+        // A native file dialog updates its own state from edit notifications.
+        // Setting the UIA value alone does not always raise EN_CHANGE, so the
+        // edit gets a harmless append/backspace and the dialog is confirmed
+        // through Enter, IDOK or its Save button, whichever the host accepts.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            if (!SharedDesktop.VisibleTopLevelWindows(processId).Contains(hwnd))
+            {
+                break;
+            }
+            var editHwnd = SetSaveFileName(app, hwnd, expectedTitle, outputPath);
+            SharedDesktop.SignalEditChange(editHwnd);
+            Thread.Sleep(150);
+            if (attempt == 0)
+            {
+                SharedDesktop.PostKey(editHwnd, 0x0D);
+            }
+            else if (attempt == 1)
+            {
+                SharedDesktop.PostCommand(hwnd, 1);
+            }
+            else
+            {
+                saveButton = WaitForSaveButton(app, hwnd, expectedTitle);
+                SharedDesktop.PerformDefaultAction(saveButton, $"Save in '{expectedTitle}'");
+            }
+
+            var waitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(2.5);
+            while (DateTime.UtcNow < waitUntil && SharedDesktop.VisibleTopLevelWindows(processId).Contains(hwnd))
+            {
+                var prompt = SharedDesktop.VisibleTopLevelWindows(processId)
+                    .FirstOrDefault(h => h != hwnd && h != mainHwnd);
+                if (prompt != IntPtr.Zero)
+                {
+                    _output.WriteLine($"Unexpected native prompt: '{SharedDesktop.GetWindowTextOf(prompt)}'");
+                    SharedDesktop.PostCommand(prompt, 2);
+                    Thread.Sleep(300);
+                    break;
+                }
+                Thread.Sleep(100);
+            }
+            if (!SharedDesktop.VisibleTopLevelWindows(processId).Contains(hwnd))
+            {
+                break;
+            }
+        }
+
+        WaitUntil(() => !SharedDesktop.VisibleTopLevelWindows(processId).Contains(hwnd), $"the '{expectedTitle}' dialog closes");
+        WaitUntil(() => SharedDesktop.IsWindowEnabled(mainHwnd), "the main window is re-enabled after saving");
+        WaitUntil(() => File.Exists(outputPath) && new FileInfo(outputPath).Length > 0, $"'{Path.GetFileName(outputPath)}' exists");
+    }
+
+    private AutomationElement WaitForSaveButton(CyberPdfApp app, IntPtr hwnd, string expectedTitle)
+    {
         AutomationElement? saveButton = null;
         var dialog = app.Desktop.Automation.FromHandle(hwnd);
         WaitUntil(
@@ -196,13 +257,10 @@ public sealed class DocumentWorkflowEndToEndTests : IDisposable
                 return saveButton is not null && saveButton.IsEnabled;
             },
             $"the '{expectedTitle}' Save button is available");
-        SharedDesktop.PerformDefaultAction(saveButton!, $"Save in '{expectedTitle}'");
-        WaitUntil(() => !SharedDesktop.VisibleTopLevelWindows(processId).Contains(hwnd), $"the '{expectedTitle}' dialog closes");
-        WaitUntil(() => SharedDesktop.IsWindowEnabled(mainHwnd), "the main window is re-enabled after saving");
-        WaitUntil(() => File.Exists(outputPath) && new FileInfo(outputPath).Length > 0, $"'{Path.GetFileName(outputPath)}' exists");
+        return saveButton!;
     }
 
-    private void SetSaveFileName(CyberPdfApp app, IntPtr hwnd, string expectedTitle, string outputPath)
+    private IntPtr SetSaveFileName(CyberPdfApp app, IntPtr hwnd, string expectedTitle, string outputPath)
     {
         for (var attempt = 0; attempt < 30; attempt++)
         {
@@ -223,7 +281,7 @@ public sealed class DocumentWorkflowEndToEndTests : IDisposable
                     value.SetValue(outputPath);
                     if (string.Equals(value.Value, outputPath, StringComparison.Ordinal))
                     {
-                        return;
+                        return edit.Properties.NativeWindowHandle.ValueOrDefault;
                     }
                 }
             }

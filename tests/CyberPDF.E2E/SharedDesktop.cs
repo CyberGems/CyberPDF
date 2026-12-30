@@ -94,6 +94,20 @@ internal static class SharedDesktop
         _ = PostMessage(hwnd, WmKeyUp, (IntPtr)virtualKey, IntPtr.Zero);
     }
 
+    public static void SignalEditChange(IntPtr editHwnd)
+    {
+        const uint WmChar = 0x0102;
+        const int VkEnd = 0x23;
+        PostKey(editHwnd, VkEnd);
+        _ = PostMessage(editHwnd, WmChar, (IntPtr)' ', IntPtr.Zero);
+        Thread.Sleep(30);
+        _ = PostMessage(editHwnd, WmChar, (IntPtr)'\b', IntPtr.Zero);
+        Thread.Sleep(80);
+    }
+
+    public static bool PostCommand(IntPtr hwnd, int commandId)
+        => PostMessage(hwnd, 0x0111, (IntPtr)commandId, IntPtr.Zero);
+
     public static void PostRightClick(IntPtr hwnd)
     {
         if (!GetClientRect(hwnd, out var rect))
