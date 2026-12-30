@@ -34,9 +34,11 @@ public sealed class PageBitmapCache : IDisposable
 
     /// <summary>
     /// Returns a cached page, moving it to the front of the recency list. The
-    /// caller must not dispose the returned page: the cache owns it.
+    /// caller must not dispose the returned page: the cache owns it. Internal
+    /// because it hands out a borrowed reference; production callers use
+    /// <see cref="TryGetRetained"/>.
     /// </summary>
-    public bool TryGet(in CacheKey key, out RenderedPage? page)
+    internal bool TryGet(in CacheKey key, out RenderedPage? page)
     {
         lock (_lock)
         {
@@ -84,6 +86,14 @@ public sealed class PageBitmapCache : IDisposable
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+
+            // Validate the caller's page before touching cached entries: a
+            // disposed page cannot be stored, and evicting the existing entry
+            // only to discover that would lose both copies.
+            if (page.IsDisposed)
+            {
+                return false;
+            }
 
             if (_map.TryGetValue(key, out var existing))
             {
@@ -134,6 +144,14 @@ public sealed class PageBitmapCache : IDisposable
                 return false;
             }
 
+            // Acquire the cache's reference first. Doing this after removing
+            // the old entry and evicting LRU pages would destroy them and then
+            // return false when the page was already released.
+            if (!page.TryAddRef())
+            {
+                return false;
+            }
+
             if (_map.TryGetValue(key, out var existing))
             {
                 _lru.Remove(existing);
@@ -148,11 +166,6 @@ public sealed class PageBitmapCache : IDisposable
                 _map.Remove(last.Value.Key);
                 _currentBytes -= last.Value.Page.ByteSize;
                 last.Value.Page.Dispose();
-            }
-
-            if (!page.TryAddRef())
-            {
-                return false;
             }
 
             var node = new LinkedListNode<Entry>(new Entry(key, page));

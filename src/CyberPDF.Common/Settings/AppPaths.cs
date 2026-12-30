@@ -6,7 +6,9 @@ namespace CyberPDF.Common.Settings;
 /// never needs administrator rights and an uninstall can remove the whole tree.
 /// Portable builds (an empty <c>portable.marker</c> beside the executable,
 /// written by the publish script) keep the same data in the app folder instead,
-/// so the folder can travel on a USB drive.
+/// so the folder can travel on a USB drive. The layout is resolved once per
+/// process on first use; callers that need a different profile must set the
+/// override before anything reads these properties.
 /// </summary>
 public static class AppPaths
 {
@@ -39,9 +41,10 @@ public static class AppPaths
             return (Path.GetFullPath(overridden), false);
         }
 
-        // The marker is checked on every resolve: the app folder is writable by
-        // construction for a portable build, and a marker there never exists for
-        // an installed build because the installer never ships one.
+        // The marker decides the layout once, when this type initializes: the
+        // app folder is writable by construction for a portable build, and a
+        // marker there never exists for an installed build because the
+        // installer never ships one, so the answer cannot change mid-process.
         if (File.Exists(Path.Combine(AppContext.BaseDirectory, PortableMarkerName)))
         {
             return (AppContext.BaseDirectory, true);
@@ -61,8 +64,9 @@ public static class AppPaths
     {
         yield return AppContext.BaseDirectory;
 
-        // Development layout: <repo>/native/pdfium/bin, five levels up from
-        // src/CyberPDF.UI/bin/<config>/<tfm>/.
+        // Development layout: <repo>/native/pdfium/bin, five parents up from
+        // src/CyberPDF.UI/bin/<config>/<tfm>/; six probe iterations cover the
+        // binary folder itself plus those five parents.
         var current = new DirectoryInfo(AppContext.BaseDirectory);
         for (var i = 0; i < 6 && current is not null; i++)
         {

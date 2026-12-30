@@ -421,5 +421,12 @@
   "ExtractPresetAll": "All",
   "ExtractPresetInvert": "Invert",
   "ZoomSlider": "Zoom slider",
-  "ZoomCustom": "Custom zoom..."
+  "ZoomCustom": "Custom zoom...",
+  "ShortcutsPreviousTab": "Previous open tab",
+  "ShortcutsFullscreen": "Toggle full screen",
+  "ShortcutsZoomWheel": "Zoom with the mouse wheel",
+  "ShortcutsScrollHorizontal": "Scroll horizontally",
+  "ShortcutsSearchFieldNavigate": "Next or previous match in the search field",
+  "SaveAsSameFile": "That file is already the open document.",
+  "AboutEditScope": "Undo and Redo apply to page edits. Highlights and bookmarks are saved immediately."
 }

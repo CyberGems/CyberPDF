@@ -58,6 +58,11 @@ public sealed class KeyboardShortcutsSheetTests
             var byId = entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
             Assert.Equal(["Ctrl+/"], byId["shortcuts"].Chords);
             Assert.Equal(["Ctrl+Shift+T"], byId["reopen-tab"].Chords);
+            Assert.Equal(["Ctrl+Shift+Tab"], byId["previous-tab"].Chords);
+            Assert.Equal(["F11"], byId["fullscreen"].Chords);
+            Assert.Equal(["Ctrl+Wheel"], byId["zoom-wheel"].Chords);
+            Assert.Equal(["Shift+Wheel"], byId["scroll-horizontal"].Chords);
+            Assert.Equal(["Enter", "Shift+Enter"], byId["search-field-enter"].Chords);
             Assert.Equal(["Ctrl+O"], byId["open"].Chords);
             Assert.Equal(["Esc"], byId["clear"].Chords);
             Assert.Equal(["PageUp", "PageDown"], byId["scroll"].Chords);
@@ -159,7 +164,7 @@ public sealed class KeyboardShortcutsSheetTests
                 Application.DoEvents();
                 var filtered = Assert.Single(dialog.VisibleGroups);
                 Assert.Equal("navigation", filtered.Id);
-                Assert.Equal(["zoom-in", "zoom-out"], filtered.Entries.Select(entry => entry.Id));
+                Assert.Equal(["zoom-in", "zoom-out", "zoom-wheel"], filtered.Entries.Select(entry => entry.Id));
 
                 dialog.SearchField.Text = "zzzz-no-match";
                 Application.DoEvents();

@@ -309,6 +309,10 @@ public sealed class AdaptiveBrandingTests
     [Fact]
     public void AdaptedSurfacesUseBrandIconPainterAndExternalIdentityStaysFixedCyan()
     {
+        // Architecture contract where the source token is the contract: adapted
+        // surfaces must paint through the theme-aware BrandIconPainter and never
+        // fall back to the fixed brand cyan, while external identity assets stay
+        // fixed cyan on purpose. Rendering behavior is covered by the tests above.
         var root = FindRepoRoot();
 
         foreach (var rel in AdaptedFiles)

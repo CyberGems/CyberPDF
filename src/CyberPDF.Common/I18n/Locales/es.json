@@ -421,5 +421,12 @@
   "ExtractPresetAll": "Todo",
   "ExtractPresetInvert": "Invertir",
   "ZoomSlider": "Control deslizante de zoom",
-  "ZoomCustom": "Zoom personalizado..."
+  "ZoomCustom": "Zoom personalizado...",
+  "ShortcutsPreviousTab": "Pestaña abierta anterior",
+  "ShortcutsFullscreen": "Alternar pantalla completa",
+  "ShortcutsZoomWheel": "Zoom con la rueda del ratón",
+  "ShortcutsScrollHorizontal": "Desplazarse horizontalmente",
+  "ShortcutsSearchFieldNavigate": "Siguiente o anterior coincidencia en el campo de búsqueda",
+  "SaveAsSameFile": "Ese archivo ya es el documento abierto.",
+  "AboutEditScope": "Deshacer y Rehacer se aplican a las ediciones de páginas. Los resaltados y marcadores se guardan al instante."
 }

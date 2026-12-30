@@ -98,7 +98,14 @@ current build:
 - Password entry for protected files
 - Clickable internal and external links
 - Printing and document properties
-- The suite-standard More menu and settings modal
+- The suite-standard More menu and settings modal, including sidebar search
+  across sections, labels, options and language aliases
+- Page merging with per-file page ranges, page extraction, reorder, rotate and
+  delete with per-session Undo/Redo
+- Highlights in four colors, personal bookmarks, document outline and a themed
+  thumbnail/bookmark side panel with keyboard navigation
+- An in-app keyboard shortcuts sheet (`Ctrl+/`) covering the fixed dispatcher
+- A redesigned system tray icon, quick menu, tooltip and Dev build badge
 - An in-app updater. The About dialog and the tray check GitHub releases, the
   app downloads the installer for the platform and launches it, and the
   download is verified against the SHA-256 published with the release. The
@@ -110,7 +117,8 @@ current build:
 Still missing, in rough order of value:
 
 - Form filling and signature verification
-- Document editing beyond highlights and personal bookmarks
+- Editing text or images inside a page (highlights and personal bookmarks are
+  supported; page reorder, rotate, extract and delete exist)
 - Session restore of per-tab scroll positions across restarts (paths and
   window state restore already)
 

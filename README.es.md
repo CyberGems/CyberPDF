@@ -73,7 +73,7 @@ Tres temas con 10 tintes de acento (incluido Plata), seis idiomas de interfaz (i
 
 ## 🖼️ Capturas
 
-<img src="./docs/screenshots/main-es.png" alt="Ventana principal de CyberPDF mostrando Proyecto Orión, panel de marcadores y resaltado amarillo" />
+<img src="./docs/screenshots/main-es.png" alt="Ventana principal de CyberPDF mostrando CyberGems Horizonte, panel de marcadores y resaltado amarillo" />
 
 _Ventana del lector en tema predeterminado con el panel lateral (marcadores personales e índice del documento) y un resaltado guardado._
 
@@ -92,7 +92,7 @@ El motor pinta directamente en el mapa de bits que dibuja la ventana, las págin
 ## ✨ Funciones principales
 
 - Pestaña de inicio y pestañas de documentos (`+` o `Ctrl+T`) con archivos recientes y arrastrar y soltar
-- Varios PDF abiertos a la vez (`Ctrl+Tab` para cambiar, `Ctrl+W` para cerrar una pestaña)
+- Varios PDF abiertos a la vez (`Ctrl+Tab` / `Ctrl+Shift+Tab` para cambiar, `Ctrl+W` para cerrar una pestaña)
 - Restauración de sesión al iniciar (opcional, activada por defecto): el tamaño de la ventana y las pestañas abiertas vuelven al reiniciar la app
 - Abre desde el diálogo, arrastrando o por línea de comandos, con diálogo de contraseña temático para archivos protegidos
 - Modos continuo, página única y dos páginas, más un filtro nocturno opcional (`Alt+N`)
@@ -154,7 +154,7 @@ Para la guía completa, consulta [Cómo usar CyberPDF](https://github.com/CyberG
 | **Arquitectura** | x64 |
 | **Procesador** | Doble núcleo a 2 GHz o equivalente |
 | **Memoria** | 2 GB |
-| **Espacio en disco** | ~150 MB |
+| **Espacio en disco** | ~130 MB |
 | **Entorno de ejecución** | Ninguno (compilación autocontenida) |
 | **Privilegios** | Usuario estándar |
 
@@ -265,6 +265,7 @@ CyberPDF.exe --shot salida.png documento.pdf
 | `Ctrl+T` | Abrir una nueva pestaña de inicio |
 | `Ctrl+Shift+T` | Reabrir la última pestaña cerrada |
 | `Ctrl+Tab` | Siguiente pestaña abierta |
+| `Ctrl+Shift+Tab` | Pestaña abierta anterior |
 | `Ctrl+W` | Cerrar pestaña activa o ventana |
 | `F11` | Maximizar / restaurar |
 | `Alt+M` | Abrir el menú Más |

@@ -3,9 +3,10 @@
 // same-line two-positive-modifier chords (reserved for system-wide hotkeys;
 // Ctrl+Shift+T reopen-tab is the platform-convention exemption), and pins
 // the (currently empty) global hotkey registration set. Runtime behaviour
-// is covered by tests/CyberPDF.E2E/KeyboardEndToEndTests.cs; dialog
-// openers (F1 About, Ctrl+, Settings) are NOT TESTED there (see
-// SUITE-KEYBOARD.md CP-KB-001). Run: node --test scripts/keyboard-inventory.checks.mjs
+// is covered by tests/CyberPDF.E2E/KeyboardEndToEndTests.cs, including the
+// F1 About and Ctrl+, Settings dialogs (located by native HWND on the shared
+// desktop, see SUITE-KEYBOARD.md CP-KB-001).
+// Run: node --test scripts/keyboard-inventory.checks.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,10 +39,10 @@ const INVENTORY = [
   { chord: 'ArrowUp/ArrowDown/Enter', scope: 'settings search results', source: settingsDialog, anchors: ['keyData == Keys.Down', 'keyData == Keys.Up', 'keyData == Keys.Enter'] },
   { chord: 'Ctrl+G', scope: 'page jump', source: main, anchors: ['case Keys.G when e.Control:'] },
   { chord: 'Ctrl+E', scope: 'extract pages', source: main, anchors: ['case Keys.E when e.Control:'] },
-  { chord: 'Ctrl+,', scope: 'settings dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
+  { chord: 'Ctrl+,', scope: 'settings dialog', source: main, anchors: ['case Keys.Oemcomma when e.Control:'] },
   { chord: 'Ctrl+/', scope: 'keyboard shortcuts sheet', source: main, anchors: ['case Keys.OemQuestion or Keys.Divide when e.Control:', 'new KeyboardShortcutsDialog()', 'ModalBackdrop.ShowDialog(this, dialog)'] },
-  { chord: 'F1', scope: 'about dialog (runtime NOT TESTED, CP-KB-001)', source: main, anchors: ['case Keys.F1:'] },
-  { chord: 'Ctrl+Tab/Ctrl+Shift+Tab', scope: 'tab cycling (convention chords)', source: main, anchors: ['keyData == (Keys.Control | Keys.Tab)'] },
+  { chord: 'F1', scope: 'about dialog', source: main, anchors: ['case Keys.F1:'] },
+  { chord: 'Ctrl+Tab/Ctrl+Shift+Tab', scope: 'tab cycling (convention chords)', source: main, anchors: ['keyData == (Keys.Control | Keys.Tab)', 'keyData == (Keys.Control | Keys.Shift | Keys.Tab)'] },
   { chord: 'Ctrl+T', scope: 'new tab', source: main, anchors: ['case Keys.T when e.Control:'] },
   { chord: 'Ctrl+Shift+T', scope: 'reopen closed tab (convention exemption)', source: main, anchors: ['case Keys.T when e.Control && e.Shift:'] },
   { chord: 'Ctrl+Z', scope: 'undo page edit', source: main, anchors: ['case Keys.Z when e.Control:'] },

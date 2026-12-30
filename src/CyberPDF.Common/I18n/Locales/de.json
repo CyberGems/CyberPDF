@@ -421,5 +421,12 @@
   "ExtractPresetAll": "Alle",
   "ExtractPresetInvert": "Umkehren",
   "ZoomSlider": "Zoom-Schieberegler",
-  "ZoomCustom": "Benutzerdefinierter Zoom..."
+  "ZoomCustom": "Benutzerdefinierter Zoom...",
+  "ShortcutsPreviousTab": "Vorheriger geöffneter Tab",
+  "ShortcutsFullscreen": "Vollbild umschalten",
+  "ShortcutsZoomWheel": "Mit dem Mausrad zoomen",
+  "ShortcutsScrollHorizontal": "Horizontal scrollen",
+  "ShortcutsSearchFieldNavigate": "Nächster oder vorheriger Treffer im Suchfeld",
+  "SaveAsSameFile": "Diese Datei ist bereits das geöffnete Dokument.",
+  "AboutEditScope": "Rückgängig und Wiederholen gelten für Seitenänderungen. Hervorhebungen und Lesezeichen werden sofort gespeichert."
 }

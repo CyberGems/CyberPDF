@@ -114,6 +114,14 @@ public sealed class AnnotationStore
     private static readonly JsonTypeInfo<AnnotationSet> ReadInfo =
         (JsonTypeInfo<AnnotationSet>)ReadOptions.GetTypeInfo(typeof(AnnotationSet));
 
+    // Sanity caps for hand-edited or malicious annotation files. A normal
+    // document never approaches them, but an unbounded side file could bloat
+    // memory and the UI lists indefinitely.
+    private const int MaxHighlightsPerDocument = 500;
+    private const int MaxBookmarksPerDocument = 500;
+    private const int MaxSnippetLength = 512;
+    private const int MaxLabelLength = 200;
+
     private readonly string _path;
 
     public AnnotationStore()
@@ -297,6 +305,10 @@ public sealed class AnnotationStore
 
         foreach (var h in source.Highlights)
         {
+            if (result.Highlights.Count >= MaxHighlightsPerDocument)
+            {
+                break;
+            }
             if (h is null || h.PageIndex < 0 || h.Start < 0 || h.Length <= 0)
             {
                 continue;
@@ -309,13 +321,17 @@ public sealed class AnnotationStore
                 Start = h.Start,
                 Length = h.Length,
                 Color = HighlightColors.Normalize(h.Color),
-                Snippet = h.Snippet ?? string.Empty,
+                Snippet = Truncate(h.Snippet, MaxSnippetLength),
             });
         }
 
         var seenPages = new HashSet<int>();
         foreach (var b in source.Bookmarks.OrderBy(item => item.PageIndex))
         {
+            if (result.Bookmarks.Count >= MaxBookmarksPerDocument)
+            {
+                break;
+            }
             if (b is null || b.PageIndex < 0 || !seenPages.Add(b.PageIndex))
             {
                 continue;
@@ -324,11 +340,17 @@ public sealed class AnnotationStore
             result.Bookmarks.Add(new PersonalBookmark
             {
                 PageIndex = b.PageIndex,
-                Label = b.Label ?? string.Empty,
+                Label = Truncate(b.Label, MaxLabelLength),
                 CreatedUtcTicks = b.CreatedUtcTicks,
             });
         }
 
         return result;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        var text = value ?? string.Empty;
+        return text.Length <= maxLength ? text : text[..maxLength];
     }
 }

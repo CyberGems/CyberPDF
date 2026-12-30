@@ -20,7 +20,7 @@ public sealed class PdfDocument : IDisposable
     private readonly FileStream? _stream;
     private readonly PageSize[] _sizes;
     private readonly int[] _rotations;
-    private bool _disposed;
+    private int _disposed;
 
     private PdfDocument(SafePdfDocument document, FileStream? stream, PageSize[] sizes, int[] rotations, string? path, uint permissions)
     {
@@ -88,7 +88,7 @@ public sealed class PdfDocument : IDisposable
 
     internal nint Handle => _document.DangerousGetHandle();
 
-    public bool IsDisposed => _disposed;
+    public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     /// <summary>
     /// Opens a document by streaming it, so a large file is not held in memory.
@@ -109,6 +109,14 @@ public sealed class PdfDocument : IDisposable
         {
             // Full share so another reader (or a sync client) is not blocked.
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (FileNotFoundException)
+        {
+            return PdfOpenResult.Fail(PdfOpenError.NotFound);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return PdfOpenResult.Fail(PdfOpenError.NotFound);
         }
         catch (UnauthorizedAccessException)
         {
@@ -248,20 +256,22 @@ public sealed class PdfDocument : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        // Disposal is reachable from the PDFium thread (CloseWorkItem) and from
+        // a fallback path on the caller's thread. Only the winner releases the
+        // native access struct; a second Dispose or a concurrent one is a no-op.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
-        _disposed = true;
 
         // Order matters: the document holds pointers into the access struct and
         // calls the callback while closing, so free them only after it is gone.
         _document.Dispose();
 
-        if (_accessPtr != IntPtr.Zero)
+        var accessPtr = Interlocked.Exchange(ref _accessPtr, IntPtr.Zero);
+        if (accessPtr != IntPtr.Zero)
         {
-            Marshal.FreeHGlobal(_accessPtr);
-            _accessPtr = IntPtr.Zero;
+            Marshal.FreeHGlobal(accessPtr);
         }
         _accessCallback = null;
 

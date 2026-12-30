@@ -3,6 +3,7 @@ using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
 using CyberPDF.Core.Diagnostics;
 using CyberPDF.Core.Rendering;
+using CyberPDF.UI.Controls;
 using CyberPDF.UI.Services;
 using CyberPDF.UI.Theming;
 
@@ -273,7 +274,7 @@ internal static class Program
         catch (Exception ex)
         {
             AppLog.Error("Unhandled exception at the message loop", ex);
-            MessageBox.Show(
+            ThemedMessageBox.Show(
                 $"{Strings.Get("ErrorTitle")}{Environment.NewLine}{Environment.NewLine}{ex.Message}",
                 Strings.Get("AppTitle"),
                 MessageBoxButtons.OK,

@@ -4,6 +4,7 @@ using CyberPDF.Common.I18n;
 using CyberPDF.Core.Diagnostics;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
+using CyberPDF.UI.Controls;
 
 namespace CyberPDF.UI.Services;
 
@@ -94,7 +95,7 @@ public static class PdfPrintService
             {
                 AppLog.Error("Print prerender threw", renderFailure);
             }
-            MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -108,7 +109,7 @@ public static class PdfPrintService
         catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             AppLog.Error("Printing failed", ex);
-            MessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {

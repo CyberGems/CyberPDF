@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Localization guard for CyberPDF.
 
@@ -10,12 +10,19 @@
       2. Every catalog has exactly the reference key set.
       3. No catalog value is empty or whitespace.
       4. Placeholders ({0}, {1}, ...) appear in the same order in every catalog.
-      5. CyberPDF.iss declares the same languages as the registry, each with a
+      5. No localized value is left identical to English; a short per-key /
+         per-language allowlist covers brand names, URLs, product words and
+         color names that are legitimately the same in both languages.
+      6. No catalog contains duplicate JSON keys (JsonDocument reports them
+         before ConvertFrom-Json can collapse them).
+      7. CyberPDF.iss declares the same languages as the registry, each with a
          [CustomMessages] block containing all seven messages, and the language
          dialog is not suppressed.
 
     The language list is read from Languages.cs, never duplicated here, so the
-    guard and the runtime cannot disagree.
+    guard and the runtime cannot disagree. CyberPDF.iss AppDescription and
+    LicenseFile stay English on purpose: Windows shell metadata shares one
+    string across UI languages and LICENSE is the GPL text.
 
     Output follows the suite contract shared with CyberPaste's check-i18n.cjs:
     one final block "Localization: N problem(s) found:" followed by
@@ -51,6 +58,35 @@ $script:Checked = [ordered]@{
     Keys = 0
     InstallerLanguages = 0
     InstallerMessages = 0
+}
+
+# Values identical to English are normally an untranslated placeholder. These
+# exceptions are words that are genuinely the same in the listed language(s):
+# brand names, URLs, format tokens, color names and common loanwords.
+$script:EnglishIdenticalAllowedAll = @(
+    'AppTitle', 'DocsUrl', 'FaqUrl', 'TrayFaq', 'ThemeDefault',
+    'CacheMbFormat', 'ZoomPercent', 'VersionLabel', 'MergePagesShort'
+)
+$script:EnglishIdenticalAllowedByCode = @{
+    de = @('SettingsNavSystem', 'ShortcutsGroupNavigation', 'AccentTintPink')
+    es = @('SettingsNavGeneral', 'ShortcutsGroupGeneral', 'AccentTintCoral')
+    fr = @('SettingsNavPerformance', 'ShortcutsGroupNavigation', 'AccentTintCyan',
+           'AccentTintRose', 'AccentTintViolet', 'BookmarkPageLabel', 'PageNumber',
+           'PageReorderedHud', 'PropPages', 'Thumbnails')
+    it = @('Password', 'PropFile')
+    'pt-BR' = @('AccentTintCoral')
+}
+
+function Test-EnglishIdenticalAllowed {
+    param(
+        [string]$Key,
+        [string]$Code
+    )
+    if ($script:EnglishIdenticalAllowedAll -contains $Key) {
+        return $true
+    }
+    $allowed = $script:EnglishIdenticalAllowedByCode[$Code]
+    return $null -ne $allowed -and $allowed -contains $Key
 }
 
 function Add-Failure {
@@ -173,6 +209,30 @@ function Read-Catalog {
     }
 
     $text = Read-Utf8Text $Path
+    $doc = $null
+    try {
+        $doc = [System.Text.Json.JsonDocument]::Parse($text)
+    }
+    catch {
+        throw "cannot parse JSON: $($_.Exception.Message)"
+    }
+    try {
+        if ($doc.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+            throw 'root is not a JSON object'
+        }
+        # ConvertFrom-Json silently replaces an earlier duplicate, so the
+        # duplicate check must walk the raw property list before parsing.
+        $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($property in $doc.RootElement.EnumerateObject()) {
+            if (-not $seen.Add($property.Name)) {
+                throw "duplicate key '$($property.Name)'"
+            }
+        }
+    }
+    finally {
+        $doc.Dispose()
+    }
+
     $parsed = $null
     try {
         $parsed = ConvertFrom-Json -InputObject $text
@@ -373,6 +433,7 @@ foreach ($code in $catalogs.Keys) {
 
     $empty = @()
     $badPlaceholders = @()
+    $identicalToEnglish = @()
     foreach ($key in $catalog.Keys) {
         $value = $catalog[$key]
         if ([string]::IsNullOrWhiteSpace($value)) {
@@ -385,6 +446,9 @@ foreach ($code in $catalogs.Keys) {
             if ($expected -cne $actual) {
                 $badPlaceholders += $key
             }
+            if ($code -cne $defaultCode -and $value -ceq $reference[$key] -and -not (Test-EnglishIdenticalAllowed $key $code)) {
+                $identicalToEnglish += $key
+            }
         }
     }
 
@@ -395,6 +459,10 @@ foreach ($code in $catalogs.Keys) {
     if ($badPlaceholders.Count -gt 0) {
         Write-Detail "$code.json has $($badPlaceholders.Count) placeholder mismatch(es): $(Format-Sample $badPlaceholders)"
         Add-Failure 'Placeholder mismatch' $badPlaceholders.Count
+    }
+    if ($identicalToEnglish.Count -gt 0) {
+        Write-Detail "$code.json has $($identicalToEnglish.Count) value(s) identical to English: $(Format-Sample $identicalToEnglish)"
+        Add-Failure 'Untranslated values' $identicalToEnglish.Count
     }
 }
 

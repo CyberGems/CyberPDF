@@ -32,6 +32,14 @@ internal sealed class TestProfile : IDisposable
         return path;
     }
 
+    /// <summary>Writes a named two-page PDF with distinct text on each page.</summary>
+    public string WriteNamedPdf(string fileName, string firstPageText, string secondPageText)
+    {
+        var path = Path.Combine(Root, fileName);
+        File.WriteAllBytes(path, BuildPdf(firstPageText, secondPageText));
+        return path;
+    }
+
     /// <summary>Settings plus the newest app log, for a failure message.</summary>
     public string Describe()
     {

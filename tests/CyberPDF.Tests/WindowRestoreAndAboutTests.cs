@@ -1,6 +1,10 @@
 using System.Drawing;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Windows.Forms;
+using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.Core.Rendering;
 using CyberPDF.UI;
 using CyberPDF.UI.Controls;
 using CyberPDF.UI.Theming;
@@ -10,6 +14,28 @@ namespace CyberPDF.Tests;
 
 public sealed class WindowRestoreAndAboutTests
 {
+    private static void RunOnSta(Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
     [Theory]
     [InlineData(FormWindowState.Maximized, false, FormWindowState.Maximized)]
     [InlineData(FormWindowState.Maximized, true, FormWindowState.Maximized)]
@@ -167,24 +193,43 @@ public sealed class WindowRestoreAndAboutTests
     [Fact]
     public void MainWindowDoesNotUseCompositedOrSetRedrawHacks()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        string? repoRoot = null;
-        while (dir is not null)
+        var forbidden = new[] { "WsExComposited", "SetComposited", "RunCompositedTransition", "WmSetRedraw" };
+        var flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var types = new List<Type> { typeof(MainWindow) };
+        for (var index = 0; index < types.Count; index++)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
-            {
-                repoRoot = dir.FullName;
-                break;
-            }
-            dir = dir.Parent;
+            types.AddRange(types[index].GetNestedTypes(flags));
         }
-        Assert.NotNull(repoRoot);
+        foreach (var type in types)
+        {
+            foreach (var member in type.GetMembers(flags))
+            {
+                Assert.DoesNotContain(
+                    forbidden,
+                    token => member.Name.Contains(token, StringComparison.OrdinalIgnoreCase));
+            }
+        }
 
-        var source = File.ReadAllText(Path.Combine(repoRoot!, "src", "CyberPDF.UI", "MainWindow.cs"));
-        Assert.DoesNotContain("WsExComposited", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("SetComposited", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("RunCompositedTransition", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("WmSetRedraw", source, StringComparison.Ordinal);
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-composited-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var store = new SettingsStore(tempDir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store);
+                var createParams = (CreateParams)typeof(Control)
+                    .GetProperty("CreateParams", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                Assert.Equal(0, createParams.ExStyle & 0x02000000);
+                Assert.NotEqual(0, createParams.Style & 0x02000000);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 
     [Theory]
@@ -219,22 +264,69 @@ public sealed class WindowRestoreAndAboutTests
     [Fact]
     public void MenuUpdateCheckRoutesThroughAboutDialogWithoutNativeMessageBox()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        string? repoRoot = null;
-        while (dir is not null)
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-update-routing-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var previousLanguage = Strings.Current;
+        var previousTheme = Theme.CurrentTheme;
+        var previousTint = Theme.CurrentTint;
+        try
         {
-            if (File.Exists(Path.Combine(dir.FullName, "CyberPDF.slnx")))
+            RunOnSta(() =>
             {
-                repoRoot = dir.FullName;
-                break;
-            }
-            dir = dir.Parent;
-        }
-        Assert.NotNull(repoRoot);
+                Strings.Current = Languages.English;
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                var store = new SettingsStore(tempDir);
+                var settings = store.Load();
+                settings.OnboardingCompleted = true;
+                settings.AutoCheckForUpdates = false;
+                settings.CloseBehavior = CloseBehaviors.Quit;
+                store.Save(settings);
 
-        var updatesSource = File.ReadAllText(Path.Combine(repoRoot!, "src", "CyberPDF.UI", "MainWindow.Updates.cs"));
-        Assert.Contains("ShowAboutDialog(autoCheckUpdates: true)", updatesSource, StringComparison.Ordinal);
-        Assert.DoesNotContain("MessageBox.Show", updatesSource, StringComparison.Ordinal);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(900, 600),
+                };
+                window.Show();
+                Application.DoEvents();
+
+                AboutDialog? opened = null;
+                var openedWithSuiteChrome = false;
+                using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+                timer.Tick += (_, _) =>
+                {
+                    if (opened is not null)
+                    {
+                        return;
+                    }
+                    opened = Application.OpenForms.OfType<AboutDialog>().FirstOrDefault();
+                    if (opened is not null)
+                    {
+                        openedWithSuiteChrome = opened.AutoScaleMode == AutoScaleMode.None
+                            && opened.FormBorderStyle == FormBorderStyle.None;
+                        opened.Close();
+                    }
+                };
+                timer.Start();
+                var checkUpdates = window.BuildMoreHelpItems()
+                    .Single(item => item.Text == Strings.Get("TrayCheckUpdates"));
+                Assert.NotNull(checkUpdates.Action);
+                checkUpdates.Action!.Invoke();
+                timer.Stop();
+
+                Assert.NotNull(opened);
+                Assert.True(openedWithSuiteChrome);
+                window.Close();
+            });
+        }
+        finally
+        {
+            Strings.Current = previousLanguage;
+            Theme.Apply(previousTheme, previousTint);
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 
     [Fact]

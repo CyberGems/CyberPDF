@@ -421,5 +421,12 @@
   "ExtractPresetAll": "Tutte",
   "ExtractPresetInvert": "Inverti",
   "ZoomSlider": "Cursore dello zoom",
-  "ZoomCustom": "Zoom personalizzato..."
+  "ZoomCustom": "Zoom personalizzato...",
+  "ShortcutsPreviousTab": "Scheda aperta precedente",
+  "ShortcutsFullscreen": "Attiva/disattiva schermo intero",
+  "ShortcutsZoomWheel": "Zoom con la rotellina del mouse",
+  "ShortcutsScrollHorizontal": "Scorri orizzontalmente",
+  "ShortcutsSearchFieldNavigate": "Corrispondenza successiva o precedente nel campo di ricerca",
+  "SaveAsSameFile": "Quel file è già il documento aperto.",
+  "AboutEditScope": "Annulla e Ripeti si applicano alle modifiche di pagina. Evidenziazioni e segnalibri vengono salvati subito."
 }

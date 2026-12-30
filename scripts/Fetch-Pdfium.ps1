@@ -21,7 +21,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('win-x64', 'win-x86', 'win-arm64')]
+    [ValidateSet('win-x64')]
     [string]$Architecture = 'win-x64',
 
     [switch]$Force
@@ -43,15 +43,22 @@ if (-not (Test-Path $versionFile)) {
 if ($PdfiumHashes.Keys -notcontains $Architecture) {
     throw "Architecture '$Architecture' has no pinned archive yet. Add its SHA-256 to native/pdfium/pdfium-version.ps1 first."
 }
+if ($PdfiumDllHashes.Keys -notcontains $Architecture) {
+    throw "Architecture '$Architecture' has no pinned pdfium.dll hash yet. Add it to native/pdfium/pdfium-version.ps1 first."
+}
 
 $expectedHash = $PdfiumHashes[$Architecture]
+$expectedDllHash = $PdfiumDllHashes[$Architecture]
 $encodedVersion = $PdfiumVersion.Replace('/', '%2F')
 $archiveName = "pdfium-$Architecture.tgz"
 $url = "https://github.com/bblanchon/pdfium-binaries/releases/download/$encodedVersion/$archiveName"
 
 if ((Test-Path $dllPath) -and -not $Force) {
-    $existing = Get-FileHash -Path $dllPath -Algorithm SHA256
-    Write-Host "PDFium already present ($Architecture, $($existing.Hash.Substring(0, 12))...)." -ForegroundColor DarkGray
+    $existingHash = (Get-FileHash -Path $dllPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($existingHash -ne $expectedDllHash) {
+        throw "pdfium.dll checksum mismatch.`n  expected: $expectedDllHash`n  actual:   $existingHash`nDelete or replace native/pdfium/bin/pdfium.dll, or rerun with -Force to download a fresh copy."
+    }
+    Write-Host "PDFium already present ($Architecture, $($existingHash.Substring(0, 12))..., verified)." -ForegroundColor DarkGray
     Write-Host 'Use -Force to re-download.' -ForegroundColor DarkGray
     return
 }
@@ -87,7 +94,15 @@ try {
     if (-not $extractedDll) {
         throw 'pdfium.dll was not found in the downloaded archive.'
     }
+    $extractedHash = (Get-FileHash -Path $extractedDll.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($extractedHash -ne $expectedDllHash) {
+        throw "Extracted pdfium.dll checksum mismatch.`n  expected: $expectedDllHash`n  actual:   $extractedHash"
+    }
     Copy-Item -Path $extractedDll.FullName -Destination $dllPath -Force
+    $copiedHash = (Get-FileHash -Path $dllPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($copiedHash -ne $expectedDllHash) {
+        throw "Installed pdfium.dll checksum mismatch after copy.`n  expected: $expectedDllHash`n  actual:   $copiedHash"
+    }
 
     # Headers are kept next to the DLL so the interop signatures can be checked
     # against the exact build in use instead of a remembered version.

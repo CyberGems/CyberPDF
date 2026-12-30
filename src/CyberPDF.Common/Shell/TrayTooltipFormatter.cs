@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace CyberPDF.Common.Shell;
 
 /// <summary>
@@ -24,6 +26,24 @@ public static class TrayTooltipFormatter
             return full;
         }
 
-        return string.Concat(full.AsSpan(0, MaxLength - 1), "…");
+        // Truncate on rune boundaries: cutting by UTF-16 code units can split
+        // a surrogate pair and leave a broken glyph in the tooltip. One unit
+        // is reserved for the ellipsis, and the result still fits MaxLength
+        // UTF-16 units.
+        var builder = new StringBuilder(MaxLength);
+        var budget = MaxLength - 1;
+        var units = 0;
+        foreach (var rune in full.EnumerateRunes())
+        {
+            var length = rune.Utf16SequenceLength;
+            if (units + length > budget)
+            {
+                break;
+            }
+            builder.Append(rune.ToString());
+            units += length;
+        }
+        builder.Append('…');
+        return builder.ToString();
     }
 }

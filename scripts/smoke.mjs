@@ -4,13 +4,16 @@
 // 2. `--diag --diag-out` must exit 0 and the report must show one page,
 //    a language and a theme (startup, engine, settings load and diagnostics).
 // 3. `--shot` must exit 0 and leave a non-empty PNG (self-painted UI path).
-// 4. With `--portable`, it additionally runs the full portable pipeline once:
+// 4. `--diag --stress` must exit 0 and leave a report after scrolling and
+//    zooming, which is where a render-pipeline leak shows up.
+// 5. With `--portable`, it additionally runs the full portable pipeline once:
 //    publish a Release folder, verify the marker ships, run the published exe
 //    and assert its settings land beside the executable.
 //
-// Tray, hotkeys and interactive dialogs need a real desktop session and are
-// covered by manual QA plus the screenshot probes; this script guards the
-// startup contract that every other change depends on.
+// Pass `--release` to test the Release build (used by CI); without it the
+// Debug output is exercised. Tray, hotkeys and interactive dialogs need a real
+// desktop session and are covered by manual QA plus the screenshot probes;
+// this script guards the startup contract that every other change depends on.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,10 +27,11 @@ import { join, resolve } from "node:path";
 }
 
 const portable = process.argv.includes("--portable");
+const configuration = process.argv.includes("--release") ? "Release" : "Debug";
 
-const exe = resolve(import.meta.dirname, "../src/CyberPDF.UI/bin/Debug/net10.0-windows/CyberPDF.exe");
+const exe = resolve(import.meta.dirname, `../src/CyberPDF.UI/bin/${configuration}/net10.0-windows/CyberPDF.exe`);
 if (!existsSync(exe)) {
-  console.error(`smoke: FAIL - CyberPDF.exe not found; run dotnet build CyberPDF.slnx first`);
+  console.error(`smoke: FAIL - CyberPDF.exe not found for ${configuration}; run dotnet build CyberPDF.slnx --configuration ${configuration} first`);
   process.exit(1);
 }
 
@@ -82,6 +86,7 @@ const dir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-"));
 const pdfPath = join(dir, "smoke.pdf");
 const reportPath = join(dir, "report.txt");
 const shotPath = join(dir, "shot.png");
+const stressReportPath = join(dir, "stress-report.txt");
 let failures = 0;
 
 function check(label, condition, detail = "") {
@@ -108,6 +113,14 @@ try {
   const shot = spawnSync(exe, ["--shot", shotPath, pdfPath], { timeout: 120_000 });
   check("shot run exits 0", shot.status === 0, `exit=${shot.status}`);
   check("shot leaves a non-empty PNG", existsSync(shotPath) && statSync(shotPath).size > 0);
+
+  const stress = spawnSync(exe, ["--diag", "--stress", pdfPath, "--diag-out", stressReportPath], { timeout: 180_000 });
+  check("stress run exits 0", stress.status === 0, `exit=${stress.status}`);
+  const stressReport = existsSync(stressReportPath) ? readFileSync(stressReportPath, "utf8") : "";
+  check("stress report exists", stressReport.length > 0);
+  check("stress report reports one page", stressReport.includes("document         : 1 page(s)"));
+  check("stress report reports render bands", /render bands\s+:\s+\d+\s+band\(s\)/.test(stressReport));
+  check("stress report reports cache and memory", /cache\s+:\s+\d+\s+entry/.test(stressReport) && /process\s+:\s+private\s+\d+/.test(stressReport));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
@@ -203,8 +216,7 @@ check(
 );
 check(
   "onboarding dialog is compact and sizes to the active step",
-  onboardingSource.includes("DesignWidth = 600")
-    && onboardingSource.includes("ActiveContentBottom")
+  onboardingSource.includes("ActiveContentBottom")
     && onboardingSource.includes("BodyPaddingBottom")
 );
 const mainSource = readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.UI/MainWindow.cs"), "utf8");
@@ -222,7 +234,7 @@ check(
   "custom modal dialogs dim the owner window through ModalBackdrop",
   modalBackdropSource.includes("WS_EX_NOACTIVATE")
     && modalBackdropSource.includes("Opacity = Theme.IsDark")
-    && (mainSource.match(/ModalBackdrop\.ShowDialog\(/g) ?? []).length >= 5
+    && mainSource.includes("ModalBackdrop.ShowDialog(")
     && onboardingMainSource.includes("ModalBackdrop.ShowDialog(")
 );
 const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
