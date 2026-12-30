@@ -66,6 +66,9 @@ jobs:
         shell: pwsh
         run: ./scripts/check-i18n.ps1
 
+      - name: Validate release summary
+        run: node .github/scripts/validate-release-summary.mjs
+
   # Kept out of the Test job on purpose: this one launches the real window and
   # drives it with UI Automation, so it needs the Windows desktop session and
   # the app's single-instance mutex to itself.
@@ -253,6 +256,9 @@ jobs:
           if ($changelog -notmatch ("(?m)^## \[" + [regex]::Escape($bare) + "\]")) {
             throw "CHANGELOG.md has no section for version $bare."
           }
+
+      - name: Validate release summary
+        run: node .github/scripts/validate-release-summary.mjs
 
       - name: Restore PDFium
         shell: pwsh
