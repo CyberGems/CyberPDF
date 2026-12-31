@@ -736,6 +736,11 @@ internal sealed class TrayPinAnimationPanel : Panel
         g.ScaleTransform(tileScale, tileScale);
         g.TranslateTransform(-cx, -cy);
 
+        // No tile or accent glow behind the dragged icon: it read as a badge
+        // that fought with the icon itself (same fix as the CyberSnap tip).
+        glowAlpha = 0f;
+        chromeAlpha = 0f;
+
         if (glowAlpha > 0.02f)
         {
             var haloRect = Rectangle.Round(new RectangleF(posX - S(2), posY + S(2), tileSize + S(4), tileSize + S(4)));
