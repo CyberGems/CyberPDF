@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using CyberPDF.Common.I18n;
 using CyberPDF.Common.Settings;
+using CyberPDF.Common.Shell;
 using CyberPDF.Core.Documents;
 using CyberPDF.Core.Rendering;
 using CyberPDF.Core.Search;
@@ -209,7 +210,7 @@ public sealed partial class MainWindow : Form
 
         SuspendLayout();
 
-        Text = Strings.Get("AppTitle");
+        SyncTaskbarTitle();
 
         // The layout is authored at 96 DPI and WinForms scales every bound and
         // the base font from there. Without this, a 144 DPI monitor (150%)
@@ -1900,6 +1901,8 @@ public sealed partial class MainWindow : Form
                 FilePath = path,
                 LayoutMode = _viewer.LayoutMode,
                 DarkPageMode = _viewer.DarkPageMode,
+                IsUnsavedMerge = isPendingUnsavedMerge,
+                DisplayTitle = isPendingUnsavedMerge ? Strings.Get("MergedDocumentTitle") : null,
             };
         }
         else
@@ -1950,10 +1953,7 @@ public sealed partial class MainWindow : Form
             _engine.CloseDocument(previousToClose);
         }
 
-        var activeDisplayName = isPendingUnsavedMerge
-            ? Strings.Get("MergedDocumentTitle")
-            : Path.GetFileName(path);
-        Text = $"{activeDisplayName} — {Strings.Get("AppTitle")}";
+        SyncTaskbarTitle();
         InvalidateTitleBar();
         if (!isPendingUnsavedMerge)
         {
@@ -2151,7 +2151,7 @@ public sealed partial class MainWindow : Form
             _sidePanel.Visible = false;
         }
 
-        Text = $"{target.DisplayTitle ?? Path.GetFileName(target.FilePath)} — {Strings.Get("AppTitle")}";
+        SyncTaskbarTitle();
         if (target.PendingAnnotations is { } pendingAnnotations)
         {
             _currentAnnotations = pendingAnnotations;
@@ -2199,7 +2199,7 @@ public sealed partial class MainWindow : Form
         _hScrollBar.Visible = false;
         _welcomeView.SetRecentFiles(_settings.RecentFiles);
         _welcomeView.Visible = true;
-        Text = $"{Strings.Get("NewTabTitle")} — {Strings.Get("AppTitle")}";
+        SyncTaskbarTitle();
         SyncTabStrip();
         UpdateCommandStates();
         UpdateStatus();
@@ -2275,7 +2275,7 @@ public sealed partial class MainWindow : Form
             _welcomeView.Visible = true;
             _sidePanel.SetDocument(null);
             _sidePanel.Visible = false;
-            Text = Strings.Get("AppTitle");
+            SyncTaskbarTitle();
             SyncTabStrip();
             SyncScrollBar();
             UpdateCommandStates();
@@ -4632,6 +4632,7 @@ public sealed partial class MainWindow : Form
 
         _engine.CloseDocument(oldDoc);
         SaveCurrentSessionToMemory();
+        SyncTaskbarTitle();
         SyncTabStrip();
         SyncScrollBar();
         UpdateCommandStates();
@@ -4876,6 +4877,7 @@ public sealed partial class MainWindow : Form
                     OpenDocument(dialog.FileName, forceReload: true);
                 }
             }
+            SyncTaskbarTitle();
 
             var savedStatus = Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName));
             UpdateStatus(savedStatus);
@@ -5319,7 +5321,7 @@ public sealed partial class MainWindow : Form
         if (_showingStartTab)
         {
             // The start tab caption and tooltip are cached in the tab strip.
-            Text = $"{Strings.Get("NewTabTitle")} — {Strings.Get("AppTitle")}";
+            SyncTaskbarTitle();
             SyncTabStrip();
         }
         _updateNotice?.RefreshLanguage();
@@ -5706,6 +5708,29 @@ public sealed partial class MainWindow : Form
         WindowState = targetMaximized
             ? FormWindowState.Maximized
             : FormWindowState.Normal;
+    }
+
+    /// <summary>
+    /// Keeps the Windows taskbar title aligned with the suite convention:
+    /// <c>CyberPDF</c> with no context, otherwise <c>CyberPDF · &lt;context&gt;</c>
+    /// with a trailing <c>*</c> only when the active document has unsaved changes.
+    /// </summary>
+    private void SyncTaskbarTitle()
+    {
+        if (_showingStartTab)
+        {
+            Text = TaskbarTitleFormatter.Format(Strings.Get("NewTabTitle"));
+            return;
+        }
+        if (_activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count)
+        {
+            var session = _sessions[_activeSessionIndex];
+            Text = TaskbarTitleFormatter.Format(
+                session.DisplayTitle ?? Path.GetFileName(session.FilePath),
+                session.IsUnsaved);
+            return;
+        }
+        Text = TaskbarTitleFormatter.Format(null);
     }
 
     /// <summary>
