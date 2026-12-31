@@ -203,6 +203,45 @@ internal sealed class TrayPinTipForm : Form
         Close();
     }
 
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTTRANSPARENT = -1;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST)
+        {
+            // Only the rounded card is interactive; clicks outside its shape pass through.
+            long packed = m.LParam.ToInt64();
+            var screenPoint = new Point(
+                unchecked((short)(packed & 0xFFFF)),
+                unchecked((short)((packed >> 16) & 0xFFFF)));
+            if (!IsOnCard(PointToClient(screenPoint)))
+            {
+                m.Result = (IntPtr)HTTRANSPARENT;
+                return;
+            }
+        }
+        base.WndProc(ref m);
+    }
+
+    private bool IsOnCard(Point p)
+    {
+        int w = ClientSize.Width;
+        int h = ClientSize.Height;
+        if (p.X < 0 || p.Y < 0 || p.X >= w || p.Y >= h) return false;
+        int r = (int)Math.Round(14 * _scale);
+        bool left = p.X < r;
+        bool right = p.X > w - 1 - r;
+        bool top = p.Y < r;
+        bool bottom = p.Y > h - 1 - r;
+        if (!(left || right) || !(top || bottom)) return true;
+        int cx = left ? r : w - 1 - r;
+        int cy = top ? r : h - 1 - r;
+        int dx = p.X - cx;
+        int dy = p.Y - cy;
+        return dx * dx + dy * dy <= r * r;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape)
