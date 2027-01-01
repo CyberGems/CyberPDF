@@ -262,6 +262,37 @@ public sealed class ToolbarAndChromePolishTests
     }
 
     [Fact]
+    public void SidePanelHandleHoverUsesASoftFillAcrossAllThemes()
+    {
+        RunOnSta(() =>
+        {
+            var previousTheme = Theme.CurrentTheme;
+            try
+            {
+                using var handle = new SidePanelHandle { Size = new Size(16, 96) };
+                handle.CreateControl();
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    handle.IsPanelOpen = false;
+                    handle.SetHoveredForTest(false);
+                    using var rest = new Bitmap(handle.Width, handle.Height);
+                    handle.DrawToBitmap(rest, handle.ClientRectangle);
+                    handle.SetHoveredForTest(true);
+                    using var hover = new Bitmap(handle.Width, handle.Height);
+                    handle.DrawToBitmap(hover, handle.ClientRectangle);
+                    Assert.NotEqual(rest.GetPixel(4, 20), hover.GetPixel(4, 20));
+                    Assert.NotEqual(rest.GetPixel(8, 78), hover.GetPixel(8, 78));
+                }
+            }
+            finally
+            {
+                Theme.Apply(previousTheme);
+            }
+        });
+    }
+
+    [Fact]
     public void OnboardingUsesSuiteToggleSwitchesAndRendersAllStepsAcrossAllThemes()
     {
         RunOnSta(() =>

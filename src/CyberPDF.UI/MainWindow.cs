@@ -4584,6 +4584,8 @@ public sealed partial class MainWindow : Form
         _sidePanel.ShowThumbnailContextMenuForTest(pageIndex);
     }
 
+    internal void SetSidePanelHandleHoverForTest(bool hovered) => _sidePanelHandle.SetHoveredForTest(hovered);
+
     internal void CaptureToolTipForTest(string path)
     {
         if (_toolTip is null)
