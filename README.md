@@ -137,7 +137,7 @@ Windows may warn the first time you run the installer because the app is not cod
 
 You start on the Start tab with your recent files. Open a PDF with `Ctrl+O`, drop it into the window, or pass a path on the command line. Pick Continuous, Single Page or Two Pages from the toolbar, then use the side panel for thumbnails, bookmarks and the document outline.
 
-Highlights and bookmarks are stored locally per document, so no account is needed. Protected PDFs ask for a password in a themed prompt, and the last page, zoom and rotation come back when you reopen a document.
+Highlights and bookmarks are stored locally per document, so no account is needed. They stay in CyberPDF's local annotations store on this PC: **Save document as...** creates a byte-exact copy of the PDF and keeps the annotations for that copy inside CyberPDF, but they are not embedded in the file and other PDF readers will not show them. Protected PDFs ask for a password in a themed prompt, and the last page, zoom and rotation come back when you reopen a document.
 
 For the full walkthrough, see [How Do You Use CyberPDF?](https://github.com/CyberGems/CyberPDF/wiki/How-Do-You-Use).
 

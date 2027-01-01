@@ -439,5 +439,7 @@
   "AnnotationCorruptFileKept": "Die unlesbare Anmerkungsdatei wurde als {0} aufbewahrt.",
   "AnnotationSaveErrorTitle": "Anmerkungen nicht gespeichert",
   "AnnotationSaveFailedRecovery": "Deine Markierungen und Lesezeichen konnten nicht gespeichert werden. Eine Wiederherstellungskopie wurde nach {0} geschrieben. CyberPDF versucht es bei deiner nächsten Änderung erneut.",
-  "AnnotationSaveFailedNoRecovery": "Deine Markierungen und Lesezeichen konnten nicht gespeichert werden, und es konnte auch keine Wiederherstellungskopie geschrieben werden. Sie bleiben in diesem Fenster, bis du CyberPDF schließt."
+  "AnnotationSaveFailedNoRecovery": "Deine Markierungen und Lesezeichen konnten nicht gespeichert werden, und es konnte auch keine Wiederherstellungskopie geschrieben werden. Sie bleiben in diesem Fenster, bis du CyberPDF schließt.",
+  "SaveAsAnnotationsLocalStatus": "Gespeichert als {0}. Markierungen und Lesezeichen bleiben im lokalen Speicher von CyberPDF und werden nicht in die PDF geschrieben.",
+  "SaveAsAnnotationsLocalHud": "Kopie gespeichert · Anmerkungen bleiben in CyberPDF"
 }

@@ -439,5 +439,7 @@
   "AnnotationCorruptFileKept": "Il file di annotazioni illeggibile è stato conservato come {0}.",
   "AnnotationSaveErrorTitle": "Annotazioni non salvate",
   "AnnotationSaveFailedRecovery": "Non è stato possibile salvare evidenziazioni e segnalibri. Una copia di recupero è stata scritta in {0}. CyberPDF riproverà alla prossima modifica.",
-  "AnnotationSaveFailedNoRecovery": "Non è stato possibile salvare evidenziazioni e segnalibri e non è stato possibile scrivere una copia di recupero. Restano in questa finestra finché non chiudi CyberPDF."
+  "AnnotationSaveFailedNoRecovery": "Non è stato possibile salvare evidenziazioni e segnalibri e non è stato possibile scrivere una copia di recupero. Restano in questa finestra finché non chiudi CyberPDF.",
+  "SaveAsAnnotationsLocalStatus": "Salvato come {0}. Evidenziazioni e segnalibri restano nell'archivio locale di CyberPDF e non vengono scritti nel PDF.",
+  "SaveAsAnnotationsLocalHud": "Copia salvata · le annotazioni restano in CyberPDF"
 }
