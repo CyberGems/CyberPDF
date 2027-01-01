@@ -151,22 +151,88 @@ public sealed class AnnotationStoreTests : IDisposable
     }
 
     [Fact]
-    public void Save_WhenTargetLocked_DoesNotThrowAndLeavesNoTemp()
+    public void Save_WhenTargetLocked_ReportsFailureWritesRecoveryAndHealsLater()
     {
         var store = new AnnotationStore(_filePath);
         File.WriteAllText(_filePath, "{}");
         var collection = new AnnotationSet();
         var entry = new DocumentAnnotations();
         entry.Bookmarks.Add(new PersonalBookmark { PageIndex = 0, Label = "Page 1" });
-        AnnotationStore.SetForDocument(collection, Path.Combine(_tempDir, "a.pdf"), entry);
+        var docPath = Path.Combine(_tempDir, "a.pdf");
+        AnnotationStore.SetForDocument(collection, docPath, entry);
 
+        AnnotationSaveResult result;
         using (File.Open(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            store.Save(collection);
+            result = store.Save(collection);
         }
+
+        Assert.False(result.Succeeded);
+        Assert.NotNull(result.Error);
+        Assert.Equal(store.RecoveryPath, result.RecoveryPath);
+        Assert.True(File.Exists(store.RecoveryPath));
 
         // The original file stays intact and no temp write leaked.
         Assert.Equal("{}", File.ReadAllText(_filePath));
         Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+
+        var loaded = store.LoadWithStatus();
+        Assert.True(loaded.RecoveredFromBackup);
+        var recovered = AnnotationStore.GetForDocument(loaded.Set, docPath);
+        Assert.Equal("Page 1", Assert.Single(recovered.Bookmarks).Label);
+
+        // A later successful save promotes the recovered data and removes the fallback.
+        var heal = store.Save(loaded.Set);
+        Assert.True(heal.Succeeded);
+        Assert.False(File.Exists(store.RecoveryPath));
+        Assert.False(store.LoadWithStatus().RecoveredFromBackup);
+    }
+
+    [Fact]
+    public void Load_WhenMainFileCorrupt_PreservesOriginalAndReportsFailure()
+    {
+        var store = new AnnotationStore(_filePath);
+        File.WriteAllText(_filePath, "{ broken annotations ");
+
+        var loaded = store.LoadWithStatus();
+
+        Assert.True(loaded.MainFileUnreadable);
+        Assert.NotNull(loaded.CorruptBackupPath);
+        Assert.True(File.Exists(loaded.CorruptBackupPath));
+        Assert.Equal("{ broken annotations ", File.ReadAllText(loaded.CorruptBackupPath));
+        Assert.Empty(loaded.Set.Documents);
+    }
+
+    [Fact]
+    public void Load_WhenMainCorruptAndRecoveryExists_RestoresRecoveryAndKeepsCorruptCopy()
+    {
+        var store = new AnnotationStore(_filePath);
+        var docPath = Path.Combine(_tempDir, "recover.pdf");
+        var collection = new AnnotationSet();
+        var entry = new DocumentAnnotations();
+        entry.Highlights.Add(new TextHighlight
+        {
+            Id = "hl",
+            PageIndex = 1,
+            Start = 0,
+            Length = 4,
+            Snippet = "keep",
+        });
+        AnnotationStore.SetForDocument(collection, docPath, entry);
+        File.WriteAllText(_filePath, "not json");
+        using (File.Open(_filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var failed = store.Save(collection);
+            Assert.False(failed.Succeeded);
+            Assert.NotNull(failed.RecoveryPath);
+        }
+
+        var loaded = store.LoadWithStatus();
+
+        Assert.True(loaded.RecoveredFromBackup);
+        Assert.True(loaded.MainFileUnreadable);
+        Assert.NotNull(loaded.CorruptBackupPath);
+        Assert.True(File.Exists(loaded.CorruptBackupPath));
+        Assert.Single(AnnotationStore.GetForDocument(loaded.Set, docPath).Highlights);
     }
 }

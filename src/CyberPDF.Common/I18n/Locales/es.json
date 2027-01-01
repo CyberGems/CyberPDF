@@ -432,5 +432,12 @@
   "ShortcutsScrollHorizontal": "Desplazarse horizontalmente",
   "ShortcutsSearchFieldNavigate": "Siguiente o anterior coincidencia en el campo de búsqueda",
   "SaveAsSameFile": "Ese archivo ya es el documento abierto.",
-  "AboutEditScope": "Deshacer y Rehacer se aplican a las ediciones de páginas. Los resaltados y marcadores se guardan al instante."
+  "AboutEditScope": "Deshacer y Rehacer se aplican a las ediciones de páginas. Los resaltados y marcadores se guardan al instante.",
+  "AnnotationNoticeTitle": "Anotaciones",
+  "AnnotationLoadFailed": "No se pudieron leer tus anotaciones guardadas.",
+  "AnnotationRecoveryLoaded": "CyberPDF restauró tus anotaciones desde la copia de recuperación.",
+  "AnnotationCorruptFileKept": "El archivo de anotaciones ilegible se conservó como {0}.",
+  "AnnotationSaveErrorTitle": "No se guardaron las anotaciones",
+  "AnnotationSaveFailedRecovery": "No se pudieron guardar tus resaltados y marcadores. Se escribió una copia de recuperación en {0}. CyberPDF lo reintentará en tu próximo cambio.",
+  "AnnotationSaveFailedNoRecovery": "No se pudieron guardar tus resaltados y marcadores y tampoco se pudo escribir una copia de recuperación. Siguen en esta ventana hasta que cierres CyberPDF."
 }

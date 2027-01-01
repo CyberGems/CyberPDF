@@ -29,6 +29,9 @@ public sealed partial class MainWindow : Form
     private readonly SettingsStore _store;
     private readonly AnnotationStore _annotationStore = new();
     private readonly AnnotationSet _annotations;
+    private AnnotationLoadResult? _pendingAnnotationLoadWarning;
+    private bool _annotationSaveFailurePending;
+    private bool _annotationSaveFailureReported;
     private DocumentAnnotations _currentAnnotations = new();
 
     private readonly BufferedPanel _titleBar = new();
@@ -193,7 +196,20 @@ public sealed partial class MainWindow : Form
         _engine = engine;
         _settings = settings;
         _store = store;
-        _annotations = _annotationStore.Load();
+        var annotationLoad = _annotationStore.LoadWithStatus();
+        _annotations = annotationLoad.Set;
+        if (annotationLoad.RecoveredFromBackup
+            || annotationLoad.CorruptBackupPath is not null
+            || annotationLoad.MainFileUnreadable)
+        {
+            _pendingAnnotationLoadWarning = annotationLoad;
+        }
+        if (annotationLoad.RecoveredFromBackup)
+        {
+            // Promote the recovered copy back to annotations.json when the
+            // filesystem allows it; the recovery file stays until then.
+            _annotationStore.Save(_annotations);
+        }
         _viewer = new PageViewer(engine);
         _sidePanel = new SidePanel(engine);
         _pageJumpHost = new InlineFieldHost(_pageJumpField);
@@ -3084,8 +3100,77 @@ public sealed partial class MainWindow : Form
         AnnotationStore.SetForDocument(_annotations, _documentPath, _currentAnnotations);
         if (!_suppressPersistenceOnClose)
         {
-            _annotationStore.Save(_annotations);
+            SaveAnnotationsWithFeedback();
         }
+    }
+
+    private void SaveAnnotationsWithFeedback(bool forceFailureFeedback = false)
+    {
+        var result = _annotationStore.Save(_annotations);
+        ReportAnnotationSaveResult(result, forceFailureFeedback);
+    }
+
+    private void ReportAnnotationSaveResult(AnnotationSaveResult result, bool forceFailureFeedback = false)
+    {
+        if (result.Succeeded)
+        {
+            _annotationSaveFailurePending = false;
+            _annotationSaveFailureReported = false;
+            return;
+        }
+
+        _annotationSaveFailurePending = true;
+        Core.Diagnostics.AppLog.Warn(
+            $"Annotation save failed: {result.Error?.Message ?? "unknown error"}; recovery={(result.RecoveryPath ?? "none")}");
+        if (_annotationSaveFailureReported && !forceFailureFeedback)
+        {
+            return;
+        }
+        _annotationSaveFailureReported = true;
+        var message = result.RecoveryPath is null
+            ? Strings.Get("AnnotationSaveFailedNoRecovery")
+            : Strings.Format("AnnotationSaveFailedRecovery", result.RecoveryPath);
+        ThemedMessageBox.Show(
+            this,
+            message,
+            Strings.Get("AnnotationSaveErrorTitle"),
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
+    }
+
+    private void ShowPendingAnnotationLoadWarning()
+    {
+        var load = _pendingAnnotationLoadWarning;
+        if (load is null)
+        {
+            return;
+        }
+        _pendingAnnotationLoadWarning = null;
+
+        var lines = new List<string>();
+        if (load.RecoveredFromBackup)
+        {
+            lines.Add(Strings.Get("AnnotationRecoveryLoaded"));
+        }
+        if (load.CorruptBackupPath is not null)
+        {
+            lines.Add(Strings.Format("AnnotationCorruptFileKept", load.CorruptBackupPath));
+        }
+        else if (load.MainFileUnreadable && !load.RecoveredFromBackup)
+        {
+            lines.Add(Strings.Get("AnnotationLoadFailed"));
+        }
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        ThemedMessageBox.Show(
+            this,
+            string.Join(Environment.NewLine + Environment.NewLine, lines),
+            Strings.Get("AnnotationNoticeTitle"),
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
     }
 
     private bool IsCurrentPageBookmarked()
@@ -4854,7 +4939,7 @@ public sealed partial class MainWindow : Form
                 AnnotationStore.SetForDocument(_annotations, dialog.FileName, copy);
                 if (!_suppressPersistenceOnClose)
                 {
-                    _annotationStore.Save(_annotations);
+                    SaveAnnotationsWithFeedback();
                 }
             }
 
@@ -6266,6 +6351,16 @@ public sealed partial class MainWindow : Form
         base.OnShown(e);
         ScheduleDiagnosticsDump();
         ScheduleStartupUpdateCheck();
+        if (_pendingAnnotationLoadWarning is not null)
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                {
+                    ShowPendingAnnotationLoadWarning();
+                }
+            });
+        }
     }
 
     /// <summary>
@@ -6982,6 +7077,11 @@ public sealed partial class MainWindow : Form
 
         if (!_suppressPersistenceOnClose)
         {
+            if (_annotationSaveFailurePending)
+            {
+                // One last attempt before the process drops the in-memory copy.
+                SaveAnnotationsWithFeedback(forceFailureFeedback: true);
+            }
             SaveViewState();
             PersistWindowBounds();
             PersistSession();
