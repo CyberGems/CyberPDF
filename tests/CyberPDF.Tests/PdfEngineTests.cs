@@ -134,6 +134,48 @@ public sealed class PdfEngineTests : IDisposable
     }
 
     [Fact]
+    public void Render_WithCacheDisabledReturnsSoleOwnershipAndSkipsCache()
+    {
+        var document = OpenDoc(WriteDoc(pages: 1)).Document!;
+
+        RenderResult result = default;
+        Exception? failure = null;
+        var done = new ManualResetEventSlim(false);
+        var queued = _engine.Render(
+            document,
+            pageIndex: 0,
+            120,
+            80,
+            rotation: 0,
+            onSuccess: rendered =>
+            {
+                result = rendered;
+                done.Set();
+            },
+            onError: error =>
+            {
+                failure = error;
+                done.Set();
+            },
+            cache: false);
+        Assert.True(queued, "engine request was not queued");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "engine callback timed out");
+        Assert.Null(failure);
+        Assert.True(result.CallerOwns);
+        Assert.Equal(0, _engine.Cache.Count);
+        Assert.Equal(0, _engine.Cache.CurrentBytes);
+
+        // No cache reference exists, so the caller can detach the pixels
+        // without copying and dispose the page wrapper independently.
+        var bitmap = result.Page.TakeBitmap();
+        result.Page.Dispose();
+        Assert.True(result.Page.IsDisposed);
+        Assert.Equal(120, bitmap.Width);
+        Assert.Equal(80, bitmap.Height);
+        bitmap.Dispose();
+    }
+
+    [Fact]
     public void Render_FailsForInvalidPage()
     {
         var document = OpenDoc(WriteDoc(pages: 2)).Document!;

@@ -239,6 +239,10 @@ public sealed class PdfPrintServiceTests : IDisposable
         // A4 is 595 x 842 pt; at 2 px/pt rotated 90 degrees the axes swap.
         Assert.Equal(1684, bitmap!.Width);
         Assert.Equal(1190, bitmap.Height);
+        // Print rasters are one-off: they must not occupy the engine's page
+        // cache or evict the interactive tiles behind a long print job.
+        Assert.Equal(0, engine.Cache.Count);
+        Assert.Equal(0, engine.Cache.CurrentBytes);
         bitmap.Dispose();
         engine.CloseDocument(document!);
     }

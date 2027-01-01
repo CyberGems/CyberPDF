@@ -63,6 +63,21 @@ public sealed class RenderedPage : IDisposable
     public Bitmap Bitmap => _bitmap ?? throw new ObjectDisposedException(nameof(RenderedPage));
 
     /// <summary>
+    /// Transfers the owned pixels out of this page without copying them. Only
+    /// valid while this page holds the sole remaining reference, as happens
+    /// for an uncached render; the caller then owns and disposes the bitmap.
+    /// </summary>
+    public Bitmap TakeBitmap()
+    {
+        if (Interlocked.CompareExchange(ref _refCount, 0, 1) != 1)
+        {
+            throw new InvalidOperationException("The bitmap cannot be detached while another owner holds a reference.");
+        }
+        return Interlocked.Exchange(ref _bitmap, null)
+            ?? throw new ObjectDisposedException(nameof(RenderedPage));
+    }
+
+    /// <summary>
     /// Renders a page, or one horizontal band of a page, straight into a new
     /// 32-bit bitmap. Must run on the PDFium thread.
     /// </summary>

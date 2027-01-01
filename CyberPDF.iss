@@ -132,6 +132,11 @@ Source: "publish-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; it behind duplicates the entry after the upgrade.
 Type: filesandordirs; Name: "{commonprograms}\{#AppName}"
 Type: filesandordirs; Name: "{userprograms}\{#AppName}"
+; The self-contained runtime carries a version-stamped mscordaccore file whose
+; name changes between .NET servicing bands. Inno only overwrites files with the
+; same name, so without this wildcard an upgrade leaves the old runtime file
+; behind even though the host now loads the new one.
+Type: files; Name: "{app}\mscordaccore_amd64_amd64_*.dll"
 
 [Icons]
 ; A single entry at the root of Programs, named exactly the product name. No
