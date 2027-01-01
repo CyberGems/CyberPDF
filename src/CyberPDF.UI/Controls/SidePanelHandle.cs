@@ -8,7 +8,8 @@ namespace CyberPDF.UI.Controls;
 /// Floating vertical edge tab modeled on CyberViewer's sidebar handle: hugs the
 /// left edge of the document viewer, keeps a fixed rounded-right silhouette in
 /// both open and closed states, flips its chevron to indicate direction, and
-/// reveals an accent edge rail highlight on hover or keyboard focus.
+/// uses the same soft hover fill as the draggable panel edge. Keyboard focus
+/// keeps the more visible accent border and edge rail for accessibility.
 /// </summary>
 public sealed class SidePanelHandle : Control
 {
@@ -97,6 +98,16 @@ public sealed class SidePanelHandle : Control
         }
     }
 
+    internal void SetHoveredForTest(bool hovered)
+    {
+        if (_hovered == hovered)
+        {
+            return;
+        }
+        _hovered = hovered;
+        Invalidate();
+    }
+
     protected override AccessibleObject CreateAccessibilityInstance()
         => new HandleAccessibleObject(this);
 
@@ -175,25 +186,38 @@ public sealed class SidePanelHandle : Control
             return;
         }
 
-        var active = _hovered || _pressed || (Focused && ShowFocusCues);
+        var focused = Focused && ShowFocusCues;
         var accent = Theme.CurrentTheme == AppTheme.Gray ? Theme.Text : Theme.Accent;
         var restFill = Theme.Blend(Theme.Canvas, Theme.Surface, 0.78);
-        var fill = _pressed
-            ? Theme.Pressed
-            : _hovered
-                ? Theme.Blend(Theme.Surface, Theme.Hover, 0.65)
-                : restFill;
-        var border = active ? accent : Theme.BorderStrong;
         var radius = Math.Min(S(CornerRadius), Math.Max(2, w - 2));
 
         var drawRect = new Rectangle(0, 0, w - 1, h - 1);
         using (var fillPath = BuildRightRoundedPath(new Rectangle(0, 0, w, h), radius))
-        using (var bg = new SolidBrush(fill))
         {
-            g.FillPath(bg, fillPath);
+            if (_pressed)
+            {
+                using var pressedBrush = new SolidBrush(Theme.Pressed);
+                g.FillPath(pressedBrush, fillPath);
+            }
+            else if (_hovered)
+            {
+                // Soft edge light echoing the splitter hover, with a gentle
+                // horizontal gradient instead of a loud outline.
+                using var hoverBrush = new LinearGradientBrush(
+                    new Point(0, 0),
+                    new Point(w, 0),
+                    Theme.Blend(Theme.Surface, Theme.Hover, 0.65),
+                    Theme.Hover);
+                g.FillPath(hoverBrush, fillPath);
+            }
+            else
+            {
+                using var restBrush = new SolidBrush(focused ? Theme.Blend(Theme.Surface, Theme.Hover, 0.5) : restFill);
+                g.FillPath(restBrush, fillPath);
+            }
         }
 
-        if (active)
+        if (focused)
         {
             // Subtle vertical accent rail echoing CyberViewer's #sidebar-edge-rail.
             var railW = Math.Max(2, S(2));
@@ -210,8 +234,13 @@ public sealed class SidePanelHandle : Control
             g.FillRectangle(railBrush, 0, 0, railW, h);
         }
 
+        var border = focused
+            ? accent
+            : _hovered
+                ? Theme.Blend(Theme.BorderStrong, Theme.TextMuted, 0.45)
+                : Theme.BorderStrong;
         using (var borderPath = BuildRightRoundedPath(drawRect, radius))
-        using (var pen = new Pen(border, 1f))
+        using (var pen = new Pen(border, focused ? 1.25f : 1f))
         {
             g.DrawPath(pen, borderPath);
         }
@@ -223,7 +252,8 @@ public sealed class SidePanelHandle : Control
             iconSize,
             iconSize);
         var chevron = _isPanelOpen ? IconKind.ChevronLeft : IconKind.ChevronRight;
-        Icons.Draw(g, chevron, iconRect, active ? accent : Theme.TextMuted, 1.55f);
+        var ink = focused ? accent : _hovered || _pressed ? Theme.Text : Theme.TextMuted;
+        Icons.Draw(g, chevron, iconRect, ink, 1.55f);
     }
 
     private sealed class HandleAccessibleObject : ControlAccessibleObject

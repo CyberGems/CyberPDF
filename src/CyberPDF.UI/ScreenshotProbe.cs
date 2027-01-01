@@ -79,6 +79,7 @@ internal static class ScreenshotProbe
         bool tooltipShot = false,
         bool extractDialog = false,
         bool exportAnnotationsDialog = false,
+        bool sidePanelHover = false,
         string? zoomBannerMode = null)
     {
         Theme.Apply(Theme.CurrentTheme);
@@ -613,7 +614,18 @@ internal static class ScreenshotProbe
             return;
         }
 
-        if (panelTab is int tab)
+        if (sidePanelHover)
+        {
+            window.ShowSidePanel(0);
+            for (var i = 0; i < 40 && window.SidePanelReadyCount == 0; i++)
+            {
+                await Task.Delay(100);
+            }
+            await Task.Delay(600);
+            window.SetSidePanelHandleHoverForTest(true);
+            await Task.Delay(250);
+        }
+        else if (panelTab is int tab)
         {
             // Opt into the side panel and give the thumbnails time to render.
             window.ShowSidePanel(tab);
