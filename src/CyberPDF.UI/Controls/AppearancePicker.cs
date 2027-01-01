@@ -40,16 +40,20 @@ internal sealed class PickerAccessibleObject : Control.ControlAccessibleObject
 /// </summary>
 internal static class PickerCardPainter
 {
-    public static void Paint(Graphics g, Rectangle bounds, int dividerY)
+    public static void Paint(Graphics g, Rectangle bounds, int dividerY, int? secondDividerY = null)
     {
         ThemePainter.PrepareHighQuality(g);
         var rect = new Rectangle(bounds.X, bounds.Y, Math.Max(1, bounds.Width - 1), Math.Max(1, bounds.Height - 1));
         ThemePainter.FillRounded(g, rect, 12, Theme.Surface);
         ThemePainter.DrawRounded(g, rect, 12, Theme.Border);
+        using var pen = new Pen(Theme.Border);
         if (dividerY > rect.Top && dividerY < rect.Bottom)
         {
-            using var pen = new Pen(Theme.Border);
             g.DrawLine(pen, rect.X + 16, dividerY, rect.Right - 16, dividerY);
+        }
+        if (secondDividerY is int second && second > rect.Top && second < rect.Bottom)
+        {
+            g.DrawLine(pen, rect.X + 16, second, rect.Right - 16, second);
         }
     }
 }
@@ -136,7 +140,7 @@ internal sealed class ThemeCard : Control
         var g = e.Graphics;
         ThemePainter.PrepareHighQuality(g);
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        var accent = Theme.AccentOf(CardTheme, Theme.CurrentTint);
+        var accent = Theme.AccentOf(CardTheme, Theme.CurrentTint, Theme.CurrentIntensity);
 
         var back = _active ? Theme.Pressed : (_hovered ? Theme.Hover : Theme.SurfaceAlt);
         ThemePainter.FillRounded(g, rect, 9, back);
@@ -417,7 +421,7 @@ internal sealed class TintSwatch : Control
             g.DrawEllipse(hoverPen, ring);
         }
 
-        using (var fill = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId)))
+        using (var fill = new SolidBrush(Theme.AccentOf(Theme.CurrentTheme, TintId, Theme.CurrentIntensity)))
         {
             g.FillEllipse(fill, dot);
         }

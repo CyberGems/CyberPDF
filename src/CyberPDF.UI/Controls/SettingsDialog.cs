@@ -46,6 +46,8 @@ public sealed class SettingsDialog : Form
     private readonly Action<Lang> _onLanguageChanged;
     private readonly Action _onSettingsSaved;
     private readonly Action? _onAboutRequested;
+    private readonly Action<int>? _onIntensityPreview;
+    private readonly Action<int>? _onIntensityChanged;
 
     private readonly BufferedPanel _header = new();
     private readonly Label _titleLabel = new();
@@ -79,6 +81,8 @@ public sealed class SettingsDialog : Form
     private readonly HashSet<Control> _cardSurfaceControls = [];
     private readonly List<ThemeCard> _themeCards = [];
     private readonly List<TintSwatch> _tintCards = [];
+    private readonly AppearanceIntensitySlider _intensitySlider = new();
+    private readonly Label _intensityValueLabel = new();
     private readonly List<OptionPillButton> _langButtons = [];
     private readonly List<OptionPillButton> _cacheButtons = [];
     private readonly OptionPillButton _defaultPdfBtn = new();
@@ -112,9 +116,11 @@ public sealed class SettingsDialog : Form
 
     private int _appearanceCardTop;
     private int _appearanceDividerY;
+    private int _appearanceSecondDividerY;
     private int _appearanceCardLeft;
     private int _appearanceCardWidth;
     private int _appearanceCardHeight;
+    private int _intensityDraft;
 
     private Font? _titleFont;
     private Font? _subtitleFont;
@@ -179,7 +185,9 @@ public sealed class SettingsDialog : Form
         Action<string> onTintChanged,
         Action<Lang> onLanguageChanged,
         Action onSettingsSaved,
-        Action? onAboutRequested = null)
+        Action? onAboutRequested = null,
+        Action<int>? onIntensityPreview = null,
+        Action<int>? onIntensityChanged = null)
     {
         _settings = settings;
         _onThemeChanged = onThemeChanged;
@@ -187,6 +195,9 @@ public sealed class SettingsDialog : Form
         _onLanguageChanged = onLanguageChanged;
         _onSettingsSaved = onSettingsSaved;
         _onAboutRequested = onAboutRequested;
+        _onIntensityPreview = onIntensityPreview;
+        _onIntensityChanged = onIntensityChanged;
+        _intensityDraft = AccentTints.NormalizeIntensity(settings.ColorIntensity);
 
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
@@ -397,6 +408,8 @@ public sealed class SettingsDialog : Form
         _searchStatusLabel.Font = _searchStatusFont;
         _searchEmptyLabel.Font = _searchEmptyFont;
         _defaultPdfHint.Font = _rowDescFont;
+        _intensityValueLabel.Font = _rowDescFont;
+        _intensitySlider.ScaleFactor = _scale;
 
         foreach (var nav in _navButtons)
         {
@@ -1114,12 +1127,13 @@ public sealed class SettingsDialog : Form
         const int x = BodyPaddingX;
         var y = AddSectionIntro(1, "SettingsNavAppearance", "SettingsNavAppearanceDesc", width);
 
-        // Card 1: Shared theme & accent tint picker painted via PickerCardPainter.
+        // Card 1: Shared theme, accent tint and accent intensity painted via PickerCardPainter.
         const int cardPad = 16;
         const int themeCardWidth = 172;
         const int themeGap = 14;
         const int swatchSize = 32;
         const int swatchGap = 12;
+        const int intensityRowHeight = 30;
         var themeCardHeight = ThemeCard.HeightFor(themeCardWidth);
         var themeCardsWidth = 3 * themeCardWidth + 2 * themeGap;
         var themeStartX = x + (width - themeCardsWidth) / 2;
@@ -1129,12 +1143,17 @@ public sealed class SettingsDialog : Form
         var tintTitleY = dividerY + 12;
         var tintDescY = tintTitleY + 21;
         var swatchY = tintDescY + 22 + 10;
-        var cardHeight = swatchY + swatchSize + cardPad - cardTop;
+        var secondDividerY = swatchY + swatchSize + 14;
+        var intensityTitleY = secondDividerY + 12;
+        var intensityDescY = intensityTitleY + 21;
+        var intensityRowY = intensityDescY + 22 + 8;
+        var cardHeight = intensityRowY + intensityRowHeight + cardPad - cardTop;
 
         _appearanceCardLeft = x;
         _appearanceCardWidth = width;
         _appearanceCardTop = cardTop;
         _appearanceDividerY = dividerY - cardTop;
+        _appearanceSecondDividerY = secondDividerY - cardTop;
         _appearanceCardHeight = cardHeight;
 
         var themeTitle = CreateLocalizedLabel("Theme", LabelTone.CardTitle, Theme.Surface, Theme.Text);
@@ -1168,6 +1187,44 @@ public sealed class SettingsDialog : Form
             AddToSection(swatch, 1, new Rectangle(swatchStartX + i * (swatchSize + swatchGap), swatchY, swatchSize, swatchSize), insideCard: true);
             _tintCards.Add(swatch);
         }
+
+        var intensityTitle = CreateLocalizedLabel("AccentIntensityLabel", LabelTone.CardTitle, Theme.Surface, Theme.Text);
+        var intensityDesc = CreateLocalizedLabel("AccentIntensityDesc", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(intensityTitle, 1, new Rectangle(x + cardPad, intensityTitleY, width - cardPad * 2, 21), insideCard: true);
+        AddToSection(intensityDesc, 1, new Rectangle(x + cardPad, intensityDescY, width - cardPad * 2, 22), insideCard: true);
+
+        const int softWidth = 58;
+        const int maxWidth = 70;
+        const int valueWidth = 44;
+        const int itemGap = 10;
+        var rowX = x + cardPad;
+        var rowRight = x + width - cardPad;
+        var valueX = rowRight - valueWidth;
+        var maxX = valueX - itemGap - maxWidth;
+        var sliderX = rowX + softWidth + itemGap;
+        var sliderWidth = Math.Max(80, maxX - itemGap - sliderX);
+
+        var softLabel = CreateLocalizedLabel("AccentIntensitySoft", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        var maxLabel = CreateLocalizedLabel("AccentIntensityMax", LabelTone.RowDesc, Theme.Surface, Theme.TextMuted);
+        AddToSection(softLabel, 1, new Rectangle(rowX, intensityRowY, softWidth, intensityRowHeight), insideCard: true);
+        AddToSection(maxLabel, 1, new Rectangle(maxX, intensityRowY, maxWidth, intensityRowHeight), insideCard: true);
+
+        _intensitySlider.BackColor = Theme.Surface;
+        _intensitySlider.Value = _intensityDraft;
+        _intensitySlider.ValueChanged += (_, _) => OnIntensitySliderPreview();
+        _intensitySlider.ValueCommitted += (_, _) => CommitIntensity();
+        _intensitySlider.PeekHoldStarted += (_, _) => ModalBackdrop.HoldPeek(this);
+        _intensitySlider.PeekHoldReleased += (_, _) => ModalBackdrop.ReleasePeek(this);
+        _intensitySlider.PeekHoldCanceled += (_, _) => ModalBackdrop.ReleasePeek(this, 0);
+        AddToSection(_intensitySlider, 1, new Rectangle(sliderX, intensityRowY, sliderWidth, intensityRowHeight), insideCard: true);
+
+        _intensityValueLabel.AutoSize = false;
+        _intensityValueLabel.UseMnemonic = false;
+        _intensityValueLabel.TextAlign = ContentAlignment.MiddleRight;
+        _intensityValueLabel.BackColor = Theme.Surface;
+        _intensityValueLabel.ForeColor = Theme.TextMuted;
+        _intensityValueLabel.Text = $"{_intensityDraft}%";
+        AddToSection(_intensityValueLabel, 1, new Rectangle(valueX, intensityRowY, valueWidth, intensityRowHeight), insideCard: true);
 
         _sectionContentHeights[1] = cardTop + cardHeight + BodyPaddingBottom;
     }
@@ -1638,7 +1695,11 @@ public sealed class SettingsDialog : Form
             if (_activeSection == 1 && _themeCards.Count > 0 && _tintCards.Count > 0)
             {
                 var cardRect = S(new Rectangle(_appearanceCardLeft, _appearanceCardTop, _appearanceCardWidth, _appearanceCardHeight));
-                PickerCardPainter.Paint(g, cardRect, cardRect.Top + S(_appearanceDividerY));
+                PickerCardPainter.Paint(
+                    g,
+                    cardRect,
+                    cardRect.Top + S(_appearanceDividerY),
+                    cardRect.Top + S(_appearanceSecondDividerY));
             }
 
             var radius = S(CardRadiusPx);
@@ -1930,6 +1991,43 @@ public sealed class SettingsDialog : Form
         RefreshContent();
     }
 
+    private void OnIntensitySliderPreview()
+    {
+        _intensityDraft = AccentTints.NormalizeIntensity(_intensitySlider.Value);
+        _intensityValueLabel.Text = $"{_intensityDraft}%";
+        ModalBackdrop.Peek(this);
+        if (_onIntensityPreview is not null)
+        {
+            _onIntensityPreview(_intensityDraft);
+        }
+        else
+        {
+            Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, _intensityDraft);
+        }
+        RefreshContent();
+    }
+
+    private void CommitIntensity()
+    {
+        var value = AccentTints.NormalizeIntensity(_intensitySlider.Value);
+        _intensityDraft = value;
+        if (_settings.ColorIntensity != value)
+        {
+            _settings.ColorIntensity = value;
+            if (_onIntensityChanged is not null)
+            {
+                _onIntensityChanged(value);
+            }
+            else
+            {
+                Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, value);
+                _onSettingsSaved();
+            }
+            MarkSaved();
+        }
+        RefreshContent();
+    }
+
     private void SelectLanguage(Lang lang)
     {
         _onLanguageChanged(lang);
@@ -2158,6 +2256,8 @@ public sealed class SettingsDialog : Form
             case "appearance.accentTint":
                 return _tintCards.FirstOrDefault(card => string.Equals(card.TintId, Theme.CurrentTint, StringComparison.Ordinal))
                     ?? _tintCards.FirstOrDefault();
+            case "appearance.accentIntensity":
+                return _intensitySlider;
             case "general.language":
                 return ActiveLanguageButton() ?? _langButtons.FirstOrDefault();
             case "performance.renderCache":
@@ -2346,6 +2446,14 @@ public sealed class SettingsDialog : Form
             tintCard.AccessibleName = label;
             tintCard.Invalidate();
         }
+        _intensitySlider.BackColor = Theme.Surface;
+        _intensitySlider.Value = _intensityDraft;
+        _intensitySlider.AccessibleName = Strings.Get("AccentIntensityLabel");
+        _intensitySlider.AccessibleDescription = Strings.Get("AccentIntensityDesc");
+        _intensitySlider.Invalidate();
+        _intensityValueLabel.Text = $"{_intensityDraft}%";
+        _intensityValueLabel.BackColor = Theme.Surface;
+        _intensityValueLabel.ForeColor = Theme.TextMuted;
         _toolTip.RefreshLocalization();
 
         for (var i = 0; i < _langButtons.Count && i < Languages.All.Count; i++)
@@ -2437,6 +2545,20 @@ public sealed class SettingsDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (_intensityDraft != _settings.ColorIntensity)
+        {
+            var value = AccentTints.NormalizeIntensity(_intensityDraft);
+            _settings.ColorIntensity = value;
+            if (_onIntensityChanged is not null)
+            {
+                _onIntensityChanged(value);
+            }
+            else
+            {
+                Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, value);
+                _onSettingsSaved();
+            }
+        }
         base.OnFormClosing(e);
     }
 

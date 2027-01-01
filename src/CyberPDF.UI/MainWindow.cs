@@ -5059,20 +5059,32 @@ public sealed partial class MainWindow : Form
             theme =>
             {
                 _settings.Theme = theme;
-                Theme.Apply(theme);
+                Theme.Apply(theme, _settings.AccentTint, _settings.ColorIntensity);
                 ApplyTheme();
                 _store.Save(_settings);
             },
             tint =>
             {
                 _settings.AccentTint = AccentTints.Normalize(tint);
-                Theme.ApplyTint(_settings.AccentTint);
+                Theme.Apply(_settings.Theme, _settings.AccentTint, _settings.ColorIntensity);
                 ApplyTheme();
                 _store.Save(_settings);
             },
             lang => ApplyLanguage(lang),
             () => _store.Save(_settings),
-            () => ShowAboutDialog());
+            () => ShowAboutDialog(),
+            intensity =>
+            {
+                Theme.Apply(_settings.Theme, _settings.AccentTint, intensity);
+                ApplyTheme();
+            },
+            intensity =>
+            {
+                _settings.ColorIntensity = AccentTints.NormalizeIntensity(intensity);
+                Theme.Apply(_settings.Theme, _settings.AccentTint, _settings.ColorIntensity);
+                ApplyTheme();
+                _store.Save(_settings);
+            });
         ModalBackdrop.ShowDialog(this, dialog, closeOnBackdropClick: true);
         if (dialog.ReplayOnboardingRequested)
         {

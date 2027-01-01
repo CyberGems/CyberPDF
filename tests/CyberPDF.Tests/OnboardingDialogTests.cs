@@ -162,6 +162,13 @@ public sealed class OnboardingDialogTests
                 Assert.Equal(0, peekable.Opacity);
                 peekable.RestoreDim();
                 Assert.Equal(ModalBackdrop.DarkDimOpacity, peekable.Opacity, 2);
+
+                peekable.HoldPeek();
+                Assert.Equal(0, peekable.Opacity);
+                peekable.Peek(60_000);
+                Assert.Equal(0, peekable.Opacity);
+                peekable.ReleasePeek(0);
+                Assert.Equal(ModalBackdrop.DarkDimOpacity, peekable.Opacity, 2);
             }
 
             Theme.Apply(AppTheme.Light, AccentTints.Cyan);

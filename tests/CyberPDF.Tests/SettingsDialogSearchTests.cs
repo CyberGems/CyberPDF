@@ -40,22 +40,23 @@ public sealed class SettingsDialogSearchTests
             var previousLanguage = Strings.Current;
             var previousTheme = Theme.CurrentTheme;
             var previousTint = Theme.CurrentTint;
+            var previousIntensity = Theme.CurrentIntensity;
             try
             {
                 Strings.Current = Languages.English;
-                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan, AccentTints.DefaultIntensity);
                 var settings = new AppSettings { Language = "en" };
                 using var dialog = new SettingsDialog(
                     settings,
                     theme =>
                     {
                         settings.Theme = theme;
-                        Theme.Apply(theme);
+                        Theme.Apply(theme, settings.AccentTint, settings.ColorIntensity);
                     },
                     tint =>
                     {
                         settings.AccentTint = tint;
-                        Theme.ApplyTint(tint);
+                        Theme.Apply(settings.Theme, tint, settings.ColorIntensity);
                     },
                     language =>
                     {
@@ -77,7 +78,7 @@ public sealed class SettingsDialogSearchTests
             finally
             {
                 Strings.Current = previousLanguage;
-                Theme.Apply(previousTheme, previousTint);
+                Theme.Apply(previousTheme, previousTint, previousIntensity);
             }
         });
     }

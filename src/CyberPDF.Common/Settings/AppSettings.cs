@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CyberPDF.Common.Settings;
 
 /// <summary>Allowed accent tint identifiers persisted in settings.</summary>
@@ -16,6 +18,15 @@ public static class AccentTints
 
     /// <summary>Legacy identifier stored by older profiles; normalized to Green.</summary>
     public const string Emerald = "emerald";
+
+    public const int DefaultIntensity = 100;
+    public const int MinIntensity = 0;
+    public const int MaxIntensity = 100;
+    public const int IntensityStep = 5;
+
+    /// <summary>Clamps an accent intensity to 0-100 and snaps it to the 5-point suite step.</summary>
+    public static int NormalizeIntensity(int value) =>
+        Math.Clamp((int)Math.Round(value / (double)IntensityStep, MidpointRounding.AwayFromZero) * IntensityStep, MinIntensity, MaxIntensity);
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -92,6 +103,10 @@ public sealed class AppSettings
 
     /// <summary>Accent tint identifier (<c>cyan</c> first/default through <c>silver</c>).</summary>
     public string AccentTint { get; set; } = AccentTints.Cyan;
+
+    /// <summary>Accent saturation strength from 0 (soft) to 100 (certified tint), in 5-point steps.</summary>
+    [JsonPropertyName("colorIntensity")]
+    public int ColorIntensity { get; set; } = AccentTints.DefaultIntensity;
 
     /// <summary>UI language. Null means "follow Windows".</summary>
     public string? Language { get; set; }

@@ -210,6 +210,180 @@ public sealed class AccentTintTests
         }
     }
 
+    [Fact]
+    public void NormalizeIntensitySnapsAndClampsToFivePointSteps()
+    {
+        Assert.Equal(100, AccentTints.NormalizeIntensity(100));
+        Assert.Equal(100, AccentTints.NormalizeIntensity(148));
+        Assert.Equal(0, AccentTints.NormalizeIntensity(-20));
+        Assert.Equal(0, AccentTints.NormalizeIntensity(2));
+        Assert.Equal(5, AccentTints.NormalizeIntensity(3));
+        Assert.Equal(60, AccentTints.NormalizeIntensity(62));
+        Assert.Equal(65, AccentTints.NormalizeIntensity(63));
+    }
+
+    [Fact]
+    public void SettingsStoreRoundTripsColorIntensityAndSanitizesToSteps()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cyberpdf-intensity-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Path.Combine(dir, "settings.json");
+            var store = new SettingsStore(file);
+
+            var defaults = store.Load();
+            Assert.Equal(AccentTints.DefaultIntensity, defaults.ColorIntensity);
+
+            defaults.ColorIntensity = 63;
+            store.Save(defaults);
+            Assert.Contains("colorIntensity", File.ReadAllText(file));
+            var reloaded = store.Load();
+            Assert.Equal(65, reloaded.ColorIntensity);
+
+            reloaded.ColorIntensity = 7;
+            store.Save(reloaded);
+            Assert.Equal(5, store.Load().ColorIntensity);
+
+            reloaded.ColorIntensity = 148;
+            store.Save(reloaded);
+            Assert.Equal(100, store.Load().ColorIntensity);
+
+            reloaded.ColorIntensity = -3;
+            store.Save(reloaded);
+            Assert.Equal(0, store.Load().ColorIntensity);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Best-effort cleanup of temp test directory.
+            }
+        }
+    }
+
+    [Fact]
+    public void AllSixLocalesProvideAccentIntensityCopy()
+    {
+        foreach (var lang in Languages.All)
+        {
+            foreach (var key in new[] { "AccentIntensityLabel", "AccentIntensityDesc", "AccentIntensitySoft", "AccentIntensityMax" })
+            {
+                var label = Strings.Get(key, lang);
+                Assert.False(string.IsNullOrWhiteSpace(label), $"{lang.Code} missing {key}");
+                Assert.NotEqual(key, label);
+            }
+        }
+    }
+
+    [Fact]
+    public void ThemeIntensityMutesAccentWhilePreservingLuminanceContrastAndSurfaces()
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        var prevIntensity = Theme.CurrentIntensity;
+        try
+        {
+            foreach (var theme in new[] { AppTheme.Default, AppTheme.Gray, AppTheme.Light })
+            {
+                foreach (var tintId in AccentTints.All)
+                {
+                    Theme.Apply(theme, tintId, 100);
+                    var baseAccent = Theme.Accent;
+                    var baseSaturation = Saturation(baseAccent);
+                    var baseLuminance = RelativeLuminance(baseAccent);
+                    var surfaces = new[] { Theme.Bg, Theme.Surface, Theme.SurfaceAlt, Theme.TraySurface };
+                    var surfaceColors = surfaces.Select(color => color.ToArgb()).ToArray();
+                    var semanticColors = new[]
+                    {
+                        Theme.Border, Theme.BorderStrong, Theme.Text, Theme.TextMuted,
+                        Theme.DangerHover, Theme.StatusSuccess, Theme.HighlightColor("yellow"),
+                    }.Select(color => color.ToArgb()).ToArray();
+                    var brand = Theme.Brand;
+
+                    foreach (var intensity in new[] { 100, 50, 0 })
+                    {
+                        Theme.Apply(theme, tintId, intensity);
+                        if (intensity == 100)
+                        {
+                            Assert.Equal(baseAccent.ToArgb(), Theme.Accent.ToArgb());
+                        }
+                        else if (tintId != AccentTints.Silver)
+                        {
+                            Assert.True(
+                                Saturation(Theme.Accent) < baseSaturation,
+                                $"{tintId} on {theme} at {intensity} did not mute saturation");
+                        }
+
+                        Assert.True(
+                            Math.Abs(RelativeLuminance(Theme.Accent) - baseLuminance) < 0.004,
+                            $"{tintId} on {theme} at {intensity} drifted luminance");
+                        for (var i = 0; i < surfaces.Length; i++)
+                        {
+                            Assert.True(
+                                ContrastRatio(Theme.Accent, surfaces[i]) >= 4.5,
+                                $"{tintId} on {theme} at {intensity} lost contrast on surface {i}");
+                            Assert.Equal(surfaceColors[i], surfaces[i].ToArgb());
+                        }
+                        Assert.True(
+                            ContrastRatio(Theme.AccentText, Theme.Accent) >= 4.5,
+                            $"{tintId} on {theme} at {intensity} lost badge contrast");
+                        Assert.Equal(
+                            semanticColors,
+                            new[]
+                            {
+                                Theme.Border, Theme.BorderStrong, Theme.Text, Theme.TextMuted,
+                                Theme.DangerHover, Theme.StatusSuccess, Theme.HighlightColor("yellow"),
+                            }.Select(color => color.ToArgb()).ToArray());
+                        Assert.Equal(brand, Theme.Brand);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint, prevIntensity);
+        }
+    }
+
+    [Fact]
+    public void AchromaticColorsStayUnchangedAndBrandStaysCertifiedAtAnyIntensity()
+    {
+        var prevTheme = Theme.CurrentTheme;
+        var prevTint = Theme.CurrentTint;
+        var prevIntensity = Theme.CurrentIntensity;
+        try
+        {
+            var grey = Color.FromArgb(180, 180, 180);
+            Assert.Equal(grey.ToArgb(), TintIntensity.Mute(grey, 0).ToArgb());
+
+            Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+            var certified = Theme.AccentOf(AppTheme.Default, AccentTints.Cyan);
+            Theme.Apply(AppTheme.Default, AccentTints.Cyan, 0);
+            Assert.Equal(0, Theme.CurrentIntensity);
+            Assert.NotEqual(certified.ToArgb(), Theme.Accent.ToArgb());
+            Assert.Equal(certified.ToArgb(), Theme.BrandAccent.ToArgb());
+            Assert.Equal(BrandPalettes.Resolve(AppTheme.Default, AccentTints.Cyan), Theme.Brand);
+
+            Theme.Apply(AppTheme.Gray);
+            Assert.Equal(0, Theme.CurrentIntensity);
+            Theme.ApplyTint(AccentTints.Pink);
+            Assert.Equal(0, Theme.CurrentIntensity);
+            Theme.ApplyIntensity(55);
+            Assert.Equal(55, Theme.CurrentIntensity);
+            Theme.Apply(AppTheme.Light);
+            Assert.Equal(55, Theme.CurrentIntensity);
+        }
+        finally
+        {
+            Theme.Apply(prevTheme, prevTint, prevIntensity);
+        }
+    }
+
     private static double Saturation(Color c)
     {
         var r = c.R / 255.0;
