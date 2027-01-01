@@ -95,7 +95,7 @@ It runs directly on Chromium's PDFium from a native WinForms window, without a b
 - **Tabs and sessions.** Keep several PDFs open in one window, switch through a searchable tab switcher, reopen closed tabs and restore the previous session when you want it.
 - **Search and navigation.** Floating search with match case, whole word, a live match counter and `F3` navigation, plus thumbnails, the document outline, personal bookmarks and `Ctrl+G` page jump.
 - **Page organization.** Reorder thumbnails, rotate or delete pages, extract ranges, merge PDFs with per-file page ranges, and undo or redo page edits before saving.
-- **Local annotations.** Highlights in four colors and personal bookmarks are saved per document on your PC and are not embedded in the PDF, so other readers do not show them. **Save document as...** keeps a matching annotation copy inside CyberPDF.
+- **Local annotations.** Highlights in four colors and personal bookmarks are saved per document on your PC and are not embedded in the PDF, so other readers do not show them. **Save document as...** keeps a matching annotation copy inside CyberPDF, and **Export annotations...** writes them to a shareable Markdown file with independent highlight and bookmark toggles.
 - **Private by design.** No accounts, cloud sync, telemetry or analytics, and PDFium ships without V8 or XFA so PDFs cannot run scripts. The optional update check is the only automatic network request.
 - **Ready for every day.** Three themes with ten accent tints, six interface languages, searchable Settings, a keyboard shortcuts sheet, Explorer actions and a tray icon.
 

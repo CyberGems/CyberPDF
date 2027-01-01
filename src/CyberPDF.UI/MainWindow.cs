@@ -3458,6 +3458,11 @@ public sealed partial class MainWindow : Form
         items.Add(new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(targetPageIndex), IconKind.PageExtract, true) { InputGestureText = "Ctrl+E" });
         items.Add(new ContextMenuItem(Strings.Get("SavePageAs"), () => SavePageAsDocument(targetPageIndex), IconKind.Save, true));
         items.Add(new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, true) { InputGestureText = "Ctrl+S" });
+        items.Add(new ContextMenuItem(
+            Strings.Get("ExportAnnotations"),
+            ShowExportAnnotationsDialog,
+            IconKind.Save,
+            _currentAnnotations.Highlights.Count > 0 || _currentAnnotations.Bookmarks.Count > 0));
         items.Add(new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, true) { InputGestureText = "Ctrl+P" });
         items.Add(ContextMenuItem.Separator());
         items.Add(new ContextMenuItem(Strings.Get("TrayHelp"), null, IconKind.Help, children: [
@@ -4846,6 +4851,124 @@ public sealed partial class MainWindow : Form
         }
     }
 
+    private void ShowExportAnnotationsDialog()
+    {
+        if (_document is null || _showingStartTab)
+        {
+            return;
+        }
+        var annotations = _currentAnnotations;
+        var highlightCount = annotations.Highlights.Count;
+        var bookmarkCount = annotations.Bookmarks.Count;
+        if (highlightCount == 0 && bookmarkCount == 0)
+        {
+            return;
+        }
+
+        var activeSession = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+            ? _sessions[_activeSessionIndex]
+            : null;
+        var sourcePath = activeSession?.OriginalSavePath ?? activeSession?.FilePath ?? _documentPath;
+        var documentName = string.IsNullOrWhiteSpace(sourcePath)
+            ? Strings.Get("AppTitle")
+            : Path.GetFileName(sourcePath);
+        if (string.IsNullOrWhiteSpace(documentName))
+        {
+            documentName = Strings.Get("AppTitle");
+        }
+
+        RestoreWindowForInteraction(settleImmediately: true);
+        using var dialog = new ExportAnnotationsDialog(documentName, highlightCount, bookmarkCount);
+        if (ModalBackdrop.ShowDialog(this, dialog) != DialogResult.OK)
+        {
+            return;
+        }
+        var includeHighlights = dialog.IncludeHighlights;
+        var includeBookmarks = dialog.IncludeBookmarks;
+        if (!includeHighlights && !includeBookmarks)
+        {
+            return;
+        }
+
+        var suggestedDir = string.IsNullOrWhiteSpace(sourcePath)
+            ? string.Empty
+            : Path.GetDirectoryName(sourcePath) ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(suggestedDir) || !Directory.Exists(suggestedDir))
+        {
+            suggestedDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        }
+        var baseName = string.IsNullOrWhiteSpace(sourcePath)
+            ? Strings.Get("MergedDocumentTitle")
+            : Path.GetFileNameWithoutExtension(sourcePath);
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            baseName = Strings.Get("MergedDocumentTitle");
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = Strings.Get("ExportAnnotationsSaveTitle"),
+            Filter = Strings.Get("ExportAnnotationsMarkdownFilter"),
+            DefaultExt = "md",
+            AddExtension = true,
+            OverwritePrompt = true,
+            InitialDirectory = suggestedDir,
+            FileName = Strings.Format("ExportAnnotationsFileName", baseName),
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(saveDialog.FileName))
+        {
+            return;
+        }
+
+        if (!TryWriteAnnotationsExport(saveDialog.FileName, includeHighlights, includeBookmarks))
+        {
+            ThemedMessageBox.Show(
+                this,
+                Strings.Get("ExportAnnotationsError"),
+                Strings.Get("ExportAnnotationsTitle"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        var savedName = Path.GetFileName(saveDialog.FileName);
+        UpdateStatus(Strings.Format("ExportAnnotationsCompletedStatus", savedName));
+        ShowHudStatus(Strings.Get("ExportAnnotationsCompletedHud"), IconKind.Save);
+    }
+
+    internal bool TryWriteAnnotationsExport(string outputPath, bool includeHighlights, bool includeBookmarks)
+    {
+        var annotations = _currentAnnotations;
+        var hasHighlights = includeHighlights && annotations.Highlights.Count > 0;
+        var hasBookmarks = includeBookmarks && annotations.Bookmarks.Count > 0;
+        if (string.IsNullOrWhiteSpace(outputPath) || (!hasHighlights && !hasBookmarks))
+        {
+            return false;
+        }
+        var activeSession = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
+            ? _sessions[_activeSessionIndex]
+            : null;
+        var sourcePath = activeSession?.OriginalSavePath ?? activeSession?.FilePath ?? _documentPath;
+        var documentName = string.IsNullOrWhiteSpace(sourcePath)
+            ? Strings.Get("AppTitle")
+            : Path.GetFileName(sourcePath);
+        if (string.IsNullOrWhiteSpace(documentName))
+        {
+            documentName = Strings.Get("AppTitle");
+        }
+        try
+        {
+            var markdown = AnnotationExporter.BuildMarkdown(documentName, annotations, includeHighlights, includeBookmarks);
+            File.WriteAllText(outputPath, markdown, new System.Text.UTF8Encoding(false));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            Core.Diagnostics.AppLog.Warn($"Annotation export failed: {ex.Message}");
+            return false;
+        }
+    }
+
     private void SaveAsDocument()
     {
         if (_document is null || _showingStartTab || string.IsNullOrWhiteSpace(_documentPath))
@@ -5260,6 +5383,7 @@ public sealed partial class MainWindow : Form
     internal IReadOnlyList<ContextMenuItem> BuildMoreMenuItems()
     {
         var hasDoc = _document is not null;
+        var hasAnnotations = hasDoc && (_currentAnnotations.Highlights.Count > 0 || _currentAnnotations.Bookmarks.Count > 0);
         return
         [
             new ContextMenuItem(Strings.Get("TrayDonate"), () => OpenExternal(TrayController.DonateUrl), IconKind.Heart, heartAccent: true),
@@ -5267,6 +5391,7 @@ public sealed partial class MainWindow : Form
             new ContextMenuItem(Strings.Get("MergeDocuments"), () => ShowMergeDialog(), IconKind.Merge, true),
             new ContextMenuItem(Strings.Get("ExtractPages"), () => ExtractActiveDocumentPages(_viewer.FirstVisiblePage), IconKind.PageExtract, hasDoc) { InputGestureText = "Ctrl+E" },
             new ContextMenuItem(Strings.Get("SaveAs"), SaveAsDocument, IconKind.Save, hasDoc) { InputGestureText = "Ctrl+S" },
+            new ContextMenuItem(Strings.Get("ExportAnnotations"), ShowExportAnnotationsDialog, IconKind.Save, hasAnnotations),
             new ContextMenuItem(Strings.Get("Print"), PrintDocument, IconKind.Print, hasDoc) { InputGestureText = "Ctrl+P" },
             new ContextMenuItem(Strings.Get("DocumentProperties"), ShowDocumentProperties, IconKind.Info, hasDoc) { InputGestureText = "Ctrl+D" },
             new ContextMenuItem(Strings.Get("CloseDocument"), CloseCurrentDocument, IconKind.Close, hasDoc) { InputGestureText = "Ctrl+W" },
