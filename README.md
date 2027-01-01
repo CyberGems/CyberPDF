@@ -162,10 +162,10 @@ Self-contained folder build on the development machine, clean profile, 150% disp
 
 | | |
 |---|---|
-| Startup to first window | ~2.4-3.9 s |
-| Memory, empty window | 20 MB private (65 MB working set) |
-| Memory, ordinary document | 26 MB private (71 MB working set) |
-| Memory, worst-case tall page | 51 MB private (98 MB working set) |
+| Startup to first window | ~2.5-4.6 s |
+| Memory, empty window | 20-22 MB private (63-69 MB working set) |
+| Memory, ordinary document | 28-30 MB private (76-86 MB working set) |
+| Memory, worst-case tall page | 51-52 MB private (99-103 MB working set) |
 | Installer download | 39 MB |
 | Installed | 121 MB |
 
