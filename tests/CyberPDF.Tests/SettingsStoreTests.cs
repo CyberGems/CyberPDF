@@ -169,7 +169,10 @@ public sealed class SettingsStoreTests : IDisposable
     [InlineData(0, 190)]
     [InlineData(40, 190)]
     [InlineData(9000, 190)]
+    [InlineData(480, 190)]
+    [InlineData(321, 190)]
     [InlineData(300, 300)]
+    [InlineData(320, 320)]
     public void SidePanelWidthOutsideTheRangeFallsBack(int stored, int expected)
     {
         File.WriteAllText(_file, $"{{\"sidePanelWidth\":{stored}}}");

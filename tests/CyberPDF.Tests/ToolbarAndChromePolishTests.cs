@@ -98,6 +98,39 @@ public sealed class ToolbarAndChromePolishTests
     }
 
     [Fact]
+    public void SidePanelResizeClampsAtTheMaximumWidth()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-panel-width-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var store = new SettingsStore(tempDir);
+                using var engine = new PdfEngine(8 * 1024 * 1024);
+                using var window = new MainWindow(engine, store.Load(), store)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-4000, -4000),
+                    Size = new Size(1600, 900),
+                };
+                window.Show();
+                Application.DoEvents();
+                typeof(MainWindow).GetMethod("ResizeSidePanel", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [900]);
+                var panel = Field<SidePanel>(window, "_sidePanel");
+                var settings = Field<AppSettings>(window, "_settings");
+                Assert.Equal(AppSettings.MaxSidePanelWidth, panel.Width);
+                Assert.Equal(AppSettings.MaxSidePanelWidth, settings.SidePanelWidth);
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void SearchFlyoutCollapsesCounterGapAndStaysCentered()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-search-flyout-{Guid.NewGuid():N}");
