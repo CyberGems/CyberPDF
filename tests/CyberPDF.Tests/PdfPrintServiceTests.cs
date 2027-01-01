@@ -187,9 +187,7 @@ public sealed class PdfPrintServiceTests : IDisposable
         source.Start();
         Assert.True(pageOneStarted.Wait(5000));
 
-        var disposing = source.DisposeAsync().AsTask();
-        Assert.Same(disposing, await Task.WhenAny(disposing, Task.Delay(5000)));
-        await disposing;
+        await source.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Single(created);
         Assert.True(IsDisposed(created[0]));
