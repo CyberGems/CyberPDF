@@ -173,10 +173,14 @@ public sealed class AppSettings
 
     public const int MaxRecentFiles = 12;
 
-    /// <summary>Panel width limits, in device pixels.</summary>
+    /// <summary>
+    /// Panel width bounds in device pixels. The panel contents are a fixed
+    /// pixel layout (132 px thumbnails and bookmark rows), so anything wider
+    /// than the cap only adds empty space and squeezes the page.
+    /// </summary>
     public const int MinSidePanelWidth = 140;
 
-    public const int MaxSidePanelWidth = 480;
+    public const int MaxSidePanelWidth = 320;
 
     public int? WindowX { get; set; }
 

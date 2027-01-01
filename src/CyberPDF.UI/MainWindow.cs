@@ -2955,9 +2955,9 @@ public sealed partial class MainWindow : Form
     /// </summary>
     private void ResizeSidePanel(int width)
     {
-        var scale = DeviceDpi / 96f;
-        var minimum = (int)Math.Round(AppSettings.MinSidePanelWidth * scale);
-        var maximum = (int)Math.Round(AppSettings.MaxSidePanelWidth * scale);
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var maximum = AppSettings.MaxSidePanelWidth;
+        var minimum = Math.Min((int)Math.Round(AppSettings.MinSidePanelWidth * scale), maximum);
         var windowLimit = Math.Max(minimum, ClientSize.Width - (int)Math.Round(320 * scale));
         var clamped = Math.Clamp(width, minimum, Math.Min(maximum, windowLimit));
         if (clamped == _sidePanel.Width)
