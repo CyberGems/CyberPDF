@@ -77,7 +77,8 @@ internal static class Program
         // before the message loop starts and the window appears over it.
         window.TrayMenuProbeRequested = args.Any(a => a.Equals("--tray-menu", StringComparison.OrdinalIgnoreCase));
         window.TabMenuProbeRequested = args.Any(a => a.Equals("--tab-menu", StringComparison.OrdinalIgnoreCase));
-        window.SwitcherProbeRequested = args.Any(a => a.Equals("--switcher", StringComparison.OrdinalIgnoreCase));
+        var switcherHover = args.Any(a => a.Equals("--switcher-hover", StringComparison.OrdinalIgnoreCase));
+        window.SwitcherProbeRequested = args.Any(a => a.Equals("--switcher", StringComparison.OrdinalIgnoreCase)) || switcherHover;
         window.MaximizeProbeRequested = args.Any(a => a.Equals("--maximize", StringComparison.OrdinalIgnoreCase));
 
         var diag = DiagnosticsProbe.IsRequested(args);
@@ -249,6 +250,7 @@ internal static class Program
                 && int.TryParse(panelArg.AsSpan("--panel=".Length), CultureInfo.InvariantCulture, out var parsedPanel)
                     ? parsedPanel
                     : null;
+            var recentHover = args.Any(a => a.Equals("--recent-hover", StringComparison.OrdinalIgnoreCase));
             var panelRotateArg = args.FirstOrDefault(a => a.StartsWith("--panel-rotate=", StringComparison.OrdinalIgnoreCase));
             int? panelRotation = panelRotateArg is not null
                 && int.TryParse(panelRotateArg.AsSpan("--panel-rotate=".Length), CultureInfo.InvariantCulture, out var parsedPanelRotation)
@@ -269,7 +271,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, exportAnnotationsDialog, sidePanelHover, zoomBannerMode, panelRotation);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, exportAnnotationsDialog, sidePanelHover, zoomBannerMode, panelRotation, switcherHover, recentHover, initial);
                 window.Close();
             };
         }

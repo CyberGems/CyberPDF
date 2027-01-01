@@ -6893,6 +6893,20 @@ public sealed partial class MainWindow : Form
         UpdateStatus();
     }
 
+    /// <summary>Opens the start tab with an explicit recent entry for screenshot verification.</summary>
+    internal void ShowStartTabWithRecentForProbe(string? recentPath)
+    {
+        if (!string.IsNullOrWhiteSpace(recentPath))
+        {
+            var normalized = NormalizePath(recentPath);
+            _settings.RecentFiles.RemoveAll(p => string.Equals(NormalizePath(p), normalized, StringComparison.OrdinalIgnoreCase));
+            _settings.RecentFiles.Insert(0, normalized);
+        }
+        OpenStartTab();
+    }
+
+    internal void SetRecentHoverForTest(int index) => _welcomeView.SetHoverIndexForTest(index);
+
     /// <summary>Shows the side panel on a tab, for screenshot verification.</summary>
     internal void ShowSidePanel(int tab)
     {

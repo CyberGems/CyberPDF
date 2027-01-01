@@ -1,3 +1,4 @@
+using CyberPDF.Common.Settings;
 using System.Drawing.Drawing2D;
 
 namespace CyberPDF.UI.Theming;
@@ -70,6 +71,49 @@ public static class ThemePainter
             EndCap = LineCap.Round,
         };
         g.DrawPath(pen, path);
+    }
+
+    /// <summary>
+    /// Soft row highlight shared by the recent list and the tab switcher: a
+    /// horizontal accent-tinted wash that fades into the list surface, a hairline
+    /// outline, and a short leading accent rail instead of a flat solid block.
+    /// </summary>
+    public static void FillListRowHover(Graphics g, Rectangle bounds, int radius, Color baseColor)
+    {
+        if (bounds.Width < 2 || bounds.Height < 2)
+        {
+            return;
+        }
+        var accentWeight = Theme.CurrentTheme switch
+        {
+            AppTheme.Gray => 0.04f,
+            AppTheme.Light => 0.09f,
+            _ => 0.14f,
+        };
+        var leading = Theme.Blend(Theme.Hover, Theme.Accent, accentWeight);
+        var trailing = Theme.Blend(baseColor, Theme.Hover, 0.35f);
+        using var path = RoundedRect(bounds, radius);
+        using (var wash = new LinearGradientBrush(bounds, leading, trailing, LinearGradientMode.Horizontal))
+        {
+            g.FillPath(wash, path);
+        }
+        var outline = Theme.Blend(
+            Theme.Border,
+            Theme.Accent,
+            Theme.CurrentTheme == AppTheme.Gray ? 0.16f : 0.24f);
+        using (var pen = new Pen(outline, 1f))
+        {
+            g.DrawPath(pen, path);
+        }
+        var railWidth = Math.Max(2, radius / 2);
+        var railHeight = Math.Max(8, (int)Math.Round(bounds.Height * 0.55f));
+        var rail = new Rectangle(
+            bounds.X + Math.Max(2, radius / 3),
+            bounds.Y + (bounds.Height - railHeight) / 2,
+            railWidth,
+            railHeight);
+        var railColor = Color.FromArgb(Theme.CurrentTheme == AppTheme.Gray ? 125 : 175, Theme.Accent);
+        FillRounded(g, rail, Math.Max(1, railWidth / 2), railColor);
     }
 
     /// <summary>Fills a rectangle with only the top corners rounded, for tabs that sit on the strip line.</summary>

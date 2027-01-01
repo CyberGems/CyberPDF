@@ -1,3 +1,4 @@
+using CyberPDF.Common.Settings;
 using CyberPDF.Common.I18n;
 using CyberPDF.UI.Theming;
 
@@ -323,6 +324,16 @@ public sealed class TabSwitcherPopup : Form
         }
     }
 
+    internal void SetHoveredRowForTest(int rowIndex, bool overClose = false)
+    {
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            _rows[i].SetHoverForTest(i == rowIndex, i == rowIndex && overClose);
+        }
+    }
+
+    internal IReadOnlyList<Control> RowsForTest => _rows;
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape)
@@ -391,6 +402,13 @@ public sealed class TabSwitcherPopup : Form
 
         public int Index { get; }
 
+        internal void SetHoverForTest(bool hovered, bool overClose = false)
+        {
+            _hovered = hovered;
+            _hoverClose = overClose;
+            Invalidate();
+        }
+
         public event Action<int>? ActivateRequested;
 
         public event Action<int>? CloseRequested;
@@ -442,13 +460,22 @@ public sealed class TabSwitcherPopup : Form
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
-            var back = _hovered ? Theme.Hover : _active ? Theme.Selection : Color.Transparent;
-            if (back != Color.Transparent)
+            var scale = _scale;
+            var inset = Math.Max(1, (int)Math.Round(2 * scale));
+            var rowRect = new Rectangle(inset, inset, Math.Max(1, Width - inset * 2), Math.Max(1, Height - inset * 2));
+            var rowRadius = Math.Max(3, (int)Math.Round(6 * scale));
+            if (_hovered)
             {
-                ThemePainter.FillRounded(g, ClientRectangle, 4, back);
+                var hoverBase = _active
+                    ? Theme.Blend(Theme.Surface, Theme.Accent, Theme.CurrentTheme == AppTheme.Gray ? 0.18f : 0.16f)
+                    : Theme.Surface;
+                ThemePainter.FillListRowHover(g, rowRect, rowRadius, hoverBase);
+            }
+            else if (_active)
+            {
+                ThemePainter.FillRounded(g, rowRect, rowRadius, Theme.Selection);
             }
 
-            var scale = _scale;
             var iconSize = (int)Math.Round(14 * scale);
             var iconRect = new Rectangle(
                 (int)Math.Round(9 * scale),
@@ -491,8 +518,16 @@ public sealed class TabSwitcherPopup : Form
             _closeRect = new Rectangle(Width - (int)Math.Round(30 * scale), (Height - (int)Math.Round(24 * scale)) / 2, (int)Math.Round(24 * scale), (int)Math.Round(24 * scale));
             if (_hovered)
             {
-                ThemePainter.FillRounded(g, _closeRect, 4, Theme.Pressed);
-                Icons.Draw(g, IconKind.Close, Rectangle.Inflate(_closeRect, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale)), Theme.Text, 1.35f);
+                if (_hoverClose)
+                {
+                    ThemePainter.FillRounded(g, _closeRect, Math.Max(3, (int)Math.Round(5 * scale)), Theme.Pressed);
+                }
+                Icons.Draw(
+                    g,
+                    IconKind.Close,
+                    Rectangle.Inflate(_closeRect, -(int)Math.Round(4 * scale), -(int)Math.Round(4 * scale)),
+                    _hoverClose ? Theme.Text : Theme.TextMuted,
+                    1.35f);
             }
         }
     }
