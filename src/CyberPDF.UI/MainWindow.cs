@@ -6879,6 +6879,20 @@ public sealed partial class MainWindow : Form
     /// <summary>Matches found by the last self-test search.</summary>
     internal int SelfTestMatchCount => _viewer.MatchCount;
 
+    /// <summary>Applies the reader rotation without the HUD, for screenshot verification.</summary>
+    internal void SetRotationForTest(int degrees)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+        _rotation = ((degrees % 360) + 360) % 360;
+        _viewer.SetRotation(_rotation);
+        _sidePanel.SetRotation(_rotation);
+        SyncScrollBar();
+        UpdateStatus();
+    }
+
     /// <summary>Shows the side panel on a tab, for screenshot verification.</summary>
     internal void ShowSidePanel(int tab)
     {

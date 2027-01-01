@@ -42,6 +42,7 @@ public sealed class SidePanel : Control
     private long _lastSmoothTick;
     private bool _updatingScroll;
     private int _rotation;
+    private int _thumbGeneration;
     private bool _darkPageMode;
     private readonly UndoableTextBox _renameBox;
     private const int SplitterWidth = 5;
@@ -224,14 +225,12 @@ public sealed class SidePanel : Control
         }
 
         // A4 at the thumbnail width, so the placeholder list has the right
-        // height before a single miniature exists.
+        // height before a single miniature exists. The slot follows the active
+        // rotation, so a rotated landscape page gets a landscape thumbnail.
         _thumbnails.Clear();
         for (var i = 0; i < document.PageCount; i++)
         {
-            var size = document.GetPageSize(i);
-            var ratio = size.Width <= 0 ? 1.414 : size.Height / size.Width;
-            var height = Math.Max(24, (int)Math.Round(ThumbWidth * ratio));
-            _thumbnails.Add(new ThumbnailSlot(i, height));
+            _thumbnails.Add(new ThumbnailSlot(i, ThumbnailHeight(document, i)));
         }
 
         UpdateScrollBar();
@@ -293,18 +292,40 @@ public sealed class SidePanel : Control
         Invalidate();
     }
 
+    private int ThumbnailHeight(PdfDocument document, int pageIndex)
+    {
+        var size = document.GetPageSize(pageIndex);
+        var quarterTurn = _rotation is 90 or 270;
+        var ratio = quarterTurn
+            ? (size.Height <= 0 ? 1f / 1.414f : size.Width / size.Height)
+            : (size.Width <= 0 ? 1.414f : size.Height / size.Width);
+        return Math.Max(24, (int)Math.Round(ThumbWidth * ratio));
+    }
+
     /// <summary>
     /// Syncs thumbnails with the viewer rotation. Existing miniatures were
-    /// rendered unrotated, so the cache clears and the visible ones re-render.
+    /// rendered at the old orientation and slot sizes, so the cache clears,
+    /// heights swap for quarter turns, and the visible ones re-render.
     /// </summary>
     public void SetRotation(int degrees)
     {
-        if (_rotation == degrees)
+        var normalized = ((degrees % 360) + 360) % 360;
+        if (_rotation == normalized)
         {
             return;
         }
-        _rotation = degrees;
+        _rotation = normalized;
         ClearThumbnails();
+        if (_document is not null)
+        {
+            foreach (var slot in _thumbnails)
+            {
+                slot.Height = ThumbnailHeight(_document, slot.PageIndex);
+            }
+            UpdateScrollBar();
+            EnsureAround(_currentPage);
+            RevealThumbnail(_currentPage);
+        }
         Invalidate();
     }
 
@@ -396,10 +417,10 @@ public sealed class SidePanel : Control
 
         var document = _document;
         var slot = _thumbnails[pageIndex];
-        var size = document.GetPageSize(pageIndex);
+        var generation = _thumbGeneration;
 
-        // Same aspect as the viewer's page, at thumbnail width. The LRU in
-        // Store bounds the memory, so there is no request-count gate: every
+        // Same aspect as the rotated viewer page, at thumbnail width. The LRU
+        // in Store bounds the memory, so there is no request-count gate: every
         // page of any document can render as the user scrolls the list.
         var width = ThumbWidth;
         var height = Math.Max(1, slot.Height);
@@ -452,7 +473,7 @@ public sealed class SidePanel : Control
                 {
                     BeginInvoke(() =>
                     {
-                        if (IsDisposed || document != _document)
+                        if (IsDisposed || document != _document || generation != _thumbGeneration)
                         {
                             copy.Dispose();
                             return;
@@ -474,7 +495,10 @@ public sealed class SidePanel : Control
                 {
                     BeginInvoke(() =>
                     {
-                        if (!IsDisposed && pageIndex < _thumbnails.Count)
+                        if (!IsDisposed
+                            && document == _document
+                            && generation == _thumbGeneration
+                            && pageIndex < _thumbnails.Count)
                         {
                             _thumbnails[pageIndex].Requested = false;
                         }
@@ -519,6 +543,9 @@ public sealed class SidePanel : Control
 
     private void ClearThumbnails()
     {
+        // Invalidate in-flight renders so an old orientation cannot land in
+        // the cache after a rotation change.
+        _thumbGeneration++;
         foreach (var bitmap in _thumbCache.Values)
         {
             bitmap.Dispose();
@@ -1669,7 +1696,7 @@ public sealed class SidePanel : Control
 
         public int PageIndex { get; }
 
-        public int Height { get; }
+        public int Height { get; set; }
 
         public bool Requested { get; set; }
     }

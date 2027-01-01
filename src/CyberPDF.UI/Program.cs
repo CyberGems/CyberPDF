@@ -249,6 +249,11 @@ internal static class Program
                 && int.TryParse(panelArg.AsSpan("--panel=".Length), CultureInfo.InvariantCulture, out var parsedPanel)
                     ? parsedPanel
                     : null;
+            var panelRotateArg = args.FirstOrDefault(a => a.StartsWith("--panel-rotate=", StringComparison.OrdinalIgnoreCase));
+            int? panelRotation = panelRotateArg is not null
+                && int.TryParse(panelRotateArg.AsSpan("--panel-rotate=".Length), CultureInfo.InvariantCulture, out var parsedPanelRotation)
+                    ? parsedPanelRotation
+                    : null;
             window.Shown += async (_, _) =>
             {
                 // Opening is asynchronous (the document is loaded on the PDFium
@@ -264,7 +269,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, exportAnnotationsDialog, sidePanelHover, zoomBannerMode);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, exportAnnotationsDialog, sidePanelHover, zoomBannerMode, panelRotation);
                 window.Close();
             };
         }
