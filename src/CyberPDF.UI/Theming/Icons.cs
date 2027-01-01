@@ -1014,6 +1014,24 @@ public static class Icons
                 break;
             }
 
+            case IconKind.ThumbsUp:
+            {
+                using var thumb = new GraphicsPath();
+                thumb.AddLine(7f, 10f, 2f, 10f);
+                thumb.AddLine(2f, 10f, 2f, 22f);
+                thumb.AddLine(2f, 22f, 17.5f, 22f);
+                thumb.AddLine(17.5f, 22f, 19.83f, 14f);
+                thumb.AddLine(19.83f, 14f, 14f, 14f);
+                thumb.AddLine(14f, 14f, 15f, 5.88f);
+                thumb.AddLine(15f, 5.88f, 12f, 2f);
+                thumb.AddLine(12f, 2f, 10.76f, 8.89f);
+                thumb.AddLine(10.76f, 8.89f, 7f, 10f);
+                thumb.CloseFigure();
+                g.DrawPath(pen, thumb);
+                g.DrawLine(pen, 7f, 10f, 7f, 22f);
+                break;
+            }
+
             case IconKind.Settings:
             {
                 // Crisp symmetric 6-tooth Lucide-inspired gear (no cardinal spline wobble).
@@ -1580,6 +1598,7 @@ public enum IconKind
     Delete,
     Print,
     Settings,
+    ThumbsUp,
     Dots,
     Sliders,
     Palette,

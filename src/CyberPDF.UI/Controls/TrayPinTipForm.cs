@@ -16,8 +16,8 @@ internal sealed class TrayPinTipForm : Form
     private readonly Image? _appIcon;
     private readonly TrayPinAnimationPanel _animPanel;
     private readonly ToolButton _closeButton;
-    private readonly ToolButton _gotItButton;
-    private readonly AccentActionButton _openSettingsButton;
+    private readonly TipActionButton _gotItButton;
+    private readonly TipActionButton _openSettingsButton;
     private readonly PinCheckRow _dontShowRow;
     private readonly int _pad;
     private readonly float _scale;
@@ -80,15 +80,19 @@ internal sealed class TrayPinTipForm : Form
             y += S(24) + S(8);
         }
 
-        _gotItButton = new ToolButton
+        _gotItButton = new TipActionButton(_scale)
         {
-            ShowBorder = true,
-            CornerRadius = 8,
+            Primary = true,
+            Icon = IconKind.ThumbsUp,
         };
         _gotItButton.Click += (_, _) => Dismiss();
         Controls.Add(_gotItButton);
 
-        _openSettingsButton = new AccentActionButton(_scale);
+        _openSettingsButton = new TipActionButton(_scale)
+        {
+            Primary = false,
+            Icon = IconKind.Settings,
+        };
         _openSettingsButton.Click += (_, _) =>
         {
             PersistSeenIfChecked();
@@ -98,10 +102,10 @@ internal sealed class TrayPinTipForm : Form
         Controls.Add(_openSettingsButton);
 
         var btnH = S(32);
-        var settingsW = Math.Max(S(172), TextRenderer.MeasureText(Strings.Get("TrayPinOpenSettings"), Font).Width + S(26));
-        var gotItW = Math.Max(S(78), TextRenderer.MeasureText(Strings.Get("TrayPinGotIt"), Font).Width + S(24));
-        _openSettingsButton.Bounds = new Rectangle(width - _pad - settingsW, y, settingsW, btnH);
-        _gotItButton.Bounds = new Rectangle(_openSettingsButton.Left - S(8) - gotItW, y, gotItW, btnH);
+        var settingsW = Math.Max(S(172), TextRenderer.MeasureText(Strings.Get("TrayPinOpenSettings"), Font).Width + S(42));
+        var gotItW = Math.Max(S(78), TextRenderer.MeasureText(Strings.Get("TrayPinGotIt"), Font).Width + S(40));
+        _gotItButton.Bounds = new Rectangle(width - _pad - gotItW, y, gotItW, btnH);
+        _openSettingsButton.Bounds = new Rectangle(_gotItButton.Left - S(8) - settingsW, y, settingsW, btnH);
 
         var totalH = y + btnH + S(15);
         ClientSize = new Size(width, totalH);
@@ -132,7 +136,7 @@ internal sealed class TrayPinTipForm : Form
         Text = Strings.Get("TrayPinTitle");
         _closeButton.AccessibleName = Strings.Get("TrayPinClose");
         _dontShowRow.LabelText = Strings.Get("TrayPinDontShow");
-        _gotItButton.Text = Strings.Get("TrayPinGotIt");
+        _gotItButton.LabelText = Strings.Get("TrayPinGotIt");
         _openSettingsButton.LabelText = Strings.Get("TrayPinOpenSettings");
         Invalidate();
     }
@@ -180,7 +184,6 @@ internal sealed class TrayPinTipForm : Form
         ForeColor = Theme.Text;
         _animPanel.BackColor = Theme.Surface;
         _dontShowRow.BackColor = Theme.Surface;
-        _openSettingsButton.BackColor = Theme.Surface;
         _closeButton.Invalidate();
         _gotItButton.Invalidate();
         _openSettingsButton.Invalidate();
@@ -424,26 +427,30 @@ internal sealed class TrayPinTipForm : Form
         return Color.Black;
     }
 
-    private sealed class AccentActionButton : Control
+    private sealed class TipActionButton : Control
     {
         private readonly float _scale;
         private bool _hovered;
         private bool _pressed;
 
-        public AccentActionButton(float scale)
+        public TipActionButton(float scale)
         {
             _scale = scale;
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.ResizeRedraw
-                | ControlStyles.UserPaint,
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor,
                 true);
+            BackColor = Color.Transparent;
             Cursor = Cursors.Hand;
             TabStop = true;
         }
 
         public string LabelText { get; set; } = string.Empty;
+        public bool Primary { get; set; } = true;
+        public IconKind Icon { get; set; } = IconKind.None;
 
         protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
@@ -464,17 +471,40 @@ internal sealed class TrayPinTipForm : Form
         {
             var g = e.Graphics;
             ThemePainter.PrepareHighQuality(g);
+            int S(int px) => (int)Math.Round(px * _scale);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            var alpha = _pressed ? 210 : _hovered ? 235 : 255;
-            ThemePainter.FillRounded(g, r, (int)Math.Round(8 * _scale), Color.FromArgb(alpha, WithReadableWhiteText(Theme.Accent)));
-            using var boldFont = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point);
+            Color ink;
+            if (Primary)
+            {
+                var alpha = _pressed ? 210 : _hovered ? 235 : 255;
+                ThemePainter.FillRounded(g, r, S(8), Color.FromArgb(alpha, WithReadableWhiteText(Theme.Accent)));
+                ink = Color.White;
+            }
+            else
+            {
+                ThemePainter.FillRounded(g, r, S(8), _pressed ? Theme.Pressed : _hovered ? Theme.Hover : Theme.SurfaceAlt);
+                ThemePainter.DrawRounded(g, r, S(8), _hovered || Focused ? Theme.Accent : Theme.BorderStrong);
+                ink = Theme.Text;
+            }
+            using var font = new Font("Segoe UI", 9f, Primary ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+            var textSize = TextRenderer.MeasureText(
+                g, LabelText, font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            var iconSize = S(12);
+            var gap = S(5);
+            var hasIcon = Icon != IconKind.None;
+            var total = (hasIcon ? iconSize + gap : 0) + textSize.Width;
+            var startX = Math.Max(S(6), (Width - total) / 2);
+            if (hasIcon)
+            {
+                var iconRect = new Rectangle(startX, (Height - iconSize) / 2, iconSize, iconSize);
+                Icons.Draw(g, Icon, iconRect, ink, 1.7f);
+                startX += iconSize + gap;
+            }
+            var textRect = new Rectangle(startX, 0, Math.Max(1, Width - startX - S(4)), Height);
             TextRenderer.DrawText(
-                g,
-                LabelText,
-                boldFont,
-                ClientRectangle,
-                Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                g, LabelText, font, textRect, ink,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         }
     }
 
