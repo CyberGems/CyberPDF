@@ -439,5 +439,7 @@
   "AnnotationCorruptFileKept": "O arquivo de anotações ilegível foi mantido como {0}.",
   "AnnotationSaveErrorTitle": "Anotações não salvas",
   "AnnotationSaveFailedRecovery": "Não foi possível salvar seus destaques e favoritos. Uma cópia de recuperação foi gravada em {0}. O CyberPDF tentará novamente na próxima alteração.",
-  "AnnotationSaveFailedNoRecovery": "Não foi possível salvar seus destaques e favoritos e também não foi possível gravar uma cópia de recuperação. Eles permanecem nesta janela até você fechar o CyberPDF."
+  "AnnotationSaveFailedNoRecovery": "Não foi possível salvar seus destaques e favoritos e também não foi possível gravar uma cópia de recuperação. Eles permanecem nesta janela até você fechar o CyberPDF.",
+  "SaveAsAnnotationsLocalStatus": "Salvo como {0}. Destaques e favoritos ficam no armazenamento local do CyberPDF e não são gravados no PDF.",
+  "SaveAsAnnotationsLocalHud": "Cópia salva · as anotações ficam no CyberPDF"
 }

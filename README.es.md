@@ -137,7 +137,7 @@ Windows puede avisar la primera vez que ejecutes el instalador porque la app aú
 
 Arrancas en la pestaña de inicio con tus archivos recientes. Abre un PDF con `Ctrl+O`, arrástralo a la ventana o pasa una ruta por línea de comandos. Elige Continuo, Página única o Dos páginas desde la barra de herramientas y usa el panel lateral para miniaturas, marcadores e índice del documento.
 
-Los resaltados y marcadores se guardan localmente por documento, así que no hace falta una cuenta. Los PDF protegidos piden contraseña en un diálogo temático, y la última página, el zoom y la rotación vuelven al reabrir el documento.
+Los resaltados y marcadores se guardan localmente por documento, así que no hace falta una cuenta. Se quedan en el almacén local de anotaciones de CyberPDF en este equipo: **Guardar documento como...** crea una copia idéntica del PDF y conserva las anotaciones de esa copia dentro de CyberPDF, pero no se incrustan en el archivo y otros lectores de PDF no las mostrarán. Los PDF protegidos piden contraseña en un diálogo temático, y la última página, el zoom y la rotación vuelven al reabrir el documento.
 
 Para la guía completa, consulta [Cómo usar CyberPDF](https://github.com/CyberGems/CyberPDF/wiki/How-Do-You-Use-es).
 

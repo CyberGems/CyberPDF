@@ -4964,11 +4964,11 @@ public sealed partial class MainWindow : Form
             }
             SyncTaskbarTitle();
 
-            var savedStatus = Strings.Format("SavedAsStatus", Path.GetFileName(dialog.FileName));
-            UpdateStatus(savedStatus);
+            var fileName = Path.GetFileName(dialog.FileName);
+            UpdateStatus(Strings.Format("SaveAsAnnotationsLocalStatus", fileName));
             if (reopenIfActive)
             {
-                ShowHudStatus(savedStatus.TrimEnd('.'), IconKind.Save);
+                ShowHudStatus(Strings.Get("SaveAsAnnotationsLocalHud"), IconKind.Save);
             }
             return true;
         }

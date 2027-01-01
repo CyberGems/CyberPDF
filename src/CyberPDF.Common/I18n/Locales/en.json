@@ -439,5 +439,7 @@
   "AnnotationCorruptFileKept": "The unreadable annotations file was kept as {0}.",
   "AnnotationSaveErrorTitle": "Annotations not saved",
   "AnnotationSaveFailedRecovery": "Your highlights and bookmarks could not be saved. A recovery copy was written to {0}. CyberPDF will retry on your next change.",
-  "AnnotationSaveFailedNoRecovery": "Your highlights and bookmarks could not be saved, and no recovery copy could be written. They stay in this window until you close CyberPDF."
+  "AnnotationSaveFailedNoRecovery": "Your highlights and bookmarks could not be saved, and no recovery copy could be written. They stay in this window until you close CyberPDF.",
+  "SaveAsAnnotationsLocalStatus": "Saved as {0}. Highlights and bookmarks stay in CyberPDF's local store and are not written into the PDF.",
+  "SaveAsAnnotationsLocalHud": "Copy saved · annotations stay in CyberPDF"
 }
