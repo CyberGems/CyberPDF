@@ -191,7 +191,9 @@ public sealed class WelcomeView : Control
 
             if (i == _hoverIndex)
             {
-                ThemePainter.FillRounded(g, row, 6, Theme.Hover);
+                var insetY = (int)Math.Round(2 * scale);
+                var hoverRect = new Rectangle(row.X, row.Y + insetY, row.Width, Math.Max(1, row.Height - insetY * 2));
+                ThemePainter.FillListRowHover(g, hoverRect, (int)Math.Round(7 * scale), Theme.Canvas);
             }
 
             var iconRect = new Rectangle(row.X + (int)Math.Round(10 * scale), row.Y + (row.Height - iconSize) / 2, iconSize, iconSize);
@@ -270,6 +272,14 @@ public sealed class WelcomeView : Control
             menu.ShowClamped(Cursor.Position);
         }
     }
+
+    internal void SetHoverIndexForTest(int index)
+    {
+        _hoverIndex = index;
+        Invalidate();
+    }
+
+    internal IReadOnlyList<Rectangle> ItemBoundsForTest => _itemBounds;
 
     private int ItemIndexAt(Point location)
     {

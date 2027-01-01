@@ -81,7 +81,10 @@ internal static class ScreenshotProbe
         bool exportAnnotationsDialog = false,
         bool sidePanelHover = false,
         string? zoomBannerMode = null,
-        int? panelRotation = null)
+        int? panelRotation = null,
+        bool switcherHover = false,
+        bool recentHover = false,
+        string? recentPath = null)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -100,6 +103,15 @@ internal static class ScreenshotProbe
         {
             window.SetRotationForTest(rotation);
             await Task.Delay(250);
+        }
+
+        if (recentHover)
+        {
+            window.ShowStartTabWithRecentForProbe(recentPath);
+            await Task.Delay(450);
+            window.SetRecentHoverForTest(0);
+            await Task.Delay(250);
+            Application.DoEvents();
         }
 
         if (window.MaximizeProbeRequested)
@@ -177,6 +189,12 @@ internal static class ScreenshotProbe
             {
                 Console.Error.WriteLine("shot: switcher did not open");
                 return;
+            }
+            if (switcherHover)
+            {
+                popup.SetHoveredRowForTest(0);
+                await Task.Delay(150);
+                Application.DoEvents();
             }
             var anchorArea = Screen.FromPoint(window.SwitcherAnchorForTest).WorkingArea;
             Console.Error.WriteLine(
