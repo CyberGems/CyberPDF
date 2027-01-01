@@ -851,7 +851,24 @@ public sealed class PageViewer : Control
         });
     }
 
-    private float DpiScale => DeviceDpi / 96f;
+    // The viewer starts hidden on the Start tab, so its handle is created only
+    // when the first document opens. Before that point DeviceDpi still reports
+    // the creation-time DPI, while the parent form already sits on the monitor
+    // that will display the page; resolve through the form until a handle exists.
+    private int LayoutDpi
+    {
+        get
+        {
+            if (IsHandleCreated)
+            {
+                return DeviceDpi;
+            }
+            var form = FindForm();
+            return form is not null && form.DeviceDpi > 0 ? form.DeviceDpi : DeviceDpi;
+        }
+    }
+
+    private float DpiScale => LayoutDpi / 96f;
 
     /// <summary>
     /// Zoom as the layout sees it: logical zoom times the DPI scale, so a page
@@ -1136,7 +1153,7 @@ public sealed class PageViewer : Control
             return;
         }
 
-        _lastDpi = DeviceDpi;
+        _lastDpi = LayoutDpi;
         var margin = ClientSize.Height;
         var top = Math.Max(0, _scrollY - margin);
         var bottom = _scrollY + ClientSize.Height + margin;
@@ -1304,18 +1321,27 @@ public sealed class PageViewer : Control
         RequestVisibleRenders();
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (_lastDpi != -1 && _lastDpi != DeviceDpi)
+        {
+            RebuildForDpiChange(_lastDpi);
+        }
+    }
+
     /// <summary>
     /// Moving to a monitor with another scale invalidates every band, since they
-    /// were rasterized for the previous DPI.
+    /// were rasterized for the previous DPI, and rebuilds the layout at the new
+    /// device scale. The viewport keeps the same page and a proportionally scaled
+    /// offset inside it instead of staying at the old monitor's pixel size.
     /// </summary>
     protected override void OnDpiChangedAfterParent(EventArgs e)
     {
         base.OnDpiChangedAfterParent(e);
         if (_lastDpi != -1 && _lastDpi != DeviceDpi)
         {
-            ResetTiles();
-            Invalidate();
-            RequestVisibleRenders();
+            RebuildForDpiChange(_lastDpi);
             if (_panning)
             {
                 Cursor = PanCursors.GetClosedHand(DeviceDpi);
@@ -1328,6 +1354,26 @@ public sealed class PageViewer : Control
                     UpdateHoverCursor(clientPoint);
                 }
             }
+        }
+    }
+
+    private void RebuildForDpiChange(int previousDpi)
+    {
+        if (_document is not null && _layout is { Slots.Count: > 0 })
+        {
+            var anchorPage = Math.Clamp(FirstVisiblePage, 0, _layout.Slots.Count - 1);
+            var anchorOffset = _scrollY - _layout.Slots[anchorPage].Top;
+            var ratio = previousDpi > 0 ? DeviceDpi / (float)previousDpi : 1f;
+            var scaledOffset = Math.Abs(ratio - 1f) > 0.001f
+                ? (int)Math.Round(anchorOffset * ratio)
+                : anchorOffset;
+            RebuildLayout(anchorPage, Math.Max(0, scaledOffset));
+        }
+        else
+        {
+            ResetTiles();
+            Invalidate();
+            RequestVisibleRenders();
         }
     }
 
