@@ -80,7 +80,8 @@ internal static class ScreenshotProbe
         bool extractDialog = false,
         bool exportAnnotationsDialog = false,
         bool sidePanelHover = false,
-        string? zoomBannerMode = null)
+        string? zoomBannerMode = null,
+        int? panelRotation = null)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -93,6 +94,12 @@ internal static class ScreenshotProbe
             window.Width = Math.Max(window.MinimumSize.Width, w);
             Application.DoEvents();
             await Task.Delay(150);
+        }
+
+        if (panelRotation is int rotation && window.HasDocument)
+        {
+            window.SetRotationForTest(rotation);
+            await Task.Delay(250);
         }
 
         if (window.MaximizeProbeRequested)
