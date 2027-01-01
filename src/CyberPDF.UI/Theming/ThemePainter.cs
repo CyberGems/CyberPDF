@@ -46,6 +46,32 @@ public static class ThemePainter
         g.DrawPath(pen, path);
     }
 
+    /// <summary>
+    /// Draws a rounded outline with evenly spaced dashes and round caps. Used
+    /// for the quiet add-tab tile where a solid fill would read too heavy.
+    /// </summary>
+    public static void DrawRoundedDashed(
+        Graphics g,
+        Rectangle bounds,
+        int radius,
+        Color color,
+        float thickness = 1f,
+        float dash = 3f,
+        float gap = 3f)
+    {
+        using var path = RoundedRect(bounds, radius);
+        var width = Math.Max(0.1f, thickness);
+        using var pen = new Pen(color, width)
+        {
+            DashStyle = DashStyle.Custom,
+            DashPattern = [Math.Max(0.5f, dash / width), Math.Max(0.5f, gap / width)],
+            DashCap = DashCap.Round,
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+        };
+        g.DrawPath(pen, path);
+    }
+
     /// <summary>Fills a rectangle with only the top corners rounded, for tabs that sit on the strip line.</summary>
     public static void FillRoundedTop(Graphics g, Rectangle bounds, int radius, Color color)
     {

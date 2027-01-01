@@ -98,6 +98,69 @@ public sealed class ToolbarAndChromePolishTests
     }
 
     [Fact]
+    public void TabStripPlusButtonUsesADashedOutlineInsteadOfASolidTile()
+    {
+        RunOnSta(() =>
+        {
+            var previousTheme = Theme.CurrentTheme;
+            try
+            {
+                foreach (var theme in AllThemes)
+                {
+                    Theme.Apply(theme, AccentTints.Cyan);
+                    using var strip = new TabStrip { Size = new Size(600, 32) };
+                    strip.SetTabs([new DocumentTabItem("a", "One.pdf", @"C:\docs\One.pdf")], 0);
+                    strip.CreateControl();
+                    var add = strip.AddButtonRectForTest;
+                    var scale = strip.DeviceDpi > 0 ? strip.DeviceDpi / 96f : 1f;
+                    var interior = new Point(add.Left + (int)Math.Round(5 * scale), add.Top + add.Height / 2);
+
+                    strip.SetHoverAddForTest(false);
+                    using (var rest = new Bitmap(strip.Width, strip.Height))
+                    {
+                        strip.DrawToBitmap(rest, new Rectangle(0, 0, strip.Width, strip.Height));
+                        Assert.Equal(Theme.Bg.ToArgb(), rest.GetPixel(interior.X, interior.Y).ToArgb());
+
+                        // The top outline alternates between visible dashes and gaps.
+                        var outline = Rectangle.Inflate(add, -(int)Math.Round(scale), -(int)Math.Round(scale));
+                        var searchLeft = outline.Left + (int)Math.Round(8 * scale);
+                        var searchRight = outline.Right - (int)Math.Round(8 * scale);
+                        var sawDash = false;
+                        var sawGap = false;
+                        for (var x = searchLeft; x <= searchRight; x++)
+                        {
+                            var inked = false;
+                            for (var y = Math.Max(0, outline.Top - 1); y <= Math.Min(strip.Height - 1, outline.Top + 2); y++)
+                            {
+                                if (rest.GetPixel(x, y).ToArgb() != Theme.Bg.ToArgb())
+                                {
+                                    inked = true;
+                                    break;
+                                }
+                            }
+                            if (inked) sawDash = true;
+                            else sawGap = true;
+                        }
+                        Assert.True(sawDash, $"Plus outline should be visible in {theme}.");
+                        Assert.True(sawGap, $"Plus outline should be dashed in {theme}.");
+                    }
+
+                    strip.SetHoverAddForTest(true);
+                    using (var hover = new Bitmap(strip.Width, strip.Height))
+                    {
+                        strip.DrawToBitmap(hover, new Rectangle(0, 0, strip.Width, strip.Height));
+                        Assert.NotEqual(Theme.Bg.ToArgb(), hover.GetPixel(interior.X, interior.Y).ToArgb());
+                    }
+                }
+            }
+            finally
+            {
+                Theme.Apply(previousTheme);
+            }
+        });
+    }
+
+    [Fact]
     public void SidePanelResizeClampsAtTheMaximumWidth()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"cyberpdf-panel-width-{Guid.NewGuid():N}");
