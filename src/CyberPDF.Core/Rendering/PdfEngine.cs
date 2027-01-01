@@ -95,7 +95,11 @@ public sealed class PdfEngine : IDisposable
     /// <paramref name="tileOffsetY"/> is set the bitmap holds one horizontal
     /// band of a taller page: <paramref name="pixelHeight"/> is the band height
     /// and <paramref name="fullPixelHeight"/> the whole page, which is what
-    /// PDFium needs to place the slice.
+    /// PDFium needs to place the slice. Pass <paramref name="cache"/> false
+    /// for one-off rasters such as print pages: PDFium still renders on its
+    /// thread, but the result is not looked up in or stored in the page cache,
+    /// so a long print job cannot hold tens of megabytes of print-only pixels
+    /// and evict interactive viewer tiles.
     /// </summary>
     public bool Render(
         PdfDocument document,
@@ -106,12 +110,13 @@ public sealed class PdfEngine : IDisposable
         Action<RenderResult> onSuccess,
         Action<Exception>? onError = null,
         int tileOffsetY = 0,
-        int fullPixelHeight = 0)
+        int fullPixelHeight = 0,
+        bool cache = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         return Enqueue(new RenderWorkItem(
             document, pageIndex, pixelWidth, pixelHeight, rotation,
-            onSuccess, onError, tileOffsetY, fullPixelHeight));
+            onSuccess, onError, tileOffsetY, fullPixelHeight, cache));
     }
 
     /// <summary>
@@ -576,6 +581,7 @@ public sealed class PdfEngine : IDisposable
         private readonly Action<Exception>? _onError;
         private readonly int _tileOffsetY;
         private readonly int _fullPixelHeight;
+        private readonly bool _cacheResult;
 
         public RenderWorkItem(
             PdfDocument document,
@@ -586,7 +592,8 @@ public sealed class PdfEngine : IDisposable
             Action<RenderResult> onSuccess,
             Action<Exception>? onError,
             int tileOffsetY,
-            int fullPixelHeight)
+            int fullPixelHeight,
+            bool cacheResult)
         {
             _document = document;
             _pageIndex = pageIndex;
@@ -597,6 +604,7 @@ public sealed class PdfEngine : IDisposable
             _onError = onError;
             _tileOffsetY = tileOffsetY;
             _fullPixelHeight = fullPixelHeight > 0 ? fullPixelHeight : pixelHeight;
+            _cacheResult = cacheResult;
         }
 
         private CacheKey Key => new(_pageIndex, _pixelWidth, _pixelHeight, _rotation, _tileOffsetY, _fullPixelHeight, _document.Id);
@@ -626,7 +634,7 @@ public sealed class PdfEngine : IDisposable
             }
 
             var cache = engine._cache;
-            if (cache.TryGetRetained(Key, out var cached) && cached is not null)
+            if (_cacheResult && cache.TryGetRetained(Key, out var cached) && cached is not null)
             {
                 if (TrySettle())
                 {
@@ -676,8 +684,12 @@ public sealed class PdfEngine : IDisposable
 
             // Cache acquires its own ref when stored; the caller always owns the
             // initial ref so eviction on the worker thread cannot dispose pixels
-            // while PageViewer still holds them.
-            _ = cache.AddAndRetain(Key, rendered);
+            // while PageViewer still holds them. Print rasters opt out of the
+            // cache entirely and stay with their caller.
+            if (_cacheResult)
+            {
+                _ = cache.AddAndRetain(Key, rendered);
+            }
             if (TrySettle())
             {
                 try

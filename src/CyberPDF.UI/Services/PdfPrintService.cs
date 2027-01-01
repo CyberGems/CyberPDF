@@ -448,11 +448,13 @@ public static class PdfPrintService
             rotation: userRotation,
             onSuccess: result =>
             {
-                Bitmap? copy = null;
+                Bitmap? owned = null;
                 Exception? copyFailure = null;
                 try
                 {
-                    copy = new Bitmap(result.Page.Bitmap);
+                    owned = result.CallerOwns
+                        ? result.Page.TakeBitmap()
+                        : new Bitmap(result.Page.Bitmap);
                 }
                 catch (Exception ex)
                 {
@@ -465,9 +467,10 @@ public static class PdfPrintService
                         result.Page.Dispose();
                     }
                 }
-                slot.Complete(copy, copyFailure);
+                slot.Complete(owned, copyFailure);
             },
-            onError: ex => slot.Complete(null, ex));
+            onError: ex => slot.Complete(null, ex),
+            cache: false);
 
         if (!queued)
         {
