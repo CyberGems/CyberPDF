@@ -71,6 +71,7 @@
   "NoBookmarks": "This document has no bookmarks",
   "PageNumber": "Page {0}",
   "ToggleSidePanel": "Pages and bookmarks",
+  "ShowSidePanelTooltip": "Show pages and bookmarks",
   "Minimize": "Minimize",
   "Maximize": "Maximize",
   "Restore": "Restore",

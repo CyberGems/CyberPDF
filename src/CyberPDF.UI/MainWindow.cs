@@ -1602,7 +1602,12 @@ public sealed partial class MainWindow : Form
         _toolTip.Attach(_printButton, () => Strings.Get("Print"), () => "Ctrl+P");
         _toolTip.Attach(_settingsButton, () => Strings.Get("Settings"), () => SettingsShortcut);
         _toolTip.Attach(_sidePanelButton, () => Strings.Get("ToggleSidePanel"), () => "F4");
-        _toolTip.Attach(_sidePanelHandle, () => Strings.Get("ToggleSidePanel"), () => "F4");
+        // The floating handle only explains itself while the panel is closed;
+        // once open the chevron already shows that it folds the panel back.
+        _toolTip.Attach(
+            _sidePanelHandle,
+            () => _sidePanel.Visible ? string.Empty : Strings.Get("ShowSidePanelTooltip"),
+            () => _sidePanel.Visible ? null : "F4");
         _toolTip.Attach(_brandButton, () => Strings.Get("AboutTitle"), null);
         _toolTip.Attach(_themeButton, () => Strings.Get("ChangeTheme"), () => "Alt+T");
         _toolTip.Attach(_minimizeButton, () => Strings.Get("Minimize"),
@@ -2904,6 +2909,8 @@ public sealed partial class MainWindow : Form
         _sidePanel.Visible = visible;
         _sidePanelButton.IsActive = visible;
         _sidePanelHandle.IsPanelOpen = visible;
+        _sidePanelHandle.AccessibleName = Strings.Get(visible ? "ToggleSidePanel" : "ShowSidePanelTooltip");
+        _toolTip?.Dismiss();
         PositionSidePanelHandle();
         if (visible)
         {
@@ -5527,7 +5534,8 @@ public sealed partial class MainWindow : Form
         _rotateRightButton.AccessibleName = Strings.Get("RotateRight");
         _searchButton.AccessibleName = Strings.Get("Search");
         _sidePanelButton.AccessibleName = Strings.Get("ToggleSidePanel");
-        _sidePanelHandle.AccessibleName = Strings.Get("ToggleSidePanel");
+        _sidePanelHandle.AccessibleName = Strings.Get(
+            _sidePanelHandle.IsPanelOpen ? "ToggleSidePanel" : "ShowSidePanelTooltip");
         _searchPreviousButton.AccessibleName = Strings.Get("SearchPrevious");
         _searchNextButton.AccessibleName = Strings.Get("SearchNext");
 
@@ -5792,6 +5800,8 @@ public sealed partial class MainWindow : Form
         _sidePanelButton.IsActive = hasDocument && _sidePanel.Visible;
         _sidePanelHandle.Visible = hasDocument;
         _sidePanelHandle.IsPanelOpen = hasDocument && _sidePanel.Visible;
+        _sidePanelHandle.AccessibleName = Strings.Get(
+            hasDocument && _sidePanel.Visible ? "ToggleSidePanel" : "ShowSidePanelTooltip");
         if (hasDocument)
         {
             PositionSidePanelHandle();

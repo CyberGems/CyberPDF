@@ -71,6 +71,7 @@
   "NoBookmarks": "Este documento não tem favoritos",
   "PageNumber": "Página {0}",
   "ToggleSidePanel": "Páginas e favoritos",
+  "ShowSidePanelTooltip": "Mostrar páginas e favoritos",
   "Minimize": "Minimizar",
   "Maximize": "Maximizar",
   "Restore": "Restaurar",

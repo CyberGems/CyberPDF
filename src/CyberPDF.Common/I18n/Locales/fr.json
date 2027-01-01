@@ -71,6 +71,7 @@
   "NoBookmarks": "Ce document n’a pas de signets",
   "PageNumber": "Page {0}",
   "ToggleSidePanel": "Pages et signets",
+  "ShowSidePanelTooltip": "Afficher les pages et les signets",
   "Minimize": "Réduire",
   "Maximize": "Agrandir",
   "Restore": "Restaurer",
