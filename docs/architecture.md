@@ -58,24 +58,33 @@ text, links or forms), Electron with PDF.js (wrong footprint).
 6. Rises and falls of zoom, rotation and size change the render geometry. The
    previous generation is dropped explicitly instead of waiting for the byte
    budget to evict it; without that, stale bands kept about 100 MB resident.
+7. Printing streams pages through a bounded one-page look-ahead buffer on the
+   same engine thread instead of pre-rendering the whole job, and releases each
+   page bitmap before the next page advances. Memory stays flat for long print
+   jobs, and cancellation, engine failures and spooler errors unblock and
+   dispose the buffered pages.
 
 ## Measured results of the final build
 
-Self-contained folder publish (no .NET runtime required):
+Self-contained folder publish (no .NET runtime required), measured on the
+development machine at 150% display scaling with a clean profile:
 
-| Scenario | Startup | Working set | Private |
-|---|---|---|---|
-| Empty window | ~0.24 s warm | 59 MB | 19 MB |
-| Ordinary one-page document | ~0.24 s | 65 MB | 24 MB |
-| One page 1,200 x 4,069 pt (worst case) | ~0.36 s | 91 MB | 50 MB |
+| Scenario | Working set | Private |
+|---|---|---|
+| Empty window | 65 MB | 20 MB |
+| Ordinary one-page document | 71 MB | 26 MB |
+| One page 1,200 x 4,069 pt (worst case) | 98 MB | 51 MB |
 
-Installed build, launched from the program files folder:
+Startup to first window measured 2.4-3.9 s across 11 clean launches in this
+multi-monitor test session with background work. Earlier 0.24-0.36 s figures
+came from an older build and a quieter session, so they are not reused.
+
+Installed package sizes:
 
 | | |
 |---|---|
-| Installer download | 38 MB (compresses the 122 MB install) |
-| Installed | 122 MB |
-| Private memory with a document open | 41 MB |
+| Installer download | 39 MB (compresses the 121 MB install) |
+| Installed | 121 MB |
 
 The worst-case document holds 4 bands, 27 MB of pixels, against a 64 MB cache
 budget. After three full scroll passes and six zoom changes the process returns to
@@ -84,7 +93,7 @@ a steady state instead of accumulating.
 ### Single-file packaging costs memory
 
 The same app published as a self-contained single file measured 82 MB private
-with an empty window and 114 MB with a document open, against 19 MB and 50 MB in
+with an empty window and 114 MB with a document open, against 20 MB and 51 MB in
 a folder publish. The single-file host keeps the extracted runtime mappings
 alive. Since the suite already ships folder publishes and an installer compresses
 them, the single-file bundle was dropped.

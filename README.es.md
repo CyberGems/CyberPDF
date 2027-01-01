@@ -25,7 +25,7 @@
 
 <div align="center">
 
-### Un lector de PDF rápido y ligero para Windows, hecho para abrirse en menos de medio segundo.
+### Un lector de PDF rápido y ligero para Windows, construido directamente sobre PDFium de Chromium.
 
 </div>
 
@@ -83,33 +83,23 @@ Consulta la galería completa de capturas en [cybergems.org](https://cybergems.o
 
 ## 📕 ¿Por qué CyberPDF?
 
-Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF se mantiene rápido y ligero e incluye pestañas, resaltados de texto, marcadores personales, búsqueda, impresión y enlaces clicables.
+Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF se mantiene ligero e incluye pestañas, búsqueda, organización de páginas, anotaciones locales e impresión.
 
-El motor pinta directamente en el mapa de bits que dibuja la ventana, las páginas se generan en franjas horizontales, un único hilo serializado atiende todas las peticiones, solo se dibuja lo visible y los renders obsoletos se descartan en cuanto cambia el zoom o el tamaño.
+Funciona directamente sobre PDFium de Chromium desde una ventana nativa de WinForms, sin cargar un navegador. Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todas las herramientas y [docs/architecture.md](docs/architecture.md) para el diseño de renderizado y las mediciones.
 
 ---
 
 ## ✨ Funciones principales
 
-- Pestaña de inicio y pestañas de documentos (`+` o `Ctrl+T`) con archivos recientes y arrastrar y soltar
-- Varios PDF abiertos a la vez (`Ctrl+Tab` / `Ctrl+Shift+Tab` para cambiar, `Ctrl+W` para cerrar una pestaña)
-- Restauración de sesión al iniciar (opcional, activada por defecto): el tamaño de la ventana y las pestañas abiertas vuelven al reiniciar la app
-- Abre desde el diálogo, arrastrando o por línea de comandos, con diálogo de contraseña temático para archivos protegidos
-- Modos continuo, página única y dos páginas, más un filtro nocturno opcional (`Alt+N`)
-- Desplazamiento vertical y horizontal con barras temáticas, rueda del ratón (`Ctrl+Rueda` para zoom, `Shift+Rueda` en horizontal), botón central y herramienta mano predeterminada (`Alt+H`)
-- Herramienta de selección de texto (`Alt+S`) compatible con selección multipágina y desplazamiento automático en bordes, copia y resaltados en cuatro colores (`Alt+L` o menú contextual de la página) guardados por documento en `%LOCALAPPDATA%\CyberPDF\annotations.json`
-- Marcadores personales por página (`Ctrl+B`) en el panel lateral sobre el índice, renombrables en línea y señalados con una cinta en las miniaturas
-- Enlaces internos clicables y enlaces web o de correo externos
-- Búsqueda flotante centrada (`Ctrl+F`) con mayúsculas (`Aa`), palabra completa (`ab`), contador y navegación con `Enter` / `Shift+Enter` sin mover el diseño de la página
-- Panel lateral con miniaturas y marcadores (`F4`), reordenación de páginas arrastrando miniaturas, menú contextual por página (girar a la izquierda, girar a la derecha, extraer páginas (`Ctrl+E`) a un PDF nuevo con filtros rápidos `Actual`/`Impares`/`Pares`/`Todo`, botón `Invertir`, opción recordada de abrir al guardar y vista previa en vivo del resumen de páginas, **Guardar página como...** con interruptor opcional **Abrir página al guardar** en Ajustes → General, junto a **Guardar documento como...** tanto en el menú lateral como en el del lienzo, y eliminar página) con deshacer/rehacer por sesión (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`), punto de sin guardar hasta guardar con `Ctrl+S`, tirador flotante en el borde, borde redimensionable y estado recordado por documento
-- Barra de estado interactiva: página anterior y siguiente, clic en el contador (`Ctrl+G`) para saltar con campo redondeado y validación en vivo, y un bloque de zoom a la derecha con botón rápido de ajuste (que resalta el porcentaje cuando Ajustar al ancho o Ajustar página está activo), botones `-`/`+`, un control deslizante logarítmico (de 10% a 800% con anclaje en 100%, burbuja al arrastrar y banner flotante de ancho estable sobre el pie con entrada/salida suave y transiciones de tamaño para zoom, rotación, modo de vista, modo nocturno, cambio de herramienta, copia, marcadores, resaltados con icono teñido según el color, edición de páginas, deshacer/rehacer, extracción, combinación, recarga y guardado) y porcentaje clicable para ajustes rápidos o entrada directa personalizada (clic derecho, doble clic o **Zoom personalizado...**)
-- Guardar una copia (`Ctrl+S`), combinar dos o más PDF con rangos de páginas opcionales por archivo (por ejemplo `1-3, 5`) y reordenación mediante arrastrar y soltar (barra de herramientas, menú Más o acciones agrupadas de clic derecho en el Explorador `Abrir con CyberPDF` y `Combinar con CyberPDF`, dentro de **Mostrar más opciones** en Windows 11; al combinar desde el Explorador se abre el panel lateral en miniaturas, cerrar pestañas sin guardar pide confirmar si guardar o descartar, y el índice y los resaltados locales no se transfieren al combinar), impresión (`Ctrl+P`), propiedades del documento (`Ctrl+D`) y recarga (`F5`)
-- Zoom de 10% a 800% (control deslizante en el pie con botones `-`/`+` y atajos de teclado), ajustar al ancho, ajustar página completa, volver al 100%, rotación en pasos de 90 grados y menú de desbordamiento (`»`) en ventanas estrechas
-- Tres temas con vistas previas en miniatura y 10 tintes de acento (incluido Plata, activos en Predeterminado, Gris y Claro) que comparten una tarjeta en Ajustes y en la configuración rápida, un deslizador de intensidad de acento de Suave a Original con vista previa en vivo al arrastrar, cambio en vivo entre seis idiomas (inglés, español, alemán, francés, italiano y portugués) y configuración como lector de PDF predeterminado en Ajustes (y activada por defecto en el instalador)
-- Ajustes con cuatro secciones, aplicación inmediata y un buscador fijo en la barra lateral (`Ctrl+F`) que coincide con etiquetas, descripciones, secciones y opciones, agrupa resultados por sección y salta al control real
-- Icono en la bandeja del sistema con menú rápido temático (Mostrar/Ocultar, Abrir PDF, Ajustes, Más recientes, Ayuda, Acerca de y búsqueda de actualizaciones)
-- Diálogo Acerca de con icono oficial, comprobación de actualizaciones en GitHub, copia de diagnósticos y enlaces a las apps de la suite CyberGems
-- Una sola ventana por sesión: abrir otro PDF crea una pestaña nueva en la ventana activa
+- **Lectura rápida y nativa.** Construido directamente sobre PDFium de Chromium sin cargar un navegador, con modos Continuo, Página única y Dos páginas, zoom del 10 % al 800 %, ajuste al ancho o a la página, rotación y filtro de página oscuro.
+- **Pestañas y sesiones.** Mantén varios PDF abiertos en una ventana, cambia con un selector de pestañas buscable, reabre pestañas cerradas y restaura la sesión anterior cuando quieras.
+- **Búsqueda y navegación.** Buscador flotante con mayúsculas, palabra completa, contador en vivo y navegación con `F3`, además de miniaturas, índice, marcadores personales y salto de página con `Ctrl+G`.
+- **Organización de páginas.** Reordena miniaturas, gira o elimina páginas, extrae rangos, combina PDF con rangos por archivo y deshaz o rehaz ediciones antes de guardar.
+- **Anotaciones locales.** Los resaltados en cuatro colores y marcadores personales se guardan por documento en tu equipo y no se incrustan en el PDF, así que otros lectores no los muestran. **Guardar documento como...** conserva una copia local de las anotaciones dentro de CyberPDF.
+- **Privado por diseño.** Sin cuentas, nube, telemetría ni analítica, y PDFium llega sin V8 ni XFA para que los PDF no ejecuten scripts. La comprobación de actualizaciones opcional es la única petición automática de red.
+- **Listo para cada día.** Tres temas con diez tintes de acento, seis idiomas de interfaz, Ajustes con búsqueda, hoja de atajos, acciones del Explorador e icono en la bandeja.
+
+Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todos los controles y detalles.
 
 ---
 
@@ -154,7 +144,7 @@ Para la guía completa, consulta [Cómo usar CyberPDF](https://github.com/CyberG
 | **Arquitectura** | x64 |
 | **Procesador** | Doble núcleo a 2 GHz o equivalente |
 | **Memoria** | 2 GB |
-| **Espacio en disco** | ~130 MB |
+| **Espacio en disco** | ~125 MB |
 | **Entorno de ejecución** | Ninguno (compilación autocontenida) |
 | **Privilegios** | Usuario estándar |
 
@@ -164,24 +154,20 @@ CyberPDF es una aplicación WinForms sobre .NET 10 que llama a PDFium de Chromiu
 
 ### Por qué es rápido
 
-- **PDFium pinta directamente en el mapa de bits que dibuja la ventana.** Los píxeles de cada página existen una sola vez en memoria, no dos.
-- **Las páginas se generan en franjas horizontales.** Un póster se convierte en unas pocas reservas pequeñas en lugar de un búfer enorme.
-- **Un solo hilo de render, una sola cola.** El motor no es seguro entre hilos, y una tubería serializada es correcta y suficientemente rápida.
-- **Solo se genera lo visible**, con una pantalla de precarga.
-- **Los renders obsoletos se descartan explícitamente** al cambiar el zoom o el tamaño, en lugar de quedarse hasta que el presupuesto de caché los expulse.
+CyberPDF llama directamente a PDFium de Chromium desde una ventana nativa de WinForms y renderiza solo las páginas visibles en franjas horizontales, así los píxeles existen una sola vez en memoria y el consumo se mantiene estable. Consulta [docs/architecture.md](docs/architecture.md) para el hilo único del motor, el diseño por franjas, la caché de 64 MB por defecto y las mediciones que respaldan estas decisiones.
 
 ### Medido
 
-Compilación autocontenida, medida en la máquina de desarrollo:
+Compilación autocontenida en carpeta, medida en la máquina de desarrollo con un perfil limpio y escalado al 150 %. Son resultados medidos, no estimaciones:
 
 | | |
 |---|---|
-| Arranque | 0,24-0,36 s |
-| Memoria, ventana vacía | 19 MB privados (59 MB residentes) |
-| Memoria, documento normal | 24 MB privados (65 MB residentes) |
-| Memoria, página alta extrema | 50 MB privados (91 MB residentes) |
-| Descarga del instalador | 38 MB |
-| Instalado | 122 MB |
+| Arranque hasta la primera ventana | ~2,4-3,9 s |
+| Memoria, ventana vacía | 20 MB privados (65 MB residentes) |
+| Memoria, documento normal | 26 MB privados (71 MB residentes) |
+| Memoria, página alta extrema | 51 MB privados (98 MB residentes) |
+| Descarga del instalador | 39 MB |
+| Instalado | 121 MB |
 
 Los detalles completos y las alternativas descartadas están en [docs/architecture.md](docs/architecture.md).
 
@@ -233,49 +219,15 @@ CyberPDF.exe --shot salida.png documento.pdf
 
 ## ⌨️ Atajos de teclado
 
+Pulsa `Ctrl+/` dentro de la app para abrir la hoja de atajos buscable, o consulta [Atajos de teclado](https://github.com/CyberGems/CyberPDF/wiki/Keyboard-Shortcuts-es) para ver la lista completa.
+
 | Teclas | Acción |
 |---|---|
-| `Ctrl+O` | Abrir un documento |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+Rueda` | Acercar / alejar |
-| `Ctrl+0` | Tamaño real |
-| `Ctrl+R` | Girar en sentido horario |
-| `Alt+R` | Girar en sentido antihorario |
-| `Alt+W` | Ajustar al ancho |
-| `Alt+P` | Ajustar página completa |
-| `Alt+H` | Herramienta mano (desplazar, predeterminada) |
-| `Alt+S` | Herramienta de selección de texto |
-| `Alt+N` | Alternar modo nocturno de página |
-| `Alt+T` | Cambiar tema |
-| `Ctrl+F` | Buscar en el documento |
-| `Ctrl+G` | Ir a página |
-| `Ctrl+S` | Guardar una copia (`Guardar documento como...`) |
-| `Ctrl+E` | Extraer páginas |
-| `Ctrl+P` | Imprimir |
-| `Ctrl+D` | Propiedades del documento |
-| `F4` | Miniaturas y marcadores |
-| `F5` | Recargar documento |
-| `Ctrl+Z` | Deshacer cambio de página |
-| `Ctrl+Shift+Z` | Rehacer cambio de página |
-| `F3` | Siguiente coincidencia |
-| `Shift+F3` | Coincidencia anterior |
-| `Ctrl+C` | Copiar la selección |
-| `Ctrl+A` | Seleccionar la página actual |
-| `Alt+L` | Resaltar la selección |
-| `Ctrl+B` | Alternar marcador en la página actual |
-| `Ctrl+T` | Abrir una nueva pestaña de inicio |
-| `Ctrl+Shift+T` | Reabrir la última pestaña cerrada |
-| `Ctrl+Tab` | Siguiente pestaña abierta |
-| `Ctrl+Shift+Tab` | Pestaña abierta anterior |
-| `Ctrl+W` | Cerrar pestaña activa o ventana |
-| `F11` | Maximizar / restaurar |
-| `Alt+M` | Abrir el menú Más |
-| `Ctrl+,` | Abrir Ajustes |
-| `Ctrl+F` (en Ajustes) | Buscar ajustes |
-| `Flecha arriba` / `Flecha abajo` / `Enter` (en resultados de Ajustes) | Moverse por los resultados y abrir el ajuste seleccionado |
-| `Esc` (en Ajustes) | Limpiar la búsqueda y luego cerrar Ajustes |
-| `F1` | Acerca de CyberPDF |
-| `Av Pág` / `Re Pág` | Desplazar una pantalla o cambiar de página |
-| `Inicio` / `Fin` | Principio / final del documento |
+| `Ctrl+O` / `Ctrl+P` | Abrir / imprimir |
+| `Ctrl+F` / `Ctrl+G` | Buscar / ir a página |
+| `Ctrl+S` / `Ctrl+T` | Guardar una copia / nueva pestaña |
+| `Ctrl+B` / `Alt+L` | Marcador / resaltar |
+| `F4` / `Ctrl+,` | Panel lateral / Ajustes |
 
 ---
 

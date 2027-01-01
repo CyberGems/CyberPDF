@@ -25,7 +25,7 @@
 
 <div align="center">
 
-### A fast, lightweight PDF reader for Windows, built to open in under half a second.
+### A fast, lightweight PDF reader for Windows, built directly on Chromium's PDFium.
 
 </div>
 
@@ -83,33 +83,23 @@ See the full screenshot gallery on [cybergems.org](https://cybergems.org/apps/cy
 
 ## 📕 Why CyberPDF?
 
-Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF stays fast and lightweight while still including tabs, text highlights, personal bookmarks, search, printing and clickable links.
+Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF stays lightweight while including tabs, search, page organization, local annotations and printing.
 
-The engine paints straight into the bitmap the window draws, pages render in horizontal bands, one serialized render thread serves every request, only visible pages are drawn, and stale renders are dropped as soon as zoom or size changes.
+It runs directly on Chromium's PDFium from a native WinForms window, without a browser runtime. See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every tool and [docs/architecture.md](docs/architecture.md) for the rendering design and measurements.
 
 ---
 
 ## ✨ Key Features
 
-- Start tab and new document tabs (`+` or `Ctrl+T`) with recent files and drag-and-drop support
-- Multiple PDFs open at once (`Ctrl+Tab` / `Ctrl+Shift+Tab` to switch, `Ctrl+W` to close a tab)
-- Session restore on startup (optional, on by default): window size and open tabs come back when the app relaunches
-- Open by dialog, drag and drop or command line, with a themed password prompt for protected files
-- Continuous, single-page and two-page layouts, plus an optional dark page filter (`Alt+N`)
-- Vertical and horizontal scrolling with themed scrollbars, mouse wheel (`Ctrl+Wheel` to zoom, `Shift+Wheel` horizontally), middle-drag and default hand tool (`Alt+H`)
-- Text selection tool (`Alt+S`) supporting single and multi-page drags with edge auto-scroll, copy and highlights in four colors (`Alt+L` or the page context menu), with annotations saved per document in `%LOCALAPPDATA%\CyberPDF\annotations.json`
-- Personal page bookmarks (`Ctrl+B`) shown in the side panel above the outline, renameable inline and marked with a ribbon on thumbnails
-- Clickable internal links and external web or mail links
-- Centered floating search (`Ctrl+F`) with match case (`Aa`), whole word (`ab`), counter and `Enter` / `Shift+Enter` navigation without shifting the page layout
-- Side panel with thumbnails and bookmarks (`F4`), drag-and-drop thumbnail reordering, right-click page actions (rotate left, rotate right, extract pages (`Ctrl+E`) to a new PDF with quick `Current`/`Odd`/`Even`/`All` presets, `Invert` selection, a remembered open-after-save option and live page summary preview, **Save page as...** with an optional **Open page after saving** toggle in Settings → General, right beside **Save document as...** in both the sidebar and canvas context menus, delete page) with per-session Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`), unsaved tab dot until saved with `Ctrl+S`, floating edge handle, resizable border and state remembered per document
-- Interactive status bar: previous and next page, click the page counter (`Ctrl+G`) to jump with rounded live-validated input, and a right-side zoom cluster with a quick fit-mode toggle (highlighting the percentage when Fit width or Fit page is active), `-`/`+` buttons, a logarithmic zoom slider (10% to 800% with a magnetic 100% detent, live drag bubble and a fixed-width bottom-anchored floating HUD with smooth fade-in, fade-out and size transitions for zoom, rotation, view-mode, dark page mode, tool switching, copy, bookmark, color-tinted highlight, page-edit, undo/redo, extract, merge, reload and save actions) and a clickable zoom percentage for presets or custom inline entry (right-click, double-click, or **Custom zoom...**)
-- Save a copy (`Ctrl+S`), merge two or more PDFs with optional per-file page ranges (for example `1-3, 5`) and drag-and-drop row reordering (toolbar, More menu, or grouped Explorer right-click entries `Open with CyberPDF` and `Merge with CyberPDF`, under **Show more options** on Windows 11; Explorer merges open straight to the thumbnails side panel, closing unsaved merged or reordered tabs asks to save or discard, and outlines and local highlights are not carried over on merge), printing (`Ctrl+P`), document properties (`Ctrl+D`) and reload (`F5`)
-- Zoom from 10% to 800% (footer slider with `-`/`+` buttons and keyboard zoom shortcuts), fit width, fit page, 100% reset, rotation in 90 degree steps and a responsive toolbar overflow menu (`»`) on narrow windows
-- Three themes with miniature window previews and 10 accent tints (including Silver, kept active across Default, Gray and Light) sharing one card in Settings and the quick setup, an accent intensity slider from Soft to Original with live preview while dragging, live switching between six languages (English, Spanish, German, French, Italian and Portuguese), and default PDF reader setup in Settings (and checked by default in the installer)
-- Settings with four sections, instant apply, and a sidebar search field (`Ctrl+F`) that matches labels, descriptions, sections and options, groups results by section and jumps to the real control
-- System tray icon and themed quick menu (Show/Hide, Open PDF, Settings, Most recent PDFs, Help, About and update check)
-- About dialog with official icon, GitHub update check, one-click diagnostics copy and links to sibling CyberGems apps
-- One window per session: opening another PDF creates a new tab in the running window
+- **Fast, native reading.** Built directly on Chromium's PDFium without a browser runtime, with Continuous, Single Page and Two Pages layouts, 10% to 800% zoom, fit modes, rotation and a dark page filter.
+- **Tabs and sessions.** Keep several PDFs open in one window, switch through a searchable tab switcher, reopen closed tabs and restore the previous session when you want it.
+- **Search and navigation.** Floating search with match case, whole word, a live match counter and `F3` navigation, plus thumbnails, the document outline, personal bookmarks and `Ctrl+G` page jump.
+- **Page organization.** Reorder thumbnails, rotate or delete pages, extract ranges, merge PDFs with per-file page ranges, and undo or redo page edits before saving.
+- **Local annotations.** Highlights in four colors and personal bookmarks are saved per document on your PC and are not embedded in the PDF, so other readers do not show them. **Save document as...** keeps a matching annotation copy inside CyberPDF.
+- **Private by design.** No accounts, cloud sync, telemetry or analytics, and PDFium ships without V8 or XFA so PDFs cannot run scripts. The optional update check is the only automatic network request.
+- **Ready for every day.** Three themes with ten accent tints, six interface languages, searchable Settings, a keyboard shortcuts sheet, Explorer actions and a tray icon.
+
+See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every control and detail.
 
 ---
 
@@ -154,7 +144,7 @@ For the full walkthrough, see [How Do You Use CyberPDF?](https://github.com/Cybe
 | **Architecture** | x64 |
 | **Processor** | Dual-core 2 GHz or equivalent |
 | **Memory** | 2 GB |
-| **Disk space** | ~130 MB |
+| **Disk space** | ~125 MB |
 | **Runtime** | None (self-contained build) |
 | **Privileges** | Standard user |
 
@@ -164,26 +154,22 @@ CyberPDF is a WinForms application on .NET 10 that calls Chromium's PDFium throu
 
 ### Why it is fast
 
-- **PDFium paints straight into the bitmap the window draws.** Page pixels exist once in memory, not twice.
-- **Pages render in horizontal bands.** A poster-sized page becomes a few small allocations instead of one huge buffer.
-- **One render thread, one queue.** The engine is not thread-safe, and a serialized pipeline is both correct and fast enough.
-- **Only what is visible gets rendered**, with one viewport of prefetch.
-- **Stale renders are dropped explicitly** when zoom or size changes, instead of lingering until a cache budget evicts them.
+CyberPDF calls Chromium's PDFium directly from a native WinForms window and renders only visible pages in horizontal bands, so pixels exist once in memory and memory stays steady. See [docs/architecture.md](docs/architecture.md) for the single engine thread, banded layout, 64 MB default cache and the measurements behind these choices.
 
 ### Measured
 
-Self-contained build, measured on the development machine:
+Self-contained folder build on the development machine, clean profile, 150% display scaling. These are measured results, not estimates:
 
 | | |
 |---|---|
-| Startup | 0.24-0.36 s |
-| Memory, empty window | 19 MB private (59 MB working set) |
-| Memory, ordinary document | 24 MB private (65 MB working set) |
-| Memory, worst-case tall page | 50 MB private (91 MB working set) |
-| Installer download | 38 MB |
-| Installed | 122 MB |
+| Startup to first window | ~2.4-3.9 s |
+| Memory, empty window | 20 MB private (65 MB working set) |
+| Memory, ordinary document | 26 MB private (71 MB working set) |
+| Memory, worst-case tall page | 51 MB private (98 MB working set) |
+| Installer download | 39 MB |
+| Installed | 121 MB |
 
-See [docs/architecture.md](docs/architecture.md) for the full measurements and the alternatives that were rejected.
+See [docs/architecture.md](docs/architecture.md) for the detailed measurements and the alternatives that were rejected.
 
 ### Building from source
 
@@ -233,49 +219,15 @@ Found a wording issue or a better translation? Open a pull request against one l
 
 ## ⌨️ Keyboard Shortcuts
 
+Press `Ctrl+/` inside the app for the searchable shortcut sheet, or see [Keyboard Shortcuts](https://github.com/CyberGems/CyberPDF/wiki/Keyboard-Shortcuts) for the full list.
+
 | Keys | Action |
 |---|---|
-| `Ctrl+O` | Open a document |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+Wheel` | Zoom in / out |
-| `Ctrl+0` | Actual size |
-| `Ctrl+R` | Rotate clockwise |
-| `Alt+R` | Rotate counterclockwise |
-| `Alt+W` | Fit width |
-| `Alt+P` | Fit whole page |
-| `Alt+H` | Hand tool (pan, default) |
-| `Alt+S` | Select text tool |
-| `Alt+N` | Toggle dark page mode |
-| `Alt+T` | Change theme |
-| `Ctrl+F` | Search in the document |
-| `Ctrl+G` | Go to page |
-| `Ctrl+S` | Save a copy (`Save document as...`) |
-| `Ctrl+E` | Extract pages |
-| `Ctrl+P` | Print |
-| `Ctrl+D` | Document properties |
-| `F4` | Thumbnails and bookmarks |
-| `F5` | Reload document |
-| `Ctrl+Z` | Undo page edit |
-| `Ctrl+Shift+Z` | Redo page edit |
-| `F3` | Next match |
-| `Shift+F3` | Previous match |
-| `Ctrl+C` | Copy the selection |
-| `Ctrl+A` | Select the current page |
-| `Alt+L` | Highlight the selection |
-| `Ctrl+B` | Toggle bookmark on current page |
-| `Ctrl+T` | Open a new start tab |
-| `Ctrl+Shift+T` | Reopen the last closed tab |
-| `Ctrl+Tab` | Next open tab |
-| `Ctrl+Shift+Tab` | Previous open tab |
-| `Ctrl+W` | Close active tab or window |
-| `F11` | Maximize / restore |
-| `Alt+M` | Open the More menu |
-| `Ctrl+,` | Open Settings |
-| `Ctrl+F` (in Settings) | Search settings |
-| `Arrow Up` / `Arrow Down` / `Enter` (in Settings results) | Move through results and open the selected setting |
-| `Esc` (in Settings) | Clear the search query, then close Settings |
-| `F1` | About CyberPDF |
-| `Page Up` / `Page Down` | Scroll a screen or step page |
-| `Home` / `End` | Start / end of document |
+| `Ctrl+O` / `Ctrl+P` | Open / print |
+| `Ctrl+F` / `Ctrl+G` | Search / go to page |
+| `Ctrl+S` / `Ctrl+T` | Save a copy / new tab |
+| `Ctrl+B` / `Alt+L` | Bookmark / highlight |
+| `F4` / `Ctrl+,` | Side panel / Settings |
 
 ---
 
