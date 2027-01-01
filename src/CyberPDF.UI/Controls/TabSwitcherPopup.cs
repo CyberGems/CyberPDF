@@ -56,6 +56,8 @@ public sealed class TabSwitcherPopup : Form
 
         _closeDuplicatesButton.FlatStyle = FlatStyle.Flat;
         _closeDuplicatesButton.FlatAppearance.BorderSize = 0;
+        _closeDuplicatesButton.UseVisualStyleBackColor = false;
+        _closeDuplicatesButton.Cursor = Cursors.Hand;
         _closeDuplicatesButton.Click += (_, _) =>
         {
             CloseDuplicatesRequested?.Invoke(this, EventArgs.Empty);
@@ -64,19 +66,28 @@ public sealed class TabSwitcherPopup : Form
 
         _closeAllButton.FlatStyle = FlatStyle.Flat;
         _closeAllButton.FlatAppearance.BorderSize = 0;
+        _closeAllButton.UseVisualStyleBackColor = false;
+        _closeAllButton.Cursor = Cursors.Hand;
         _closeAllButton.Click += (_, _) => SetConfirming(true);
 
         _confirmLabel.AutoSize = false;
         _confirmLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _confirmLabel.BackColor = Color.Transparent;
         _confirmLabel.Visible = false;
 
         _cancelButton.FlatStyle = FlatStyle.Flat;
+        _cancelButton.FlatAppearance.BorderSize = 1;
         _cancelButton.FlatAppearance.BorderColor = Theme.Border;
+        _cancelButton.UseVisualStyleBackColor = false;
+        _cancelButton.Cursor = Cursors.Hand;
         _cancelButton.Visible = false;
         _cancelButton.Click += (_, _) => SetConfirming(false);
 
         _confirmButton.FlatStyle = FlatStyle.Flat;
+        _confirmButton.FlatAppearance.BorderSize = 1;
         _confirmButton.FlatAppearance.BorderColor = Theme.Accent;
+        _confirmButton.UseVisualStyleBackColor = false;
+        _confirmButton.Cursor = Cursors.Hand;
         _confirmButton.Visible = false;
         _confirmButton.Click += (_, _) =>
         {
@@ -86,6 +97,9 @@ public sealed class TabSwitcherPopup : Form
         };
 
         Controls.AddRange([_searchBox, _listPanel, _titleLabel, _countLabel, _closeAllButton, _confirmLabel, _cancelButton, _confirmButton]);
+        // Keep the label behind every action so it can never intercept clicks
+        // or hide the hover cursor from Cancel and Close.
+        _confirmLabel.SendToBack();
 
         Paint += (_, e) =>
         {
@@ -154,10 +168,16 @@ public sealed class TabSwitcherPopup : Form
             ClientSize.Height - (int)Math.Round(40 * scale),
             buttonWidth,
             (int)Math.Round(30 * scale));
-        _confirmLabel.Bounds = _closeAllButton.Bounds;
+        var confirmLeft = (int)Math.Round(10 * scale);
+        var cancelLeft = ClientSize.Width - (int)Math.Round(190 * scale);
+        _confirmLabel.Bounds = new Rectangle(
+            confirmLeft,
+            ClientSize.Height - (int)Math.Round(40 * scale),
+            Math.Max((int)Math.Round(60 * scale), cancelLeft - confirmLeft - (int)Math.Round(8 * scale)),
+            (int)Math.Round(30 * scale));
 
         _cancelButton.Bounds = new Rectangle(
-            ClientSize.Width - (int)Math.Round(190 * scale),
+            cancelLeft,
             ClientSize.Height - (int)Math.Round(40 * scale),
             (int)Math.Round(85 * scale),
             (int)Math.Round(30 * scale));
@@ -221,18 +241,33 @@ public sealed class TabSwitcherPopup : Form
             .Any(group => group.Count() > 1);
         _closeDuplicatesButton.Text = Strings.Get("TabsCloseDuplicates");
         _closeDuplicatesButton.Enabled = hasDuplicates;
-        _closeDuplicatesButton.ForeColor = hasDuplicates ? Theme.TextMuted : Theme.TextMuted;
+        _closeDuplicatesButton.ForeColor = Theme.TextMuted;
         _closeDuplicatesButton.BackColor = Theme.SurfaceAlt;
+        _closeDuplicatesButton.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        _closeDuplicatesButton.FlatAppearance.MouseDownBackColor = Theme.Pressed;
         _cancelButton.Text = Strings.Get("TabsCancel");
         _confirmButton.Text = Strings.Get("TabsClose");
         _titleLabel.Text = Strings.Get("TabsSwitcherTitle");
         _countLabel.Text = tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _countLabel.ForeColor = Theme.Accent;
         _searchBox.CueText = Strings.Get("TabsSwitcherSearch");
+        _searchBox.ForeColor = Theme.Text;
         _confirmLabel.ForeColor = Theme.Text;
+        _confirmLabel.BackColor = Color.Transparent;
         _closeAllButton.ForeColor = Theme.TextMuted;
+        _closeAllButton.BackColor = Theme.SurfaceAlt;
+        _closeAllButton.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        _closeAllButton.FlatAppearance.MouseDownBackColor = Theme.Pressed;
         _cancelButton.ForeColor = Theme.Text;
+        _cancelButton.BackColor = Theme.SurfaceAlt;
+        _cancelButton.FlatAppearance.BorderColor = Theme.BorderStrong;
+        _cancelButton.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        _cancelButton.FlatAppearance.MouseDownBackColor = Theme.Pressed;
         _confirmButton.ForeColor = Theme.Accent;
+        _confirmButton.BackColor = Theme.SurfaceAlt;
+        _confirmButton.FlatAppearance.BorderColor = Theme.Accent;
+        _confirmButton.FlatAppearance.MouseOverBackColor = Theme.Blend(Theme.SurfaceAlt, Theme.Accent, 0.16f);
+        _confirmButton.FlatAppearance.MouseDownBackColor = Theme.Blend(Theme.SurfaceAlt, Theme.Accent, 0.28f);
         _listPanel.BackColor = Theme.Surface;
         BackColor = Theme.TraySurface;
         _titleLabel.ForeColor = Theme.Text;
@@ -332,7 +367,25 @@ public sealed class TabSwitcherPopup : Form
         }
     }
 
+    internal void SetSearchTextForTest(string text) => _searchBox.Text = text;
+
+    internal void TriggerCloseAllForTest() => _closeAllButton.PerformClick();
+
     internal IReadOnlyList<Control> RowsForTest => _rows;
+
+    internal UndoableTextBox SearchBoxForTest => _searchBox;
+
+    internal Button CloseAllButtonForTest => _closeAllButton;
+
+    internal Button CloseDuplicatesButtonForTest => _closeDuplicatesButton;
+
+    internal Label ConfirmLabelForTest => _confirmLabel;
+
+    internal Button CancelButtonForTest => _cancelButton;
+
+    internal Button ConfirmButtonForTest => _confirmButton;
+
+    internal bool IsConfirmingForTest => _confirming;
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
