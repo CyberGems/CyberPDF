@@ -71,6 +71,7 @@
   "NoBookmarks": "Questo documento non ha segnalibri",
   "PageNumber": "Pagina {0}",
   "ToggleSidePanel": "Pagine e segnalibri",
+  "ShowSidePanelTooltip": "Mostra pagine e segnalibri",
   "Minimize": "Riduci a icona",
   "Maximize": "Ingrandisci",
   "Restore": "Ripristina",

@@ -71,6 +71,7 @@
   "NoBookmarks": "Dieses Dokument enthält keine Lesezeichen",
   "PageNumber": "Seite {0}",
   "ToggleSidePanel": "Seiten und Lesezeichen",
+  "ShowSidePanelTooltip": "Seiten und Lesezeichen anzeigen",
   "Minimize": "Minimieren",
   "Maximize": "Maximieren",
   "Restore": "Wiederherstellen",

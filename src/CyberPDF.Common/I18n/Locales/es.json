@@ -71,6 +71,7 @@
   "NoBookmarks": "Este documento no tiene marcadores",
   "PageNumber": "Página {0}",
   "ToggleSidePanel": "Páginas y marcadores",
+  "ShowSidePanelTooltip": "Mostrar páginas y marcadores",
   "Minimize": "Minimizar",
   "Maximize": "Maximizar",
   "Restore": "Restaurar",
