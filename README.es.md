@@ -95,7 +95,7 @@ Funciona directamente sobre PDFium de Chromium desde una ventana nativa de WinFo
 - **Pestañas y sesiones.** Mantén varios PDF abiertos en una ventana, cambia con un selector de pestañas buscable, reabre pestañas cerradas y restaura la sesión anterior cuando quieras.
 - **Búsqueda y navegación.** Buscador flotante con mayúsculas, palabra completa, contador en vivo y navegación con `F3`, además de miniaturas, índice, marcadores personales y salto de página con `Ctrl+G`.
 - **Organización de páginas.** Reordena miniaturas, gira o elimina páginas, extrae rangos, combina PDF con rangos por archivo y deshaz o rehaz ediciones antes de guardar.
-- **Anotaciones locales.** Los resaltados en cuatro colores y marcadores personales se guardan por documento en tu equipo y no se incrustan en el PDF, así que otros lectores no los muestran. **Guardar documento como...** conserva una copia local de las anotaciones dentro de CyberPDF.
+- **Anotaciones locales.** Los resaltados en cuatro colores y marcadores personales se guardan por documento en tu equipo y no se incrustan en el PDF, así que otros lectores no los muestran. **Guardar documento como...** conserva una copia local de las anotaciones dentro de CyberPDF, y **Exportar anotaciones...** las guarda en un archivo Markdown para compartir con interruptores independientes de resaltados y marcadores.
 - **Privado por diseño.** Sin cuentas, nube, telemetría ni analítica, y PDFium llega sin V8 ni XFA para que los PDF no ejecuten scripts. La comprobación de actualizaciones opcional es la única petición automática de red.
 - **Listo para cada día.** Tres temas con diez tintes de acento, seis idiomas de interfaz, Ajustes con búsqueda, hoja de atajos, acciones del Explorador e icono en la bandeja.
 

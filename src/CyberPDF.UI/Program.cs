@@ -219,6 +219,7 @@ internal static class Program
             var thumbMenu = args.Any(a => a.Equals("--thumb-menu", StringComparison.OrdinalIgnoreCase));
             var tooltipShot = args.Any(a => a.Equals("--tooltip", StringComparison.OrdinalIgnoreCase));
             var extractDialog = args.Any(a => a.Equals("--extract-dialog", StringComparison.OrdinalIgnoreCase));
+            var exportAnnotationsDialog = args.Any(a => a.Equals("--export-annotations-dialog", StringComparison.OrdinalIgnoreCase));
             var zoomBannerArg = args.FirstOrDefault(a =>
                 a.Equals("--zoom-banner", StringComparison.OrdinalIgnoreCase)
                 || a.StartsWith("--zoom-banner=", StringComparison.OrdinalIgnoreCase));
@@ -262,7 +263,7 @@ internal static class Program
                 {
                     await Task.Delay(300);
                 }
-                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, zoomBannerMode);
+                await ScreenshotProbe.CaptureAsync(window, shotPath, withSelection, searchTerm, panelTab, aboutDialog, closeDialog, settingsDialog, updateNotice, noticeScroll, aboutState, shortcutsDialog, settingsSection, settingsQuery, settingsSaved, propertiesDialog, passwordDialog, onboardingDialog, onboardingStep, requestedWidth, toolbarOverflow, moreMenu, pageMenu, mergeDialog, mergeEmpty, unsavedDialog, thumbMenu, tooltipShot, extractDialog, exportAnnotationsDialog, zoomBannerMode);
                 window.Close();
             };
         }
