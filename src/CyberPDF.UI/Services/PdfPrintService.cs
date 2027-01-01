@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing.Drawing2D;
 using System.Drawing.Printing;
 using CyberPDF.Common.I18n;
@@ -9,13 +10,12 @@ using CyberPDF.UI.Controls;
 namespace CyberPDF.UI.Services;
 
 /// <summary>
-/// Prints an open PDF document. Every requested page is rendered on the PDFium
-/// worker thread before the print job starts, so a failed render aborts with an
-/// error instead of emitting blank pages, and the PrintPage callback only
-/// paints prerendered bitmaps without touching the engine again. The
-/// prerender waits happen off the UI thread so the window keeps repainting
-/// while the pages rasterize; the bitmaps live until the job is over and are
-/// released once, in a finally, so spooler redraws and aborted jobs are safe.
+/// Prints an open PDF document. Pages stream one at a time through a bounded
+/// look-ahead buffer instead of being prerendered as one large list, so memory
+/// stays flat from the first page to the last. The PrintPage callback only
+/// paints a rendered bitmap while a background producer waits on the serialized
+/// PDFium worker; a failed or cancelled render aborts the job with an error
+/// instead of emitting blank pages, and every bitmap is released exactly once.
 /// </summary>
 public static class PdfPrintService
 {
@@ -25,6 +25,13 @@ public static class PdfPrintService
     private const float PrintPixelsPerPoint = 2f;
 
     private const int RenderTimeoutSeconds = 15;
+
+    /// <summary>
+    /// Ready pages kept ahead of the page being drawn. One buffered page lets
+    /// the next page rasterize while the current one is sent without allowing
+    /// memory to grow with the number of selected pages.
+    /// </summary>
+    private const int BufferedPages = 1;
 
     public static async Task PrintAsync(
         IWin32Window owner,
@@ -76,44 +83,34 @@ public static class PdfPrintService
             toPage = Math.Clamp(printDoc.PrinterSettings.ToPage, fromPage, document.PageCount);
         }
 
-        List<Bitmap>? rendered = null;
-        Exception? renderFailure = null;
-        try
-        {
-            // The engine waits happen on a pool thread: the UI thread stays
-            // free to repaint and answer input while the pages rasterize.
-            rendered = await Task.Run(() => Prerender(engine, document, fromPage - 1, toPage - 1, userRotation));
-        }
-        catch (Exception ex)
-        {
-            renderFailure = ex;
-        }
-
-        if (rendered is null)
-        {
-            if (renderFailure is not null)
-            {
-                AppLog.Error("Print prerender threw", renderFailure);
-            }
-            ThemedMessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
+        var source = new PrintPageSource(
+            fromPage - 1,
+            toPage - 1,
+            (int pageIndex, CancellationToken cancellationToken, out Exception? failure) =>
+                RenderPage(engine, document, pageIndex, userRotation, cancellationToken, out failure));
         var cursor = new PrintPageCursor();
-        printDoc.PrintPage += (_, e) => HandlePrintPage(rendered, cursor, e);
+        printDoc.PrintPage += (_, e) => HandlePrintPage(source, cursor, e);
 
+        Exception? failure;
         try
         {
+            source.Start();
             printDoc.Print();
+            failure = source.Failure;
         }
         catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            AppLog.Error("Printing failed", ex);
-            ThemedMessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            failure = ex;
         }
         finally
         {
-            ReleasePrintBitmaps(rendered);
+            await source.DisposeAsync();
+        }
+
+        if (failure is not null)
+        {
+            AppLog.Error("Printing failed", failure);
+            ThemedMessageBox.Show(owner, Strings.Get("PrintError"), Strings.Get("ErrorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -126,20 +123,282 @@ public static class PdfPrintService
         public int Index;
     }
 
+    internal delegate Bitmap? PrintPageRenderer(int pageIndex, CancellationToken cancellationToken, out Exception? failure);
+
     /// <summary>
-    /// Paints one page of a prerendered job. Drawn, not disposed: the spooler
-    /// may redraw a page and an aborted job stops early, so
-    /// <see cref="ReleasePrintBitmaps"/> owns the release, once, after the job.
+    /// Sequential page stream shared by the print producer and the PrintPage
+    /// handler. Only the active page and one look-ahead page are alive at a
+    /// time; moving to the next page releases the previous bitmap immediately.
     /// </summary>
-    internal static void HandlePrintPage(List<Bitmap> rendered, PrintPageCursor cursor, PrintPageEventArgs e)
+    internal sealed class PrintPageSource : IDisposable, IAsyncDisposable
     {
-        if (e.Graphics is null || cursor.Index >= rendered.Count)
+        private sealed record PrintPageItem(int PageIndex, Bitmap Bitmap);
+
+        private readonly int _firstIndex;
+        private readonly int _lastIndex;
+        private readonly PrintPageRenderer _renderer;
+        private readonly BlockingCollection<PrintPageItem> _queue =
+            new(new ConcurrentQueue<PrintPageItem>(), boundedCapacity: BufferedPages);
+        private readonly CancellationTokenSource _cancellation = new();
+        private readonly object _consumeGate = new();
+        private readonly object _failureGate = new();
+
+        private Task? _producer;
+        private Bitmap? _current;
+        private int _currentIndex = -1;
+        private Exception? _failure;
+        private int _disposeState;
+
+        public PrintPageSource(int firstIndex, int lastIndex, PrintPageRenderer renderer)
+        {
+            ArgumentNullException.ThrowIfNull(renderer);
+            ArgumentOutOfRangeException.ThrowIfLessThan(lastIndex, firstIndex);
+            _firstIndex = firstIndex;
+            _lastIndex = lastIndex;
+            _renderer = renderer;
+        }
+
+        public int PageCount => _lastIndex - _firstIndex + 1;
+
+        public Exception? Failure
+        {
+            get
+            {
+                lock (_failureGate)
+                {
+                    return _failure;
+                }
+            }
+        }
+
+        public void Start()
+        {
+            if (_producer is not null)
+            {
+                throw new InvalidOperationException("The print source has already started.");
+            }
+            _producer = Task.Run(RenderLoop);
+        }
+
+        public bool TryGetPage(int pageNumber, out Bitmap? bitmap, out Exception? failure)
+        {
+            bitmap = null;
+            failure = null;
+            lock (_consumeGate)
+            {
+                if (Volatile.Read(ref _disposeState) != 0)
+                {
+                    failure = new ObjectDisposedException(nameof(PrintPageSource));
+                    return false;
+                }
+                if (pageNumber < 0 || pageNumber >= PageCount)
+                {
+                    failure = new ArgumentOutOfRangeException(nameof(pageNumber));
+                    RecordFailure(failure);
+                    return false;
+                }
+
+                var pageIndex = _firstIndex + pageNumber;
+                if (_currentIndex == pageIndex && _current is not null)
+                {
+                    bitmap = _current;
+                    return true;
+                }
+                if (pageIndex < _currentIndex)
+                {
+                    failure = new InvalidOperationException("Print pages cannot be requested after they were released.");
+                    RecordFailure(failure);
+                    return false;
+                }
+
+                // Release the previous page before waiting for the next one so
+                // the active + look-ahead bound is never exceeded.
+                _current?.Dispose();
+                _current = null;
+                _currentIndex = -1;
+
+                if (Failure is { } recorded)
+                {
+                    failure = recorded;
+                    return false;
+                }
+
+                PrintPageItem item;
+                try
+                {
+                    item = _queue.Take(_cancellation.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    failure = Failure ?? new OperationCanceledException("Printing was cancelled.", _cancellation.Token);
+                    return false;
+                }
+                catch (InvalidOperationException)
+                {
+                    failure = Failure ?? new InvalidOperationException($"Print rendering ended before page {pageIndex + 1} was ready.");
+                    return false;
+                }
+
+                if (item.PageIndex != pageIndex)
+                {
+                    item.Bitmap.Dispose();
+                    failure = new InvalidOperationException($"Received print page {item.PageIndex} while waiting for {pageIndex}.");
+                    RecordFailure(failure);
+                    return false;
+                }
+
+                _current = item.Bitmap;
+                _currentIndex = pageIndex;
+                bitmap = item.Bitmap;
+                return true;
+            }
+        }
+
+        public void Dispose()
+            => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+            {
+                return;
+            }
+
+            _cancellation.Cancel();
+            var producer = _producer;
+            if (producer is not null)
+            {
+                try
+                {
+                    await producer.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // The producer reports render failures through Failure and
+                    // must never keep shutdown from releasing its bitmaps.
+                }
+            }
+
+            while (_queue.TryTake(out var item))
+            {
+                item.Bitmap.Dispose();
+            }
+            lock (_consumeGate)
+            {
+                _current?.Dispose();
+                _current = null;
+                _currentIndex = -1;
+            }
+            _queue.Dispose();
+            _cancellation.Dispose();
+        }
+
+        private void RenderLoop()
+        {
+            try
+            {
+                for (var pageIndex = _firstIndex; pageIndex <= _lastIndex; pageIndex++)
+                {
+                    var token = _cancellation.Token;
+                    token.ThrowIfCancellationRequested();
+
+                    Bitmap? bitmap;
+                    Exception? failure;
+                    try
+                    {
+                        bitmap = _renderer(pageIndex, token, out failure);
+                    }
+                    catch (Exception ex)
+                    {
+                        bitmap = null;
+                        failure = ex;
+                    }
+
+                    if (_cancellation.IsCancellationRequested)
+                    {
+                        bitmap?.Dispose();
+                        return;
+                    }
+                    if (bitmap is null)
+                    {
+                        RecordFailure(failure ?? new InvalidOperationException($"Print render failed for page {pageIndex}."));
+                        return;
+                    }
+
+                    try
+                    {
+                        _queue.Add(new PrintPageItem(pageIndex, bitmap), token);
+                    }
+                    catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or ObjectDisposedException)
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancellation during shutdown or after an aborted job.
+            }
+            catch (Exception ex)
+            {
+                RecordFailure(ex);
+            }
+            finally
+            {
+                try
+                {
+                    _queue.CompleteAdding();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The consumer already disposed the source after cancelling.
+                }
+            }
+        }
+
+        private void RecordFailure(Exception error)
+        {
+            lock (_failureGate)
+            {
+                _failure ??= error;
+            }
+            try
+            {
+                _cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Shutdown already cancelled the token source.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Paints one page from the streaming source. The current page stays valid
+    /// for a spooler redraw of the same page; advancing to the next page
+    /// releases it. A render failure cancels the job instead of emitting a
+    /// blank page.
+    /// </summary>
+    internal static void HandlePrintPage(PrintPageSource source, PrintPageCursor cursor, PrintPageEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(cursor);
+        ArgumentNullException.ThrowIfNull(e);
+
+        if (e.Graphics is null || cursor.Index >= source.PageCount)
         {
             e.HasMorePages = false;
             return;
         }
 
-        var bitmap = rendered[cursor.Index];
+        if (!source.TryGetPage(cursor.Index, out var bitmap, out _) || bitmap is null)
+        {
+            e.Cancel = true;
+            e.HasMorePages = false;
+            return;
+        }
+
         var target = e.MarginBounds.Width > 0 && e.MarginBounds.Height > 0
             ? e.MarginBounds
             : e.PageBounds;
@@ -155,92 +414,166 @@ public static class PdfPrintService
         e.Graphics.DrawImage(bitmap, drawX, drawY, drawWidth, drawHeight);
 
         cursor.Index++;
-        e.HasMorePages = cursor.Index < rendered.Count;
+        e.HasMorePages = cursor.Index < source.PageCount;
     }
 
-    /// <summary>Releases every prerendered bitmap exactly once, after the job is over.</summary>
-    internal static void ReleasePrintBitmaps(List<Bitmap> rendered)
+    /// <summary>
+    /// Renders one requested page once at print density, honoring the viewer
+    /// rotation. Returns null with <paramref name="failure"/> set when the
+    /// engine refuses, exceeds the timeout or the job is cancelled.
+    /// </summary>
+    internal static Bitmap? RenderPage(
+        PdfEngine engine,
+        PdfDocument document,
+        int pageIndex,
+        int userRotation,
+        CancellationToken cancellationToken,
+        out Exception? failure)
     {
-        foreach (var bitmap in rendered)
+        failure = null;
+        var size = document.GetPageSize(pageIndex);
+        // Quarter turns swap the page axes for the raster size.
+        var swap = userRotation is 90 or 270;
+        var baseWidth = swap ? size.Height : size.Width;
+        var baseHeight = swap ? size.Width : size.Height;
+        var rasterWidth = Math.Clamp((int)Math.Round(baseWidth * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
+        var rasterHeight = Math.Clamp((int)Math.Round(baseHeight * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
+
+        var slot = new RenderSlot();
+        var queued = engine.Render(
+            document,
+            pageIndex,
+            rasterWidth,
+            rasterHeight,
+            rotation: userRotation,
+            onSuccess: result =>
+            {
+                Bitmap? copy = null;
+                Exception? copyFailure = null;
+                try
+                {
+                    copy = new Bitmap(result.Page.Bitmap);
+                }
+                catch (Exception ex)
+                {
+                    copyFailure = ex;
+                }
+                finally
+                {
+                    if (result.CallerOwns)
+                    {
+                        result.Page.Dispose();
+                    }
+                }
+                slot.Complete(copy, copyFailure);
+            },
+            onError: ex => slot.Complete(null, ex));
+
+        if (!queued)
         {
-            bitmap.Dispose();
+            failure = new InvalidOperationException("The engine did not accept the print render request.");
+            return null;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            slot.Abandon();
+            failure = new OperationCanceledException("Print rendering was cancelled.", cancellationToken);
+            return null;
+        }
+
+        try
+        {
+            if (!slot.Task.Wait(TimeSpan.FromSeconds(RenderTimeoutSeconds), cancellationToken))
+            {
+                slot.Abandon();
+                failure = new TimeoutException($"Print rendering timed out for page {pageIndex + 1}.");
+                return null;
+            }
+
+            var bitmap = slot.Task.GetAwaiter().GetResult();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                bitmap.Dispose();
+                failure = new OperationCanceledException("Print rendering was cancelled.", cancellationToken);
+                return null;
+            }
+            return bitmap;
+        }
+        catch (OperationCanceledException)
+        {
+            slot.Abandon();
+            failure = new OperationCanceledException("Print rendering was cancelled.", cancellationToken);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            slot.Abandon();
+            failure = ex is AggregateException { InnerException: not null } aggregate
+                ? aggregate.InnerException
+                : ex;
+            return null;
         }
     }
 
     /// <summary>
-    /// Renders every requested page once, honoring the viewer rotation. Returns
-    /// the bitmaps in print order, or null when any render failed; the caller
-    /// owns the error dialog. Runs on a pool thread: every wait here targets
-    /// the engine, not the UI.
+    /// Bridges the engine callback to a waitable result. If the consumer times
+    /// out or cancels, a late callback disposes its bitmap instead of leaking it.
     /// </summary>
-    internal static List<Bitmap>? Prerender(
-        PdfEngine engine,
-        PdfDocument document,
-        int firstIndex,
-        int lastIndex,
-        int userRotation)
+    private sealed class RenderSlot
     {
-        var rendered = new List<Bitmap>(lastIndex - firstIndex + 1);
-        for (var pageIndex = firstIndex; pageIndex <= lastIndex; pageIndex++)
+        private readonly object _gate = new();
+        private readonly TaskCompletionSource<Bitmap> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _abandoned;
+
+        public Task<Bitmap> Task => _completion.Task;
+
+        public void Complete(Bitmap? bitmap, Exception? error)
         {
-            var size = document.GetPageSize(pageIndex);
-            // Quarter turns swap the page axes for the raster size.
-            var swap = userRotation is 90 or 270;
-            var baseWidth = swap ? size.Height : size.Width;
-            var baseHeight = swap ? size.Width : size.Height;
-            var rasterWidth = Math.Clamp((int)Math.Round(baseWidth * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
-            var rasterHeight = Math.Clamp((int)Math.Round(baseHeight * PrintPixelsPerPoint), 1, MaxPrintPixelDimension);
-
-            Bitmap? bitmap = null;
-            Exception? failure = null;
-            using var done = new ManualResetEventSlim(false);
-            var queued = engine.Render(
-                document,
-                pageIndex,
-                rasterWidth,
-                rasterHeight,
-                rotation: userRotation,
-                onSuccess: result =>
+            var dispose = false;
+            lock (_gate)
+            {
+                if (_abandoned)
                 {
-                    try
-                    {
-                        bitmap = new Bitmap(result.Page.Bitmap);
-                    }
-                    finally
-                    {
-                        if (result.CallerOwns)
-                        {
-                            result.Page.Dispose();
-                        }
-                        done.Set();
-                    }
-                },
-                onError: ex =>
+                    dispose = true;
+                }
+                else if (error is not null)
                 {
-                    failure = ex;
-                    done.Set();
-                });
-
-            if (queued)
-            {
-                done.Wait(TimeSpan.FromSeconds(RenderTimeoutSeconds));
+                    if (!_completion.TrySetException(error))
+                    {
+                        dispose = bitmap is not null;
+                    }
+                }
+                else if (bitmap is not null)
+                {
+                    if (!_completion.TrySetResult(bitmap))
+                    {
+                        dispose = true;
+                    }
+                }
+                else
+                {
+                    _completion.TrySetException(new InvalidOperationException("Print rendering returned no bitmap."));
+                }
             }
-
-            if (bitmap is not null)
+            if (dispose)
             {
-                rendered.Add(bitmap);
-                continue;
+                bitmap?.Dispose();
             }
-
-            foreach (var pending in rendered)
-            {
-                pending.Dispose();
-            }
-
-            AppLog.Error($"Print render failed for page {pageIndex}", failure ?? new InvalidOperationException("render was not queued"));
-            return null;
         }
 
-        return rendered;
+        public void Abandon()
+        {
+            Bitmap? completedBitmap = null;
+            lock (_gate)
+            {
+                _abandoned = true;
+                if (_completion.Task.IsCompletedSuccessfully)
+                {
+                    completedBitmap = _completion.Task.Result;
+                }
+            }
+            completedBitmap?.Dispose();
+        }
     }
 }
