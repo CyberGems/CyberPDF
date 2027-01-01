@@ -84,7 +84,9 @@ internal static class ScreenshotProbe
         int? panelRotation = null,
         bool switcherHover = false,
         bool recentHover = false,
-        string? recentPath = null)
+        string? recentPath = null,
+        string? switcherQuery = null,
+        bool switcherConfirm = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -190,10 +192,22 @@ internal static class ScreenshotProbe
                 Console.Error.WriteLine("shot: switcher did not open");
                 return;
             }
+            if (!string.IsNullOrEmpty(switcherQuery))
+            {
+                popup.SetSearchTextForTest(switcherQuery);
+                await Task.Delay(150);
+                Application.DoEvents();
+            }
             if (switcherHover)
             {
                 popup.SetHoveredRowForTest(0);
                 await Task.Delay(150);
+                Application.DoEvents();
+            }
+            if (switcherConfirm)
+            {
+                popup.TriggerCloseAllForTest();
+                await Task.Delay(200);
                 Application.DoEvents();
             }
             var anchorArea = Screen.FromPoint(window.SwitcherAnchorForTest).WorkingArea;
