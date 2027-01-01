@@ -73,36 +73,43 @@ public sealed class AppearancePickerTests
         throw new InvalidOperationException($"No localized label registered for key {key}");
     }
 
-    private static void WithSettingsDialog(Action<SettingsDialog, AppSettings> test)
+    private static void WithSettingsDialog(
+        Action<SettingsDialog, AppSettings> test,
+        Action<int>? onIntensityPreview = null,
+        Action<int>? onIntensityChanged = null)
     {
         RunOnSta(() =>
         {
             var previousLanguage = Strings.Current;
             var previousTheme = Theme.CurrentTheme;
             var previousTint = Theme.CurrentTint;
+            var previousIntensity = Theme.CurrentIntensity;
             try
             {
                 Strings.Current = Languages.English;
-                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan, AccentTints.DefaultIntensity);
                 var settings = new AppSettings { Language = "en" };
                 using var dialog = new SettingsDialog(
                     settings,
                     theme =>
                     {
                         settings.Theme = theme;
-                        Theme.Apply(theme);
+                        Theme.Apply(theme, settings.AccentTint, settings.ColorIntensity);
                     },
                     tint =>
                     {
                         settings.AccentTint = tint;
-                        Theme.ApplyTint(tint);
+                        Theme.Apply(settings.Theme, tint, settings.ColorIntensity);
                     },
                     language =>
                     {
                         settings.Language = language.Code;
                         Strings.Current = language;
                     },
-                    () => { });
+                    () => { },
+                    null,
+                    onIntensityPreview ?? (intensity => Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, intensity)),
+                    onIntensityChanged ?? (intensity => Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, intensity)));
                 dialog.StartPosition = FormStartPosition.Manual;
                 dialog.Location = new Point(-4000, -4000);
                 dialog.Show();
@@ -117,7 +124,7 @@ public sealed class AppearancePickerTests
             finally
             {
                 Strings.Current = previousLanguage;
-                Theme.Apply(previousTheme, previousTint);
+                Theme.Apply(previousTheme, previousTint, previousIntensity);
             }
         });
     }
@@ -134,19 +141,34 @@ public sealed class AppearancePickerTests
             Assert.Equal("Toggle between CyberPDF, Gray and Light Theme", LabelText(dialog, "ThemeDesc"));
             Assert.Equal("Theme accent color", LabelText(dialog, "AccentTint"));
             Assert.Equal("Choose the main color that defines the overall tone", LabelText(dialog, "AccentTintDesc"));
+            Assert.Equal("Accent Intensity", LabelText(dialog, "AccentIntensityLabel"));
+            Assert.Equal("Strength of the accent color across the interface.", LabelText(dialog, "AccentIntensityDesc"));
+            Assert.Equal("Soft", LabelText(dialog, "AccentIntensitySoft"));
+            Assert.Equal("Original", LabelText(dialog, "AccentIntensityMax"));
 
             var card = Field<Control>(dialog, "_bodyPanel");
             var themeCards = Field<IEnumerable>(dialog, "_themeCards").Cast<ThemeCard>().ToList();
             var swatches = Field<IEnumerable>(dialog, "_tintCards").Cast<TintSwatch>().ToList();
+            var slider = Field<AppearanceIntensitySlider>(dialog, "_intensitySlider");
+            var valueLabel = Field<Label>(dialog, "_intensityValueLabel");
             Assert.Equal(3, themeCards.Count);
             Assert.Equal(CanonicalTintOrder, swatches.Select(s => s.TintId));
 
-            foreach (Control control in themeCards.Cast<Control>().Concat(swatches))
+            foreach (Control control in themeCards.Cast<Control>().Concat(swatches).Append(slider))
             {
                 Assert.Same(card, control.Parent);
             }
+            var logicalBounds = Field<Dictionary<Control, Rectangle>>(dialog, "_logicalBounds");
+            Assert.True(logicalBounds.ContainsKey(valueLabel));
             Assert.True(themeCards.Max(c => c.Bottom) < swatches.Min(s => s.Top),
                 "the theme row sits above the tint row inside the shared card");
+            Assert.True(swatches.Max(s => s.Bottom) < slider.Top,
+                "the intensity slider sits below the tint row inside the shared card");
+            Assert.Equal(100, slider.Value);
+            Assert.Equal("100%", valueLabel.Text);
+            Assert.Equal(AccessibleRole.Slider, slider.AccessibleRole);
+            Assert.Equal("Accent Intensity", slider.AccessibleName);
+            Assert.True(slider.TabStop);
 
             Assert.Equal(
                 ["CyberPDF", Strings.Get("ThemeGray"), Strings.Get("ThemeLight")],
@@ -194,6 +216,11 @@ public sealed class AppearancePickerTests
                 Assert.Equal(Strings.Get("ThemeDesc", language), LabelText(dialog, "ThemeDesc"));
                 Assert.Equal(Strings.Get("AccentTint", language), LabelText(dialog, "AccentTint"));
                 Assert.Equal(Strings.Get("AccentTintDesc", language), LabelText(dialog, "AccentTintDesc"));
+                Assert.Equal(Strings.Get("AccentIntensityLabel", language), LabelText(dialog, "AccentIntensityLabel"));
+                Assert.Equal(Strings.Get("AccentIntensityDesc", language), LabelText(dialog, "AccentIntensityDesc"));
+                Assert.Equal(Strings.Get("AccentIntensitySoft", language), LabelText(dialog, "AccentIntensitySoft"));
+                Assert.Equal(Strings.Get("AccentIntensityMax", language), LabelText(dialog, "AccentIntensityMax"));
+                Assert.Equal(Strings.Get("AccentIntensityLabel", language), Field<AppearanceIntensitySlider>(dialog, "_intensitySlider").AccessibleName);
                 Assert.Equal(Strings.Get("ThemeDefault", language), themeCards[0].CardText);
                 Assert.Equal(Strings.Get("ThemeGray", language), themeCards[1].CardText);
                 Assert.Equal(Strings.Get("ThemeLight", language), themeCards[2].CardText);
@@ -210,6 +237,57 @@ public sealed class AppearancePickerTests
     }
 
     [Fact]
+    public void SettingsIntensitySliderPreviewsCommitsAndJumpsOnClick()
+    {
+        var previews = new List<int>();
+        var commits = new List<int>();
+        WithSettingsDialog(
+            (dialog, settings) =>
+            {
+                dialog.SetActiveSectionForTest(1);
+                Application.DoEvents();
+                var slider = Field<AppearanceIntensitySlider>(dialog, "_intensitySlider");
+                var valueLabel = Field<Label>(dialog, "_intensityValueLabel");
+
+                slider.JumpToForTest(slider.ClientSize.Width / 2);
+                Application.DoEvents();
+                Assert.Equal(50, slider.Value);
+                Assert.Equal("50%", valueLabel.Text);
+                Assert.Equal(50, settings.ColorIntensity);
+                Assert.Equal(50, Theme.CurrentIntensity);
+                Assert.Contains(50, previews);
+                Assert.Contains(50, commits);
+
+                slider.ApplyKeyForTest(Keys.Right);
+                Application.DoEvents();
+                Assert.Equal(55, slider.Value);
+                Assert.Equal("55%", valueLabel.Text);
+                Assert.Equal(55, settings.ColorIntensity);
+
+                slider.ApplyKeyForTest(Keys.End);
+                Application.DoEvents();
+                Assert.Equal(100, slider.Value);
+                Assert.Equal("100%", valueLabel.Text);
+
+                slider.JumpToForTest(0);
+                Application.DoEvents();
+                Assert.Equal(0, slider.Value);
+                Assert.Equal("0%", valueLabel.Text);
+                Assert.Equal(0, settings.ColorIntensity);
+            },
+            intensity =>
+            {
+                previews.Add(intensity);
+                Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, intensity);
+            },
+            intensity =>
+            {
+                commits.Add(intensity);
+                Theme.Apply(Theme.CurrentTheme, Theme.CurrentTint, intensity);
+            });
+    }
+
+    [Fact]
     public void OnboardingUsesTheSameSharedCardStandardCopyAndTenSwatches()
     {
         RunOnSta(() =>
@@ -217,10 +295,11 @@ public sealed class AppearancePickerTests
             var previousLanguage = Strings.Current;
             var previousTheme = Theme.CurrentTheme;
             var previousTint = Theme.CurrentTint;
+            var previousIntensity = Theme.CurrentIntensity;
             try
             {
                 Strings.Current = Languages.English;
-                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan, AccentTints.DefaultIntensity);
                 var settings = new AppSettings { Language = "en" };
                 using var dialog = new OnboardingDialog(settings, false, _ => { }, _ => { }, _ => { }, () => { });
 
@@ -271,7 +350,7 @@ public sealed class AppearancePickerTests
             finally
             {
                 Strings.Current = previousLanguage;
-                Theme.Apply(previousTheme, previousTint);
+                Theme.Apply(previousTheme, previousTint, previousIntensity);
             }
         });
     }

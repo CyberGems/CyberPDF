@@ -313,22 +313,23 @@ public sealed class SettingsRedesignAndTitlebarTests
     }
 
     [Fact]
-    public void LanguageLivesAtTopOfGeneralAndAppearanceKeepsOnlyThemeAndTint()
+    public void LanguageLivesAtTopOfGeneralAndAppearanceKeepsThemeTintAndIntensity()
     {
         RunOnSta(() =>
         {
             var previousLanguage = Strings.Current;
             var previousTheme = Theme.CurrentTheme;
             var previousTint = Theme.CurrentTint;
+            var previousIntensity = Theme.CurrentIntensity;
             try
             {
                 Strings.Current = Languages.English;
-                Theme.Apply(AppTheme.Default, AccentTints.Cyan);
+                Theme.Apply(AppTheme.Default, AccentTints.Cyan, AccentTints.DefaultIntensity);
                 var settings = new AppSettings { Language = "en" };
                 using var dialog = new SettingsDialog(
                     settings,
-                    theme => { settings.Theme = theme; Theme.Apply(theme); },
-                    tint => { settings.AccentTint = tint; Theme.ApplyTint(tint); },
+                    theme => { settings.Theme = theme; Theme.Apply(theme, settings.AccentTint, settings.ColorIntensity); },
+                    tint => { settings.AccentTint = tint; Theme.Apply(settings.Theme, tint, settings.ColorIntensity); },
                     lang => { settings.Language = lang.Code; Strings.Current = lang; },
                     () => { });
                 dialog.StartPosition = FormStartPosition.Manual;
@@ -342,21 +343,26 @@ public sealed class SettingsRedesignAndTitlebarTests
                 var restoreControl = dialog.MainControlForEntryForTest("general.restoreSession");
                 var themeControl = dialog.MainControlForEntryForTest("appearance.theme");
                 var tintControl = dialog.MainControlForEntryForTest("appearance.accentTint");
+                var intensityControl = dialog.MainControlForEntryForTest("appearance.accentIntensity");
 
                 Assert.NotNull(langControl);
                 Assert.NotNull(restoreControl);
+                Assert.NotNull(intensityControl);
                 Assert.Equal(0, sectionOf[langControl!]);
                 Assert.Equal(0, sectionOf[restoreControl!]);
                 Assert.True(logicalBounds[langControl].Top < logicalBounds[restoreControl].Top);
                 Assert.Equal(1, sectionOf[themeControl!]);
                 Assert.Equal(1, sectionOf[tintControl!]);
+                Assert.Equal(1, sectionOf[intensityControl!]);
+                Assert.True(logicalBounds[tintControl!].Bottom < logicalBounds[intensityControl!].Top,
+                    "the accent intensity slider sits below the tint row");
                 Assert.DoesNotContain(sectionOf, pair => pair.Value == 1 && pair.Key == langControl);
                 Assert.Null(dialog.MainControlForEntryForTest("appearance.language"));
             }
             finally
             {
                 Strings.Current = previousLanguage;
-                Theme.Apply(previousTheme, previousTint);
+                Theme.Apply(previousTheme, previousTint, previousIntensity);
             }
         });
     }

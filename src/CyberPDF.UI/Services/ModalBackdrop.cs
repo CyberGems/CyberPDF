@@ -100,6 +100,32 @@ internal static class ModalBackdrop
         backdrop.Peek(durationMs);
     }
 
+    /// <summary>
+    /// Clears the veil on pointer down and keeps it clear until the caller
+    /// releases the hold, with no idle timeout while the pointer stays down.
+    /// </summary>
+    internal static void HoldPeek(Form dialog)
+    {
+        if (!ActiveBackdrops.TryGetValue(dialog, out var backdrop) || backdrop.IsDisposed)
+        {
+            return;
+        }
+        backdrop.HoldPeek();
+    }
+
+    /// <summary>
+    /// Ends a pointer hold and restores the veil after the release linger so
+    /// the final appearance value stays visible.
+    /// </summary>
+    internal static void ReleasePeek(Form dialog, int delayMs = 120)
+    {
+        if (!ActiveBackdrops.TryGetValue(dialog, out var backdrop) || backdrop.IsDisposed)
+        {
+            return;
+        }
+        backdrop.ReleasePeek(delayMs);
+    }
+
     internal static void RevealWithDialog(Form dialog)
     {
         if (ActiveBackdrops.TryGetValue(dialog, out var backdrop)
@@ -137,6 +163,7 @@ internal static class ModalBackdrop
         private readonly Form _owner;
         private readonly System.Windows.Forms.Timer _peekTimer = new();
         private bool _cloaked;
+        private bool _holdingPeek;
         private double _restoreOpacity;
 
         public BackdropForm(Form owner)
@@ -146,6 +173,7 @@ internal static class ModalBackdrop
             _peekTimer.Tick += (_, _) =>
             {
                 _peekTimer.Stop();
+                _holdingPeek = false;
                 RestoreDim();
             };
             FormBorderStyle = FormBorderStyle.None;
@@ -169,27 +197,61 @@ internal static class ModalBackdrop
 
         internal void Peek(int durationMs)
         {
-            if (IsDisposed)
+            if (IsDisposed || _holdingPeek)
             {
                 return;
             }
-            if (Opacity > 0)
-            {
-                _restoreOpacity = Opacity;
-            }
-            Opacity = 0;
+            HideDim();
             _peekTimer.Stop();
             _peekTimer.Interval = Math.Max(1, durationMs);
             _peekTimer.Start();
         }
 
+        internal void HoldPeek()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            _peekTimer.Stop();
+            HideDim();
+            _holdingPeek = true;
+        }
+
+        internal void ReleasePeek(int delayMs)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            _holdingPeek = false;
+            _peekTimer.Stop();
+            if (delayMs <= 0)
+            {
+                RestoreDim();
+                return;
+            }
+            _peekTimer.Interval = Math.Max(1, delayMs);
+            _peekTimer.Start();
+        }
+
         internal void RestoreDim()
         {
+            _holdingPeek = false;
             _peekTimer.Stop();
             if (!IsDisposed)
             {
                 Opacity = _restoreOpacity;
             }
+        }
+
+        private void HideDim()
+        {
+            if (Opacity > 0)
+            {
+                _restoreOpacity = Opacity;
+            }
+            Opacity = 0;
         }
 
         protected override bool ShowWithoutActivation => true;

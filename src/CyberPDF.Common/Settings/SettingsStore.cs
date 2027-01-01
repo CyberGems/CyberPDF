@@ -184,6 +184,7 @@ public sealed class SettingsStore
             settings.RenderCacheBudgetMb = 64;
         }
         settings.AccentTint = AccentTints.Normalize(settings.AccentTint);
+        settings.ColorIntensity = AccentTints.NormalizeIntensity(settings.ColorIntensity);
         settings.HighlightColor = HighlightColors.Normalize(settings.HighlightColor);
         settings.CloseBehavior = CloseBehaviors.Normalize(settings.CloseBehavior);
         settings.RecentFiles = SanitizePathList(settings.RecentFiles, AppSettings.MaxRecentFiles);
@@ -301,6 +302,7 @@ public sealed class SettingsStore
         {
             Theme = source.Theme,
             AccentTint = source.AccentTint,
+            ColorIntensity = source.ColorIntensity,
             Language = source.Language,
             RestoreSession = source.RestoreSession,
             RememberPagePosition = source.RememberPagePosition,

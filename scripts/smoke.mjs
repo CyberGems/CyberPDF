@@ -237,6 +237,31 @@ check(
     && mainSource.includes("ModalBackdrop.ShowDialog(")
     && onboardingMainSource.includes("ModalBackdrop.ShowDialog(")
 );
+{
+  const sliderPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Controls/AppearanceSlider.cs");
+  const sliderSource = existsSync(sliderPath) ? readFileSync(sliderPath, "utf8") : "";
+  const intensityPath = resolve(import.meta.dirname, "../src/CyberPDF.UI/Theming/TintIntensity.cs");
+  const intensitySource = existsSync(intensityPath) ? readFileSync(intensityPath, "utf8") : "";
+  const themeSource = readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.UI/Theming/Theme.cs"), "utf8");
+  const settingsSource = readFileSync(resolve(import.meta.dirname, "../src/CyberPDF.Common/Settings/AppSettings.cs"), "utf8");
+  check(
+    "accent intensity slider persists previews and holds the backdrop through pointer drags",
+    existsSync(sliderPath)
+      && existsSync(intensityPath)
+      && sliderSource.includes("PeekHoldStarted")
+      && sliderSource.includes("PeekHoldReleased")
+      && sliderSource.includes("PeekHoldCanceled")
+      && settingsDialogSource.includes("_intensitySlider.ValueChanged += (_, _) => OnIntensitySliderPreview();")
+      && settingsDialogSource.includes("_intensitySlider.ValueCommitted += (_, _) => CommitIntensity();")
+      && settingsDialogSource.includes("ModalBackdrop.HoldPeek(this)")
+      && settingsDialogSource.includes("ModalBackdrop.ReleasePeek(this)")
+      && modalBackdropSource.includes("internal static void HoldPeek")
+      && modalBackdropSource.includes("if (IsDisposed || _holdingPeek)")
+      && intensitySource.includes("0.35")
+      && themeSource.includes("CurrentIntensity")
+      && settingsSource.includes("public int ColorIntensity")
+      && settingsSource.includes("NormalizeIntensity"));
+}
 const traySource = existsSync(trayControllerPath) ? readFileSync(trayControllerPath, "utf8") : "";
 check("tray pin tip gates on OnboardingCompleted", traySource.includes("OnboardingCompleted") && traySource.includes("NotifyOnboardingCompleted"));
 // Closing the pin tip through the field twice (Close then Dispose) crashed with

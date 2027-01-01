@@ -174,6 +174,8 @@ public static class Theme
 
     public static string CurrentTint { get; private set; } = AccentTints.Cyan;
 
+    public static int CurrentIntensity { get; private set; } = AccentTints.DefaultIntensity;
+
     public static Palette Current => Palettes[CurrentTheme];
 
     /// <summary>
@@ -186,8 +188,11 @@ public static class Theme
         return Palettes.TryGetValue(theme, out var palette) ? palette : Palettes[AppTheme.Default];
     }
 
-    /// <summary>Resolved accent color for a theme and tint combination.</summary>
-    public static Color AccentOf(AppTheme theme, string? tintId)
+    /// <summary>Resolved accent color for a theme, tint and intensity combination.</summary>
+    public static Color AccentOf(
+        AppTheme theme,
+        string? tintId,
+        int intensity = AccentTints.DefaultIntensity)
     {
         var normalized = AccentTints.Normalize(tintId);
         var tint = Tints.TryGetValue(normalized, out var entry) ? entry : Tints[AccentTints.Cyan];
@@ -197,10 +202,10 @@ public static class Theme
             AppTheme.Light => tint.LightHex,
             _ => tint.DefaultHex,
         };
-        return FromHex(hex);
+        return TintIntensity.Mute(FromHex(hex), intensity);
     }
 
-    /// <summary>Fixed official brand cyan for external and suite identity surfaces, unaffected by UI accent tints.</summary>
+    /// <summary>Fixed official brand cyan for external and suite identity surfaces, unaffected by UI accent tints or intensity.</summary>
     public static Color BrandAccent => AccentOf(CurrentTheme, AccentTints.Cyan);
 
     /// <summary>Calibrated five-token icon palette for the active theme and accent tint.</summary>
@@ -222,7 +227,7 @@ public static class Theme
 
     public static event Action? Changed;
 
-    public static void Apply(AppTheme theme, string? tintId = null)
+    public static void Apply(AppTheme theme, string? tintId = null, int? intensity = null)
     {
         if (!Palettes.ContainsKey(theme))
         {
@@ -233,10 +238,16 @@ public static class Theme
         {
             CurrentTint = AccentTints.Normalize(tintId);
         }
+        if (intensity is not null)
+        {
+            CurrentIntensity = AccentTints.NormalizeIntensity(intensity.Value);
+        }
         Changed?.Invoke();
     }
 
     public static void ApplyTint(string? tintId) => Apply(CurrentTheme, AccentTints.Normalize(tintId));
+
+    public static void ApplyIntensity(int intensity) => Apply(CurrentTheme, null, intensity);
 
     // Frequently used colors as properties, so call sites read naturally.
 
@@ -561,7 +572,7 @@ public static class Theme
 
     public static Color TextMuted => FromHex(Current.TextMuted);
 
-    public static Color Accent => AccentOf(CurrentTheme, CurrentTint);
+    public static Color Accent => AccentOf(CurrentTheme, CurrentTint, CurrentIntensity);
 
     public static Color AccentText => FromHex(Current.AccentText);
 

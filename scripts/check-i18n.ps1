@@ -68,13 +68,13 @@ $script:EnglishIdenticalAllowedAll = @(
     'CacheMbFormat', 'ZoomPercent', 'VersionLabel', 'MergePagesShort'
 )
 $script:EnglishIdenticalAllowedByCode = @{
-    de = @('SettingsNavSystem', 'ShortcutsGroupNavigation', 'AccentTintPink')
-    es = @('SettingsNavGeneral', 'ShortcutsGroupGeneral', 'AccentTintCoral')
+    de = @('SettingsNavSystem', 'ShortcutsGroupNavigation', 'AccentTintPink', 'AccentIntensityMax')
+    es = @('SettingsNavGeneral', 'ShortcutsGroupGeneral', 'AccentTintCoral', 'AccentIntensityMax')
     fr = @('SettingsNavPerformance', 'ShortcutsGroupNavigation', 'AccentTintCyan',
            'AccentTintRose', 'AccentTintViolet', 'BookmarkPageLabel', 'PageNumber',
-           'PageReorderedHud', 'PropPages', 'Thumbnails')
+           'PageReorderedHud', 'PropPages', 'Thumbnails', 'AccentIntensityMax')
     it = @('Password', 'PropFile')
-    'pt-BR' = @('AccentTintCoral')
+    'pt-BR' = @('AccentTintCoral', 'AccentIntensityMax')
 }
 
 function Test-EnglishIdenticalAllowed {

@@ -47,6 +47,7 @@ public sealed class SettingsSearchTests
         var bySection = EnglishIds("appearance");
         Assert.Contains("appearance.theme", bySection);
         Assert.Contains("appearance.accentTint", bySection);
+        Assert.Contains("appearance.accentIntensity", bySection);
         Assert.DoesNotContain("general.language", bySection);
         Assert.DoesNotContain("performance.renderCache", bySection);
 
@@ -60,6 +61,7 @@ public sealed class SettingsSearchTests
         Assert.Contains("general.closeBehavior", EnglishIds("ask every time"));
         Assert.Contains("appearance.theme", EnglishIds("light"));
         Assert.Contains("appearance.accentTint", EnglishIds("silver"));
+        Assert.Contains("appearance.accentIntensity", EnglishIds("soft"));
         Assert.Contains("general.language", EnglishIds("espanol"));
         Assert.Contains("general.language", EnglishIds("portugues"));
         Assert.Contains("performance.renderCache", SettingsSearch.Filter(

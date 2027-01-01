@@ -72,6 +72,9 @@ public static class SettingsSearch
         new("appearance.accentTint", 1, "SettingsNavAppearance",
             "AccentTint", "AccentTintDesc",
             OptionKeys: TintOptionKeys),
+        new("appearance.accentIntensity", 1, "SettingsNavAppearance",
+            "AccentIntensityLabel", "AccentIntensityDesc",
+            OptionKeys: ["AccentIntensitySoft", "AccentIntensityMax"]),
 
         // CacheMbFormat is a localized template ("{0} MB"), not a formatted
         // label; the dialog resolves it through extraTexts with the real sizes
