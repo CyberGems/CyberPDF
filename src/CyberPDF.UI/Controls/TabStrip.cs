@@ -505,9 +505,24 @@ public sealed class TabStrip : Control
         DrawChevron(g, _chevronLeftRect, IconKind.ChevronLeft, _hoverChevronLeft, canScroll: _scrollOffset > 1);
         DrawChevron(g, _chevronRightRect, IconKind.ChevronRight, _hoverChevronRight, canScroll: _scrollOffset < MaxScroll - 1);
 
-        // The plus tile is quiet but present at rest, flat like the web bar:
-        // no idle outline, hover paints the tile brighter.
-        ThemePainter.FillRounded(g, _addRect, Scaled(6), _hoverAdd ? Theme.Hover : Theme.SurfaceAlt);
+        // The plus tile is a quiet dashed outline at rest; hover warms the
+        // outline and adds a faint wash instead of a solid block.
+        if (!_addRect.IsEmpty)
+        {
+            if (_hoverAdd)
+            {
+                ThemePainter.FillRounded(g, _addRect, Scaled(6), Color.FromArgb(80, Theme.Hover));
+            }
+            var outline = Rectangle.Inflate(_addRect, -Scaled(1), -Scaled(1));
+            ThemePainter.DrawRoundedDashed(
+                g,
+                outline,
+                Scaled(6),
+                _hoverAdd ? Theme.Accent : Theme.BorderStrong,
+                1f,
+                3f * ScaleFactor,
+                3f * ScaleFactor);
+        }
         var plusRect = Rectangle.Inflate(_addRect, -Scaled(7), -Scaled(7));
         Icons.Draw(g, IconKind.Plus, plusRect, _hoverAdd ? Theme.Text : Theme.TextMuted, 1.5f);
 
@@ -1290,6 +1305,16 @@ public sealed class TabStrip : Control
     }
 
     internal void EndDragForTest() => EndDrag(commit: false);
+
+    internal void SetHoverAddForTest(bool hovered)
+    {
+        if (_hoverAdd == hovered)
+        {
+            return;
+        }
+        _hoverAdd = hovered;
+        Invalidate();
+    }
 
     internal Rectangle AddButtonRectForTest
     {
