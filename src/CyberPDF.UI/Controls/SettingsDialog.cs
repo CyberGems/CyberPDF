@@ -1916,6 +1916,7 @@ public sealed class SettingsDialog : Form
 
     private void SelectTheme(AppTheme theme)
     {
+        ModalBackdrop.Peek(this);
         _onThemeChanged(theme);
         MarkSaved();
         RefreshContent();
@@ -1923,6 +1924,7 @@ public sealed class SettingsDialog : Form
 
     private void SelectTint(string tintId)
     {
+        ModalBackdrop.Peek(this);
         _onTintChanged(tintId);
         MarkSaved();
         RefreshContent();

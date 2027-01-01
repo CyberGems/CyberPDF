@@ -86,6 +86,20 @@ internal static class ModalBackdrop
     /// Reveals a cloaked modal dialog and its paired backdrop veil together on
     /// the same DWM frame so neither leads the other.
     /// </summary>
+    /// <summary>
+    /// Temporarily clears the veil so live appearance changes can be seen on
+    /// the owner window behind the settings dialog. The veil returns on its own
+    /// after a short preview window.
+    /// </summary>
+    internal static void Peek(Form dialog, int durationMs = 1200)
+    {
+        if (!ActiveBackdrops.TryGetValue(dialog, out var backdrop) || backdrop.IsDisposed)
+        {
+            return;
+        }
+        backdrop.Peek(durationMs);
+    }
+
     internal static void RevealWithDialog(Form dialog)
     {
         if (ActiveBackdrops.TryGetValue(dialog, out var backdrop)
@@ -112,7 +126,7 @@ internal static class ModalBackdrop
         return backdrop;
     }
 
-    private sealed class BackdropForm : Form
+    internal sealed class BackdropForm : Form
     {
         private const int WmMouseActivate = 0x0021;
         private const int WmSetCursor = 0x0020;
@@ -121,11 +135,19 @@ internal static class ModalBackdrop
         private const int MaNoActivate = 3;
 
         private readonly Form _owner;
+        private readonly System.Windows.Forms.Timer _peekTimer = new();
         private bool _cloaked;
+        private double _restoreOpacity;
 
         public BackdropForm(Form owner)
         {
             _owner = owner;
+            _restoreOpacity = Theme.IsDark ? DarkDimOpacity : LightDimOpacity;
+            _peekTimer.Tick += (_, _) =>
+            {
+                _peekTimer.Stop();
+                RestoreDim();
+            };
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             MinimizeBox = false;
@@ -144,6 +166,31 @@ internal static class ModalBackdrop
         internal Action? OnBackdropClicked { get; set; }
 
         internal bool IsCloaked => _cloaked;
+
+        internal void Peek(int durationMs)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            if (Opacity > 0)
+            {
+                _restoreOpacity = Opacity;
+            }
+            Opacity = 0;
+            _peekTimer.Stop();
+            _peekTimer.Interval = Math.Max(1, durationMs);
+            _peekTimer.Start();
+        }
+
+        internal void RestoreDim()
+        {
+            _peekTimer.Stop();
+            if (!IsDisposed)
+            {
+                Opacity = _restoreOpacity;
+            }
+        }
 
         protected override bool ShowWithoutActivation => true;
 
@@ -222,6 +269,8 @@ internal static class ModalBackdrop
         {
             if (disposing)
             {
+                _peekTimer.Stop();
+                _peekTimer.Dispose();
                 Uncloak();
                 _owner.Move -= FollowOwner;
                 _owner.Resize -= FollowOwner;
