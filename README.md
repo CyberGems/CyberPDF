@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CyberGems/CyberPDF">
-    <img src="https://cybergems.org/banners/cyberpdf.png" alt="Fast, lightweight PDF reader for Windows" />
+    <img src="https://cybergems.org/banners/cyberpdf.png" alt="CyberPDF, a fast and lightweight PDF reader for Windows" />
   </a>
 </p>
 
@@ -25,7 +25,7 @@
 
 <div align="center">
 
-### A fast, lightweight PDF reader for Windows, built directly on Chromium's PDFium.
+### A fast, lightweight PDF reader for Windows that stays out of your way.
 
 </div>
 
@@ -61,9 +61,9 @@
 
 ## 👋 Introduction
 
-CyberPDF is a fast, native PDF reader for Windows. It opens multiple documents in tabs, stays responsive even on large files, and keeps highlights, bookmarks, page position, zoom and rotation per document.
+CyberPDF is a fast, lightweight PDF reader for Windows. It opens several documents in tabs, keeps your place when you come back, and lets you highlight text and add personal bookmarks without changing the original PDF. Search, print and organize your reading without leaving the window.
 
-Three themes with 10 accent tints (including Silver), six interface languages (English, Spanish, German, French, Italian and Portuguese), and no account or cloud service are involved.
+Choose from three themes with 10 accent tints (including Silver) and six interface languages (English, Spanish, German, French, Italian and Portuguese), with no account or cloud service involved.
 
 *Free and open source (GPL-3.0-only): no ads, no tracking, no telemetry and no analytics SDK. Your PDFs and annotations stay on your PC. CyberPDF contacts GitHub for update checks and downloads you request. You can turn off automatic checks in Settings.*
 
@@ -83,20 +83,20 @@ See the full screenshot gallery on [cybergems.org](https://cybergems.org/apps/cy
 
 ## 📕 Why CyberPDF?
 
-Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF stays lightweight while including tabs, search, page organization, local annotations and printing.
+Most lightweight readers either start fast but lack the tools you use every day, or add those tools and become slow. CyberPDF stays quick and friendly while including tabs, search, page organization, local annotations and printing.
 
-It runs directly on Chromium's PDFium from a native WinForms window, without a browser runtime. See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every tool and [docs/architecture.md](docs/architecture.md) for the rendering design and measurements.
+The technical side stays out of sight: PDFium, the PDF engine Chromium uses, runs inside a native Windows window, so there is no browser runtime to load. See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every tool and [docs/architecture.md](docs/architecture.md) for the rendering design and measurements.
 
 ---
 
 ## ✨ Key Features
 
-- **Fast, native reading.** Built directly on Chromium's PDFium without a browser runtime, with Continuous, Single Page and Two Pages layouts, 10% to 800% zoom, fit modes, rotation and a dark page filter.
+- **Fast, friendly reading.** Starts quickly and scrolls smoothly even on large documents, with Continuous, Single Page and Two Pages layouts, 10% to 800% zoom, fit modes, rotation and a dark page filter.
 - **Tabs and sessions.** Keep several PDFs open in one window, switch through a searchable tab switcher, reopen closed tabs and restore the previous session when you want it.
 - **Search and navigation.** Floating search with match case, whole word, a live match counter and `F3` navigation, plus thumbnails, the document outline, personal bookmarks and `Ctrl+G` page jump.
 - **Page organization.** Reorder thumbnails, rotate or delete pages, extract ranges, merge PDFs with per-file page ranges, and undo or redo page edits before saving.
 - **Local annotations.** Highlights in four colors and personal bookmarks are saved per document on your PC and are not embedded in the PDF, so other readers do not show them. **Save document as...** keeps a matching annotation copy inside CyberPDF, and **Export annotations...** writes them to a shareable Markdown file with independent highlight and bookmark toggles.
-- **Private by design.** No accounts, cloud sync, telemetry or analytics, and PDFium ships without V8 or XFA so PDFs cannot run scripts. The optional update check is the only automatic network request.
+- **Private by design.** No accounts, cloud sync, telemetry or analytics, and PDFs cannot run scripts inside the reader. The optional update check is the only automatic network request.
 - **Ready for every day.** Three themes with ten accent tints, six interface languages, searchable Settings, a keyboard shortcuts sheet, Explorer actions and a tray icon.
 
 See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every control and detail.

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CyberGems/CyberPDF">
-    <img src="https://cybergems.org/banners/es/cyberpdf.png" alt="Lector de PDF rápido y ligero para Windows" />
+    <img src="https://cybergems.org/banners/es/cyberpdf.png" alt="CyberPDF, un lector de PDF rápido y ligero para Windows" />
   </a>
 </p>
 
@@ -25,7 +25,7 @@
 
 <div align="center">
 
-### Un lector de PDF rápido y ligero para Windows, construido directamente sobre PDFium de Chromium.
+### Un lector de PDF rápido y ligero para Windows que no estorba mientras lees.
 
 </div>
 
@@ -61,9 +61,9 @@
 
 ## 👋 Introducción
 
-CyberPDF es un lector de PDF rápido y nativo para Windows. Abre varios documentos en pestañas, se mantiene fluido incluso con archivos grandes y conserva por documento los resaltados, marcadores, página, zoom y rotación.
+CyberPDF es un lector de PDF rápido y ligero para Windows. Abre varios documentos en pestañas, retoma la lectura donde la dejaste y te deja resaltar texto y añadir marcadores personales sin cambiar el PDF original. Busca, imprime y organiza tu lectura sin salir de la ventana.
 
-Tres temas con 10 tintes de acento (incluido Plata), seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), y ninguna cuenta ni servicio en la nube.
+Elige entre tres temas con 10 tintes de acento (incluido Plata) y seis idiomas de interfaz (inglés, español, alemán, francés, italiano y portugués), sin cuentas ni servicios en la nube.
 
 *Gratis y de código abierto (GPL-3.0-only): sin anuncios, sin rastreo, sin telemetría y sin SDK de análisis. Tus PDF y anotaciones se quedan en tu equipo. CyberPDF se conecta a GitHub para comprobar si hay actualizaciones o descargar una cuando lo pides. Puedes desactivar las comprobaciones automáticas en Ajustes.*
 
@@ -83,20 +83,20 @@ Consulta la galería completa de capturas en [cybergems.org](https://cybergems.o
 
 ## 📕 ¿Por qué CyberPDF?
 
-Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF se mantiene ligero e incluye pestañas, búsqueda, organización de páginas, anotaciones locales e impresión.
+Muchos lectores ligeros arrancan rápido pero no tienen las herramientas que usas cada día, o las añaden y se vuelven lentos. CyberPDF se mantiene ágil y sencillo e incluye pestañas, búsqueda, organización de páginas, anotaciones locales e impresión.
 
-Funciona directamente sobre PDFium de Chromium desde una ventana nativa de WinForms, sin cargar un navegador. Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todas las herramientas y [docs/architecture.md](docs/architecture.md) para el diseño de renderizado y las mediciones.
+La parte técnica queda fuera de la vista: PDFium, el motor de PDF que usa Chromium, funciona dentro de una ventana nativa de Windows, sin cargar un navegador. Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todas las herramientas y [docs/architecture.md](docs/architecture.md) para el diseño de renderizado y las mediciones.
 
 ---
 
 ## ✨ Funciones principales
 
-- **Lectura rápida y nativa.** Construido directamente sobre PDFium de Chromium sin cargar un navegador, con modos Continuo, Página única y Dos páginas, zoom del 10 % al 800 %, ajuste al ancho o a la página, rotación y filtro de página oscuro.
+- **Lectura rápida y sencilla.** Arranca rápido y se desplaza con fluidez incluso en documentos grandes, con modos Continuo, Página única y Dos páginas, zoom del 10 % al 800 %, ajuste al ancho o a la página, rotación y filtro de página oscuro.
 - **Pestañas y sesiones.** Mantén varios PDF abiertos en una ventana, cambia con un selector de pestañas buscable, reabre pestañas cerradas y restaura la sesión anterior cuando quieras.
 - **Búsqueda y navegación.** Buscador flotante con mayúsculas, palabra completa, contador en vivo y navegación con `F3`, además de miniaturas, índice, marcadores personales y salto de página con `Ctrl+G`.
 - **Organización de páginas.** Reordena miniaturas, gira o elimina páginas, extrae rangos, combina PDF con rangos por archivo y deshaz o rehaz ediciones antes de guardar.
 - **Anotaciones locales.** Los resaltados en cuatro colores y marcadores personales se guardan por documento en tu equipo y no se incrustan en el PDF, así que otros lectores no los muestran. **Guardar documento como...** conserva una copia local de las anotaciones dentro de CyberPDF, y **Exportar anotaciones...** las guarda en un archivo Markdown para compartir con interruptores independientes de resaltados y marcadores.
-- **Privado por diseño.** Sin cuentas, nube, telemetría ni analítica, y PDFium llega sin V8 ni XFA para que los PDF no ejecuten scripts. La comprobación de actualizaciones opcional es la única petición automática de red.
+- **Privado por diseño.** Sin cuentas, nube, telemetría ni analítica, y los PDF no pueden ejecutar scripts dentro del lector. La comprobación de actualizaciones opcional es la única petición automática de red.
 - **Listo para cada día.** Tres temas con diez tintes de acento, seis idiomas de interfaz, Ajustes con búsqueda, hoja de atajos, acciones del Explorador e icono en la bandeja.
 
 Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todos los controles y detalles.
