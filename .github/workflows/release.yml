@@ -197,6 +197,13 @@ jobs:
           $bare = [string]$props.Project.PropertyGroup.Version
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$bare" CyberPDF.iss
 
+      # Install a simulated previous version, leave an obsolete version-stamped
+      # runtime file behind, upgrade with the installer built above and require
+      # the installed file set to match publish-win64 exactly.
+      - name: Verify Installer Upgrade
+        shell: pwsh
+        run: ./scripts/Test-InstallerUpgrade.ps1
+
   release:
     name: Build and Release
     needs: [tests, e2e, smoke]

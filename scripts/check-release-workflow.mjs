@@ -54,6 +54,9 @@ if (!/node scripts\/smoke\.mjs --release/.test(release)) {
 if (!/name:\s*Package/.test(release) || !/Publish-CyberPDF\.ps1/.test(release) || !/ISCC\.exe/.test(release)) {
   problems.push('the package gate does not publish and compile the installer');
 }
+if (!/Test-InstallerUpgrade\.ps1/.test(release)) {
+  problems.push('the package gate does not verify an installer upgrade');
+}
 if (!/Verify Version Consistency/.test(release) || !/Directory\.Build\.props/.test(release)) {
   problems.push('the release job does not verify the tag against Directory.Build.props');
 }

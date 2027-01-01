@@ -309,6 +309,15 @@ const issSource = existsSync(resolve(import.meta.dirname, "../CyberPDF.iss"))
   : "";
 const issFilesLine = issSource.split("\n").find((line) => line.includes('Source: "publish-win64'));
 check("installer excludes the portable marker", issFilesLine !== undefined && issFilesLine.includes('Excludes: "portable.marker"'));
+const installDeleteBlock = /\[InstallDelete\][\s\S]*?(?=\n\[)/.exec(issSource)?.[0] ?? "";
+check(
+  "installer removes obsolete versioned runtime files on upgrade",
+  installDeleteBlock.includes('Type: files; Name: "{app}\\mscordaccore_amd64_amd64_*.dll"'),
+);
+check(
+  "installer upgrade check script exists",
+  existsSync(resolve(import.meta.dirname, "../scripts/Test-InstallerUpgrade.ps1")),
+);
 
 if (portable) {
   const publishDir = mkdtempSync(join(tmpdir(), "cyberpdf-smoke-portable-"));
