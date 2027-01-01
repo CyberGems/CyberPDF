@@ -156,6 +156,12 @@ public sealed class OnboardingDialogTests
                 Assert.False(backdrop.TopMost);
                 Assert.Equal(Color.Black.ToArgb(), backdrop.BackColor.ToArgb());
                 Assert.Equal(ModalBackdrop.DarkDimOpacity, backdrop.Opacity, 2);
+
+                var peekable = Assert.IsType<ModalBackdrop.BackdropForm>(backdrop);
+                peekable.Peek(60_000);
+                Assert.Equal(0, peekable.Opacity);
+                peekable.RestoreDim();
+                Assert.Equal(ModalBackdrop.DarkDimOpacity, peekable.Opacity, 2);
             }
 
             Theme.Apply(AppTheme.Light, AccentTints.Cyan);
