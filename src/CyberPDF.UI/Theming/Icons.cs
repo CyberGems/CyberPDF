@@ -638,6 +638,7 @@ public static class Icons
             case IconKind.Merge:
             case IconKind.Print:
             case IconKind.Settings:
+            case IconKind.ThumbsUp:
             case IconKind.ThemeDefault:
             case IconKind.ThemeGray:
             case IconKind.ThemeLight:
