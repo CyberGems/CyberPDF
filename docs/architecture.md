@@ -60,9 +60,12 @@ text, links or forms), Electron with PDF.js (wrong footprint).
    budget to evict it; without that, stale bands kept about 100 MB resident.
 7. Printing streams pages through a bounded one-page look-ahead buffer on the
    same engine thread instead of pre-rendering the whole job, and releases each
-   page bitmap before the next page advances. Memory stays flat for long print
-   jobs, and cancellation, engine failures and spooler errors unblock and
-   dispose the buffered pages.
+   page bitmap before the next page advances. Print rasters skip the engine page
+   cache and hand their single bitmap to the spooler without a copy. Memory
+   stays flat for long print jobs, and cancellation, engine failures and
+   spooler errors unblock and dispose the buffered pages. A 120-page Microsoft
+   Print to PDF run peaked at 67 MB private memory with the cache empty
+   afterwards, down from a 137 MB peak before print renders bypassed the cache.
 
 ## Measured results of the final build
 
@@ -71,13 +74,17 @@ development machine at 150% display scaling with a clean profile:
 
 | Scenario | Working set | Private |
 |---|---|---|
-| Empty window | 65 MB | 20 MB |
-| Ordinary one-page document | 71 MB | 26 MB |
-| One page 1,200 x 4,069 pt (worst case) | 98 MB | 51 MB |
+| Empty window | 63-69 MB | 20-22 MB |
+| Ordinary one-page document | 76-86 MB | 28-30 MB |
+| One page 1,200 x 4,069 pt (worst case) | 99-103 MB | 51-52 MB |
 
-Startup to first window measured 2.4-3.9 s across 11 clean launches in this
-multi-monitor test session with background work. Earlier 0.24-0.36 s figures
-came from an older build and a quieter session, so they are not reused.
+Ranges cover repeated runs of the final publish; private memory stays stable
+while working set varies with system pressure and shared runtime pages.
+
+Startup to first window measured 2.5-4.6 s across five clean launches (median
+3.1 s) in this multi-monitor test session with background work. Earlier
+0.24-0.36 s figures came from an older build and a quieter session, so they are
+not reused.
 
 Installed package sizes:
 
@@ -93,10 +100,10 @@ a steady state instead of accumulating.
 ### Single-file packaging costs memory
 
 The same app published as a self-contained single file measured 82 MB private
-with an empty window and 114 MB with a document open, against 20 MB and 51 MB in
-a folder publish. The single-file host keeps the extracted runtime mappings
-alive. Since the suite already ships folder publishes and an installer compresses
-them, the single-file bundle was dropped.
+with an empty window and 114 MB with a document open, against 20-22 MB and
+51-52 MB in a folder publish. The single-file host keeps the extracted runtime
+mappings alive. Since the suite already ships folder publishes and an installer
+compresses them, the single-file bundle was dropped.
 
 ## Shipped since phase 0
 

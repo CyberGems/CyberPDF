@@ -162,10 +162,10 @@ Compilación autocontenida en carpeta, medida en la máquina de desarrollo con u
 
 | | |
 |---|---|
-| Arranque hasta la primera ventana | ~2,4-3,9 s |
-| Memoria, ventana vacía | 20 MB privados (65 MB residentes) |
-| Memoria, documento normal | 26 MB privados (71 MB residentes) |
-| Memoria, página alta extrema | 51 MB privados (98 MB residentes) |
+| Arranque hasta la primera ventana | ~2,5-4,6 s |
+| Memoria, ventana vacía | 20-22 MB privados (63-69 MB residentes) |
+| Memoria, documento normal | 28-30 MB privados (76-86 MB residentes) |
+| Memoria, página alta extrema | 51-52 MB privados (99-103 MB residentes) |
 | Descarga del instalador | 39 MB |
 | Instalado | 121 MB |
 
