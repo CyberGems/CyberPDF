@@ -432,5 +432,12 @@
   "ShortcutsScrollHorizontal": "Défiler horizontalement",
   "ShortcutsSearchFieldNavigate": "Correspondance suivante ou précédente dans le champ de recherche",
   "SaveAsSameFile": "Ce fichier est déjà le document ouvert.",
-  "AboutEditScope": "Annuler et Rétablir s'appliquent aux modifications de page. Les surlignages et les signets sont enregistrés immédiatement."
+  "AboutEditScope": "Annuler et Rétablir s'appliquent aux modifications de page. Les surlignages et les signets sont enregistrés immédiatement.",
+  "AnnotationNoticeTitle": "Vos annotations",
+  "AnnotationLoadFailed": "Vos annotations enregistrées n'ont pas pu être lues.",
+  "AnnotationRecoveryLoaded": "CyberPDF a restauré vos annotations depuis la copie de récupération.",
+  "AnnotationCorruptFileKept": "Le fichier d'annotations illisible a été conservé sous {0}.",
+  "AnnotationSaveErrorTitle": "Annotations non enregistrées",
+  "AnnotationSaveFailedRecovery": "Vos surlignages et signets n'ont pas pu être enregistrés. Une copie de récupération a été écrite dans {0}. CyberPDF réessaiera lors de votre prochaine modification.",
+  "AnnotationSaveFailedNoRecovery": "Vos surlignages et signets n'ont pas pu être enregistrés, et aucune copie de récupération n'a pu être écrite. Ils restent dans cette fenêtre jusqu'à la fermeture de CyberPDF."
 }

@@ -432,5 +432,12 @@
   "ShortcutsScrollHorizontal": "Horizontal scrollen",
   "ShortcutsSearchFieldNavigate": "Nächster oder vorheriger Treffer im Suchfeld",
   "SaveAsSameFile": "Diese Datei ist bereits das geöffnete Dokument.",
-  "AboutEditScope": "Rückgängig und Wiederholen gelten für Seitenänderungen. Hervorhebungen und Lesezeichen werden sofort gespeichert."
+  "AboutEditScope": "Rückgängig und Wiederholen gelten für Seitenänderungen. Hervorhebungen und Lesezeichen werden sofort gespeichert.",
+  "AnnotationNoticeTitle": "Anmerkungen",
+  "AnnotationLoadFailed": "Deine gespeicherten Anmerkungen konnten nicht gelesen werden.",
+  "AnnotationRecoveryLoaded": "CyberPDF hat deine Anmerkungen aus der Wiederherstellungskopie wiederhergestellt.",
+  "AnnotationCorruptFileKept": "Die unlesbare Anmerkungsdatei wurde als {0} aufbewahrt.",
+  "AnnotationSaveErrorTitle": "Anmerkungen nicht gespeichert",
+  "AnnotationSaveFailedRecovery": "Deine Markierungen und Lesezeichen konnten nicht gespeichert werden. Eine Wiederherstellungskopie wurde nach {0} geschrieben. CyberPDF versucht es bei deiner nächsten Änderung erneut.",
+  "AnnotationSaveFailedNoRecovery": "Deine Markierungen und Lesezeichen konnten nicht gespeichert werden, und es konnte auch keine Wiederherstellungskopie geschrieben werden. Sie bleiben in diesem Fenster, bis du CyberPDF schließt."
 }

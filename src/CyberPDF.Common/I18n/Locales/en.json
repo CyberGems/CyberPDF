@@ -432,5 +432,12 @@
   "ShortcutsScrollHorizontal": "Scroll horizontally",
   "ShortcutsSearchFieldNavigate": "Next or previous match in the search field",
   "SaveAsSameFile": "That file is already the open document.",
-  "AboutEditScope": "Undo and Redo apply to page edits. Highlights and bookmarks are saved immediately."
+  "AboutEditScope": "Undo and Redo apply to page edits. Highlights and bookmarks are saved immediately.",
+  "AnnotationNoticeTitle": "Annotations",
+  "AnnotationLoadFailed": "Your saved annotations could not be read.",
+  "AnnotationRecoveryLoaded": "CyberPDF restored your annotations from the recovery copy.",
+  "AnnotationCorruptFileKept": "The unreadable annotations file was kept as {0}.",
+  "AnnotationSaveErrorTitle": "Annotations not saved",
+  "AnnotationSaveFailedRecovery": "Your highlights and bookmarks could not be saved. A recovery copy was written to {0}. CyberPDF will retry on your next change.",
+  "AnnotationSaveFailedNoRecovery": "Your highlights and bookmarks could not be saved, and no recovery copy could be written. They stay in this window until you close CyberPDF."
 }

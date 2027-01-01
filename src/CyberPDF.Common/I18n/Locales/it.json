@@ -432,5 +432,12 @@
   "ShortcutsScrollHorizontal": "Scorri orizzontalmente",
   "ShortcutsSearchFieldNavigate": "Corrispondenza successiva o precedente nel campo di ricerca",
   "SaveAsSameFile": "Quel file è già il documento aperto.",
-  "AboutEditScope": "Annulla e Ripeti si applicano alle modifiche di pagina. Evidenziazioni e segnalibri vengono salvati subito."
+  "AboutEditScope": "Annulla e Ripeti si applicano alle modifiche di pagina. Evidenziazioni e segnalibri vengono salvati subito.",
+  "AnnotationNoticeTitle": "Annotazioni",
+  "AnnotationLoadFailed": "Non è stato possibile leggere le annotazioni salvate.",
+  "AnnotationRecoveryLoaded": "CyberPDF ha ripristinato le annotazioni dalla copia di recupero.",
+  "AnnotationCorruptFileKept": "Il file di annotazioni illeggibile è stato conservato come {0}.",
+  "AnnotationSaveErrorTitle": "Annotazioni non salvate",
+  "AnnotationSaveFailedRecovery": "Non è stato possibile salvare evidenziazioni e segnalibri. Una copia di recupero è stata scritta in {0}. CyberPDF riproverà alla prossima modifica.",
+  "AnnotationSaveFailedNoRecovery": "Non è stato possibile salvare evidenziazioni e segnalibri e non è stato possibile scrivere una copia di recupero. Restano in questa finestra finché non chiudi CyberPDF."
 }
