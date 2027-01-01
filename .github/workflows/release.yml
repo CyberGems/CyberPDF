@@ -287,6 +287,44 @@ jobs:
           $bare = "${{ env.VERSION }}".TrimStart("v")
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$bare" CyberPDF.iss
 
+      # Tag runs skip the Package job, so repeat the synthetic upgrade gate
+      # here before checking a real previous release below.
+      - name: Verify Installer Upgrade
+        shell: pwsh
+        run: ./scripts/Test-InstallerUpgrade.ps1
+
+      # Real version jumps catch files left by an earlier published layout.
+      # The synthetic check above still covers the first release.
+      - name: Verify Upgrade From Previous Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $currentTag = "${{ github.ref_name }}"
+          $releases = @(gh release list --exclude-drafts --exclude-pre-releases --limit 30 --json tagName | ConvertFrom-Json)
+          if ($LASTEXITCODE -ne 0) { throw "Could not list published releases." }
+          $previous = $releases | Where-Object { $_.tagName -ne $currentTag } | Select-Object -First 1
+          if (-not $previous) {
+            Write-Host "No previous published release found; the synthetic upgrade check is the only one available for $currentTag."
+            exit 0
+          }
+          $release = gh release view $previous.tagName --json assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Could not read assets for $($previous.tagName)." }
+          $installer = @($release.assets) | Where-Object { $_.name -match '^CyberPDF-Setup-.*\.exe$' } | Select-Object -First 1
+          if (-not $installer) {
+            Write-Host "Release $($previous.tagName) has no CyberPDF-Setup installer; skipping the real previous-release upgrade check."
+            exit 0
+          }
+          $dir = Join-Path $env:RUNNER_TEMP "cyberpdf-previous-release"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download $previous.tagName --pattern $installer.name --dir $dir --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not download $($installer.name) from $($previous.tagName)." }
+          $downloaded = Join-Path $dir $installer.name
+          if (-not (Test-Path -LiteralPath $downloaded)) { throw "Downloaded installer missing: $downloaded" }
+          Write-Host "Verifying upgrade from $($previous.tagName) ($($installer.name)) to $currentTag..."
+          ./scripts/Test-InstallerUpgrade.ps1 -PreviousInstallerPath $downloaded
+
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

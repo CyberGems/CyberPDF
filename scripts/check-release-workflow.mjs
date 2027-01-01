@@ -57,6 +57,9 @@ if (!/name:\s*Package/.test(release) || !/Publish-CyberPDF\.ps1/.test(release) |
 if (!/Test-InstallerUpgrade\.ps1/.test(release)) {
   problems.push('the package gate does not verify an installer upgrade');
 }
+if (!/PreviousInstallerPath/.test(release) || !/gh release download/.test(release)) {
+  problems.push('the release job does not verify an upgrade from the previous published release');
+}
 if (!/Verify Version Consistency/.test(release) || !/Directory\.Build\.props/.test(release)) {
   problems.push('the release job does not verify the tag against Directory.Build.props');
 }
