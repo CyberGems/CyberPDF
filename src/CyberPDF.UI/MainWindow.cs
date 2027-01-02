@@ -4860,18 +4860,24 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    private void ShowExportAnnotationsDialog()
+    private sealed record ExportAnnotationsContext(
+        string DocumentName,
+        string SourcePath,
+        int HighlightCount,
+        int BookmarkCount);
+
+    private ExportAnnotationsContext? ResolveExportAnnotationsContext()
     {
         if (_document is null || _showingStartTab)
         {
-            return;
+            return null;
         }
         var annotations = _currentAnnotations;
         var highlightCount = annotations.Highlights.Count;
         var bookmarkCount = annotations.Bookmarks.Count;
         if (highlightCount == 0 && bookmarkCount == 0)
         {
-            return;
+            return null;
         }
 
         var activeSession = _activeSessionIndex >= 0 && _activeSessionIndex < _sessions.Count
@@ -4885,6 +4891,30 @@ public sealed partial class MainWindow : Form
         {
             documentName = Strings.Get("AppTitle");
         }
+        return new ExportAnnotationsContext(documentName, sourcePath ?? string.Empty, highlightCount, bookmarkCount);
+    }
+
+    internal (string DocumentName, int HighlightCount, int BookmarkCount)? ExportAnnotationsForProbe
+    {
+        get
+        {
+            var context = ResolveExportAnnotationsContext();
+            return context is null
+                ? null
+                : (context.DocumentName, context.HighlightCount, context.BookmarkCount);
+        }
+    }
+
+    private void ShowExportAnnotationsDialog()
+    {
+        if (ResolveExportAnnotationsContext() is not { } context)
+        {
+            return;
+        }
+        var highlightCount = context.HighlightCount;
+        var bookmarkCount = context.BookmarkCount;
+        var sourcePath = context.SourcePath;
+        var documentName = context.DocumentName;
 
         RestoreWindowForInteraction(settleImmediately: true);
         using var dialog = new ExportAnnotationsDialog(documentName, highlightCount, bookmarkCount);
