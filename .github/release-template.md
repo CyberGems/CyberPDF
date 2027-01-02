@@ -8,7 +8,7 @@
 
 <!-- LENGTH: GitHub cuts release bodies around 10,000 characters on the releases list page and can split a link or table there, so keep this rendered body under 9,700 characters. `node .github/scripts/validate-release-summary.mjs` enforces it. -->
 <!-- changelog-summary:start -->
-This release adds PDF merging with page ranges and Explorer integration, page extraction and reordering, a zoom HUD with footer controls, searchable Settings and shortcuts, Quick setup, suite-standard theming and dialogs, and verified update downloads.
+This release adds Markdown annotation export, accent intensity preview, new-tab exports, sidebar and thumbnail polish, flat-memory printing, tab switcher fixes, tray and DPI corrections, annotation recovery and stronger hardening.
 <!-- changelog-summary:end -->
 
 ---
@@ -17,34 +17,34 @@ This release adds PDF merging with page ranges and Explorer integration, page ex
 
 **New features**
 
-- 🧩 **Merge and extract PDFs anywhere**: combine documents with page ranges and drag-to-reorder rows, extract pages to a new PDF (`Ctrl+E`), save one page, and merge or extract from the Explorer context menu
-- 🔀 **Reorder and undo page edits**: drag thumbnails to rearrange pages, undo or redo with `Ctrl+Z`, `Ctrl+Shift+Z` and `Ctrl+Y`, or from the thumbnail context menu
-- 🔍 **Zoom HUD and footer controls**: a live zoom HUD with smooth fade and action pills for copy, bookmark, rotate, view mode, dark page, highlight, page edits, save, extract and merge, plus a footer zoom slider with drag bubble, fit-mode indicator and custom zoom entry
-- 🗂️ **Search Settings and shortcuts**: find any option from the searchable Settings header (`Ctrl+F`) with grouped results and keyboard navigation, or filter every shortcut in the Help menu's keyboard sheet
-- 🧭 **Quick setup and modal backdrops**: a compact three-step first-run wizard follows the suite standard with dimmed backdrops, shorter labels and corrected localized guidance
+- 📝 **Markdown annotation export**: export local highlights and personal bookmarks from the More menu or page context menu to a Markdown file, with independent toggles for each section, page numbers and quoted text while the PDF stays untouched
+- 🎚️ **Accent intensity and live preview**: adjust accent strength from Soft to Original and hold to preview appearance while the modal veil briefly clears
 
 **Improvements**
 
-- 🎨 **Suite-standard Settings, About and themes**: sectioned Settings with intros and direct wheel scrolling, a unified theme and tint picker with the Silver preset, adaptive branding and higher-contrast icons, a redesigned About dialog with shared key-hint badges, and persisted window state
-- 🛎️ **Elevated tray menu and Help flyout**: the tray card gains the CyberGems logo, the suite app catalog, faster flyouts, a tip anchored to the right monitor and an in-app Help flyout aligned with the suite
-- 🧰 **Responsive toolbar and themed menus**: a toolbar overflow menu keeps actions reachable on narrow windows, repeat clicks toggle the overflow and More menus, and refined tooltip borders, title truncation and a sidebar handle polish everyday interaction
-- ✨ **Smoother tabs and scrolling**: smooth scrolling and direct wheel handling in Settings, an unsaved dot on merge tabs, persisted merge dialog preferences, refined inactive tabs and themed context menus
+- 🗂️ **Exports open in new tabs**: merged, extracted and Save page as PDFs open in their own tab instead of replacing the source, and an already open file is reused
+- 🖼️ **Sidebar and tab chrome polish**: thumbnails rotate with pages, the sidebar is capped at 320 px, its handle hover is softer and its tooltip only appears when collapsed, and the add-tab button uses a dashed outline
+- ✨ **Smoother lists and taskbar titles**: recent files and tab switcher rows use softer hover, and Windows taskbar titles follow the suite format with an asterisk for unsaved changes
+- 🖨️ **Flat-memory printing**: long documents stream through a one-page look-ahead buffer, print rasters stay out of the page cache, and upgrades remove stale runtime files
 
 **Fixes**
 
-- 🪟 **Flicker-free window chrome and reliable dialogs**: removed composited redraw hacks that caused maximize flicker, fixed About backdrop clicks and minimized restore, and added unsaved close confirmation
-- 🌐 **Live language refresh and localized polish**: switching language reapplies immediately to every open surface and clears translated hover caches, with corrected onboarding text and localized merge dialog tooltips
+- 🌓 **Tab switcher fixes**: search text is readable in the dark and gray themes, and the inline Close all confirmation responds to hover and clicks
+- 📌 **Tray pin tip fixes**: clicks outside the tip card pass through, the dragged icon loses its highlight tile, and action buttons and icons match the suite
+- 🖥️ **Per-monitor DPI layout**: moving to a monitor with another scale rebuilds pages at the new DPI while keeping the current page and relative position
+- 💾 **Annotation safety and clarity**: unreadable annotation files fall back to a recovery copy, save failures stay visible with recovery guidance, and Save As explains that annotations remain local
+- 🛡️ **Broader reliability**: hardened reading, links, search, merging and settings handling, added side panel keyboard navigation, and replaced remaining native message boxes with themed dialogs
 
 **Security**
 
-- 🔐 **Verified update downloads**: update packages must carry a valid SHA-256 digest before installation is offered, and the release workflow attests build provenance and publishes an SBOM
+- 🔐 **Verified runtime and release pipeline**: PDFium is checked by SHA-256 on every fetch and cache hit, and a configured VirusTotal upload now fails the release instead of warning
 
 <details>
 <summary><b>🇪🇸 Ver notas de la versión en Español</b></summary>
 
 ### 🚀 Novedades de esta versión
 
-Esta versión añade fusión de PDF con rangos de páginas e integración con el Explorador, extracción y reordenación de páginas, HUD de zoom con controles de pie, búsqueda en Ajustes y atajos, Configuración rápida, temas y diálogos al estilo de la suite y descargas de actualización verificadas.
+La versión 1.0 añade exportación de anotaciones a Markdown, vista previa de intensidad del acento, exportaciones en pestañas nuevas, pulido de barra lateral y miniaturas, impresión con memoria estable, correcciones del selector de pestañas, bandeja y DPI, recuperación de anotaciones y más seguridad.
 
 ---
 
@@ -52,27 +52,27 @@ Esta versión añade fusión de PDF con rangos de páginas e integración con el
 
 **Funciones nuevas**
 
-- 🧩 **Fusión y extracción de PDF desde cualquier lugar**: combina documentos con rangos de páginas y reordenación arrastrando filas, extrae páginas a un PDF nuevo (`Ctrl+E`), guarda una página e inicia fusiones o extracciones desde el menú contextual del Explorador
-- 🔀 **Reordena y deshace cambios en páginas**: arrastra miniaturas para reordenar páginas, deshaz o rehaz con `Ctrl+Z`, `Ctrl+Shift+Z` y `Ctrl+Y`, o desde el menú contextual de miniaturas
-- 🔍 **HUD de zoom y controles de pie**: un HUD de zoom en vivo con fundido suave y píldoras para copiar, marcar, rotar, cambiar vista, página oscura, resaltar, editar páginas, guardar, extraer y fusionar, junto a un deslizador de zoom en el pie con burbuja al arrastrar, indicador de ajuste y entrada de zoom personalizado
-- 🗂️ **Busca en Ajustes y en los atajos**: encuentra cualquier opción desde la búsqueda de Ajustes (`Ctrl+F`) con resultados agrupados y navegación por teclado, o filtra todos los atajos en la hoja de teclado del menú Ayuda
-- 🧭 **Configuración rápida y fondos modales**: un asistente compacto de tres pasos sigue el estándar de la suite con fondos modales atenuados, etiquetas más cortas y textos localizados corregidos
+- 📝 **Exportación de anotaciones a Markdown**: exporta resaltados locales y marcadores personales desde el menú Más o el menú contextual de página a un archivo Markdown, con interruptores independientes por sección, números de página y texto citado sin modificar el PDF
+- 🎚️ **Intensidad de acento y vista previa**: ajusta la fuerza del acento de Suave a Original y mantén pulsado para previsualizar la apariencia mientras el velo modal se aclara brevemente
 
 **Mejoras**
 
-- 🎨 **Ajustes, Acerca de y temas al estilo de la suite**: Ajustes por secciones con introducciones y desplazamiento directo con la rueda, selector unificado de tema y tinte con el preajuste Plata, branding adaptativo e iconos de mayor contraste, diálogo Acerca de rediseñado con insignias de teclas compartidas y estado de ventana recordado
-- 🛎️ **Menú de bandeja y flyout de Ayuda renovados**: la tarjeta de la bandeja incorpora el logo de CyberGems, el catálogo de apps de la suite, flyouts más rápidos, un consejo anclado al monitor derecho y un flyout de Ayuda alineado con la suite
-- 🧰 **Barra de herramientas adaptable y menús temáticos**: el menú de desbordamiento mantiene las acciones accesibles en ventanas estrechas, los clics repetidos alternan los menús de desbordamiento y Más, y bordes de tooltips refinados, truncado de títulos y un tirador lateral pulen el uso diario
-- ✨ **Pestañas y desplazamiento más fluidos**: desplazamiento suave y rueda directa en Ajustes, punto de cambios sin guardar en pestañas fusionadas, preferencias del diálogo de fusión recordadas, pestañas inactivas refinadas y menús contextuales temáticos
+- 🗂️ **Exportaciones en pestañas nuevas**: los PDF fusionados, extraídos y guardados como página se abren en su propia pestaña sin reemplazar el origen, y se reutiliza un archivo ya abierto
+- 🖼️ **Pulido de barra lateral y pestañas**: las miniaturas giran con las páginas, la barra lateral se limita a 320 px, el hover del tirador es más suave y su tooltip solo aparece contraída, y el botón de nueva pestaña usa un contorno discontinuo
+- ✨ **Listas más suaves y títulos de tarea**: los archivos recientes y las filas del selector de pestañas usan un hover más suave, y los títulos de la barra de tareas de Windows siguen el formato de la suite con un asterisco para cambios sin guardar
+- 🖨️ **Impresión con memoria estable**: los documentos largos se procesan con un búfer de una página, los rásteres de impresión no ocupan la caché de páginas y las actualizaciones eliminan archivos runtime obsoletos
 
 **Correcciones**
 
-- 🪟 **Ventana sin parpadeos y diálogos fiables**: eliminados los trucos de repintado compuesto que causaban parpadeo al maximizar, corregidos el cierre de Acerca de al hacer clic en el fondo y la restauración desde minimizado, y añadida la confirmación al cerrar pestañas sin guardar
-- 🌐 **Cambio de idioma en vivo y textos localizados**: cambiar de idioma se aplica de inmediato a todas las ventanas abiertas y limpia las cachés de textos traducidos, con textos de configuración rápida corregidos y tooltips localizados de fusión
+- 🌓 **Correcciones del selector de pestañas**: el texto de búsqueda se lee en los temas oscuro y gris, y la confirmación en línea de Cerrar todas responde al hover y a los clics
+- 📌 **Correcciones del consejo de bandeja**: los clics fuera de la tarjeta pasan a través, el icono arrastrado pierde su recuadro de resaltado y los botones e iconos de acción siguen la suite
+- 🖥️ **Diseño por DPI de monitor**: al pasar a un monitor con otra escala se reconstruyen las páginas a la nueva DPI manteniendo la página actual y la posición relativa
+- 💾 **Seguridad y claridad de anotaciones**: los archivos de anotaciones ilegibles recurren a una copia de recuperación, los fallos al guardar se muestran con indicaciones de recuperación y Guardar como explica que las anotaciones siguen siendo locales
+- 🛡️ **Fiabilidad general**: endurecido el manejo de lectura, enlaces, búsqueda, fusión y ajustes, añadida navegación por teclado en el panel lateral y sustituidos los cuadros de mensaje nativos restantes por diálogos temáticos
 
 **Seguridad**
 
-- 🔐 **Descargas de actualización verificadas**: los paquetes de actualización deben incluir un digest SHA-256 válido antes de ofrecer su instalación, y el flujo de publicación acredita la procedencia de la compilación y publica un SBOM
+- 🔐 **Runtime y flujo de publicación verificados**: PDFium se comprueba con SHA-256 en cada descarga y acierto de caché, y una subida configurada a VirusTotal ahora hace fallar la publicación en lugar de avisar
 
 ### ℹ️ Antes de instalar
 

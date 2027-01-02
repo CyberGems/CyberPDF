@@ -97,7 +97,7 @@ The technical side stays out of sight: PDFium, the PDF engine Chromium uses, run
 - **Page organization.** Reorder thumbnails, rotate or delete pages, extract ranges, merge PDFs with per-file page ranges, and undo or redo page edits before saving.
 - **Local annotations.** Highlights in four colors and personal bookmarks are saved per document on your PC and are not embedded in the PDF, so other readers do not show them. **Save document as...** keeps a matching annotation copy inside CyberPDF, and **Export annotations...** writes them to a shareable Markdown file with independent highlight and bookmark toggles.
 - **Private by design.** No accounts, cloud sync, telemetry or analytics, and PDFs cannot run scripts inside the reader. The optional update check is the only automatic network request.
-- **Ready for every day.** Three themes with ten accent tints, six interface languages, searchable Settings, a keyboard shortcuts sheet, Explorer actions and a tray icon.
+- **Ready for every day.** Three themes with ten accent tints and adjustable intensity, six interface languages, searchable Settings, a keyboard shortcuts sheet, Explorer actions and a tray icon.
 
 See [Features](https://github.com/CyberGems/CyberPDF/wiki/Features) for every control and detail.
 

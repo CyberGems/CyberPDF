@@ -97,7 +97,7 @@ La parte técnica queda fuera de la vista: PDFium, el motor de PDF que usa Chrom
 - **Organización de páginas.** Reordena miniaturas, gira o elimina páginas, extrae rangos, combina PDF con rangos por archivo y deshaz o rehaz ediciones antes de guardar.
 - **Anotaciones locales.** Los resaltados en cuatro colores y marcadores personales se guardan por documento en tu equipo y no se incrustan en el PDF, así que otros lectores no los muestran. **Guardar documento como...** conserva una copia local de las anotaciones dentro de CyberPDF, y **Exportar anotaciones...** las guarda en un archivo Markdown para compartir con interruptores independientes de resaltados y marcadores.
 - **Privado por diseño.** Sin cuentas, nube, telemetría ni analítica, y los PDF no pueden ejecutar scripts dentro del lector. La comprobación de actualizaciones opcional es la única petición automática de red.
-- **Listo para cada día.** Tres temas con diez tintes de acento, seis idiomas de interfaz, Ajustes con búsqueda, hoja de atajos, acciones del Explorador e icono en la bandeja.
+- **Listo para cada día.** Tres temas con diez tintes de acento e intensidad ajustable, seis idiomas de interfaz, Ajustes con búsqueda, hoja de atajos, acciones del Explorador e icono en la bandeja.
 
 Consulta [Funciones](https://github.com/CyberGems/CyberPDF/wiki/Features-es) para ver todos los controles y detalles.
 

@@ -4,6 +4,38 @@ All notable changes to CyberPDF are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2027-01-01
+
+### 🇺🇸 English
+
+- Added Markdown annotation export for local highlights and personal bookmarks, with independent toggles for each section, page numbers, quoted text and no changes to the PDF
+- Added an accent intensity control with press-and-hold appearance preview that briefly clears the modal veil
+- Opened merged, extracted and saved-page PDFs in their own tab instead of replacing the source, reusing an existing tab when the file is already open
+- Polished the sidebar and tabs: thumbnails follow page rotation, width is capped at 320 px, the handle hover is softer and its tooltip only appears when collapsed, and the add-tab button uses a dashed outline
+- Softened hover on recent files and tab switcher rows, and aligned Windows taskbar titles with the suite format and an asterisk for unsaved changes
+- Streamed print pages through a one-page look-ahead buffer, kept print rasters out of the page cache, and removed stale runtime files on upgrade
+- Fixed tab switcher search contrast in the dark and gray themes and made the inline Close all confirmation respond to hover and clicks
+- Standardized tray pin tip buttons and icons, let clicks outside the card pass through and removed the highlight tile behind the dragged icon
+- Rebuilt page layout at the active monitor DPI while keeping the current page and relative position
+- Protected annotations with recovery copies and clear save failure guidance, and clarified in Save As that annotations stay local
+- Hardened reading, links, search, merging and settings edge cases, added side panel keyboard navigation and replaced remaining native message boxes with themed dialogs
+- Verified the PDFium runtime by SHA-256 on every fetch and cache hit, and made configured VirusTotal upload failures fail the release
+
+### 🇪🇸 Español
+
+- Añadida la exportación de anotaciones a Markdown para resaltados locales y marcadores personales, con interruptores independientes por sección, números de página, texto citado y sin modificar el PDF
+- Añadido un control de intensidad del acento con vista previa al mantener pulsado que aclara brevemente el velo modal
+- Abiertos los PDF fusionados, extraídos y guardados como página en su propia pestaña sin reemplazar el origen, reutilizando una pestaña existente si el archivo ya está abierto
+- Pulidas la barra lateral y las pestañas: las miniaturas siguen la rotación de la página, el ancho se limita a 320 px, el hover del tirador es más suave y su tooltip solo aparece contraída, y el botón de nueva pestaña usa un contorno discontinuo
+- Suavizado el hover de los archivos recientes y las filas del selector de pestañas, y alineados los títulos de la barra de tareas de Windows con el formato de la suite y un asterisco para cambios sin guardar
+- Procesadas las páginas de impresión con un búfer de una página, sacados los rásteres de impresión de la caché de páginas y eliminados los archivos runtime obsoletos al actualizar
+- Corregidos el contraste de búsqueda del selector de pestañas en los temas oscuro y gris y la confirmación en línea de Cerrar todas, que ahora responde al hover y a los clics
+- Uniformados los botones e iconos del consejo de bandeja, permitido que los clics fuera de la tarjeta pasen a través y eliminado el recuadro de resaltado del icono arrastrado
+- Reconstruido el diseño de página con la DPI del monitor activo manteniendo la página actual y la posición relativa
+- Protegidas las anotaciones con copias de recuperación y avisos claros al fallar el guardado, y aclarado en Guardar como que las anotaciones siguen siendo locales
+- Endurecidos los casos límite de lectura, enlaces, búsqueda, fusión y ajustes, añadida la navegación por teclado del panel lateral y sustituidos los cuadros de mensaje nativos restantes por diálogos temáticos
+- Verificado el runtime de PDFium con SHA-256 en cada descarga y acierto de caché, y hechos fallar la publicación cuando una subida configurada a VirusTotal no se completa
+
 ## [0.5.0] - 2026-12-27
 
 ### 🇺🇸 English
