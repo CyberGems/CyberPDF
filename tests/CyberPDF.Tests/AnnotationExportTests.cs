@@ -235,6 +235,7 @@ public sealed class AnnotationExportTests
                     var beforeItem = Assert.Single(before, i => i.Text == Strings.Get("ExportAnnotations"));
                     Assert.False(beforeItem.Enabled);
                     Assert.Equal(IconKind.Save, beforeItem.Icon);
+                    Assert.Null(window.ExportAnnotationsForProbe);
 
                     var annotations = Field<DocumentAnnotations>(window, "_currentAnnotations");
                     annotations.Highlights.Add(new TextHighlight
@@ -253,8 +254,10 @@ public sealed class AnnotationExportTests
                     var pageItems = window.BuildPageContextMenuItems(new Point(100, 100));
                     var pageItem = Assert.Single(pageItems, i => i.Text == Strings.Get("ExportAnnotations"));
                     Assert.True(pageItem.Enabled);
+                    Assert.Equal(("two-pages.pdf", 1, 0), window.ExportAnnotationsForProbe);
 
                     annotations.Bookmarks.Add(new PersonalBookmark { PageIndex = 1, Label = "Second", CreatedUtcTicks = 1 });
+                    Assert.Equal(("two-pages.pdf", 1, 1), window.ExportAnnotationsForProbe);
                     var bothPath = Path.Combine(tempDir, "both.md");
                     Assert.True(window.TryWriteAnnotationsExport(bothPath, includeHighlights: true, includeBookmarks: true));
                     var both = File.ReadAllText(bothPath);

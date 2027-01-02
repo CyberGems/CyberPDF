@@ -79,6 +79,7 @@ internal static class ScreenshotProbe
         bool tooltipShot = false,
         bool extractDialog = false,
         bool exportAnnotationsDialog = false,
+        bool exportAnnotationsGallery = false,
         bool sidePanelHover = false,
         string? zoomBannerMode = null,
         int? panelRotation = null,
@@ -459,6 +460,65 @@ internal static class ScreenshotProbe
             }
             modalBitmap.Save(path, ImageFormat.Png);
             Console.WriteLine($"saved {Path.GetFullPath(path)} ({modalBitmap.Width}x{modalBitmap.Height})");
+            dialog.Close();
+            return;
+        }
+
+        if (exportAnnotationsGallery)
+        {
+            var target = window.ExportAnnotationsForProbe;
+            if (target is null)
+            {
+                Console.Error.WriteLine("shot: no annotations available for the export gallery capture");
+                return;
+            }
+            await Task.Delay(1200);
+            Application.DoEvents();
+            using var dialog = new Controls.ExportAnnotationsDialog(
+                target.Value.DocumentName,
+                target.Value.HighlightCount,
+                target.Value.BookmarkCount);
+            dialog.StartPosition = FormStartPosition.Manual;
+            dialog.Location = new Point(
+                window.Left + Math.Max(0, (window.Width - dialog.Width) / 2),
+                window.Top + Math.Max(0, (window.Height - dialog.Height) / 2));
+            dialog.Show(window);
+            await Task.Delay(250);
+            Application.DoEvents();
+
+            var client = window.ClientSize;
+            using var composite = new Bitmap(
+                Math.Max(1, client.Width),
+                Math.Max(1, client.Height),
+                PixelFormat.Format32bppArgb);
+            window.DrawToBitmap(composite, new Rectangle(0, 0, composite.Width, composite.Height));
+            using (var graphics = Graphics.FromImage(composite))
+            {
+                var dim = Theme.IsDark
+                    ? Services.ModalBackdrop.DarkDimOpacity
+                    : Services.ModalBackdrop.LightDimOpacity;
+                using var veil = new SolidBrush(Color.FromArgb((int)Math.Round(255 * dim), Color.Black));
+                graphics.FillRectangle(veil, 0, 0, composite.Width, composite.Height);
+
+                var modalSize = dialog.ClientSize;
+                using var modalBitmap = new Bitmap(
+                    Math.Max(1, modalSize.Width),
+                    Math.Max(1, modalSize.Height),
+                    PixelFormat.Format32bppArgb);
+                dialog.DrawToBitmap(modalBitmap, new Rectangle(0, 0, modalBitmap.Width, modalBitmap.Height));
+                var x = Math.Max(0, (composite.Width - modalBitmap.Width) / 2);
+                var y = Math.Max(0, (composite.Height - modalBitmap.Height) / 2);
+                graphics.DrawImageUnscaled(modalBitmap, x, y);
+            }
+            var galleryDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(galleryDir))
+            {
+                Directory.CreateDirectory(galleryDir);
+            }
+            composite.Save(path, ImageFormat.Png);
+            Console.WriteLine(
+                $"saved {Path.GetFullPath(path)} ({composite.Width}x{composite.Height}) "
+                + $"dialog={dialog.Width}x{dialog.Height} counts={target.Value.HighlightCount}/{target.Value.BookmarkCount}");
             dialog.Close();
             return;
         }
