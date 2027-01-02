@@ -55,6 +55,8 @@ public sealed class SidePanel : Control
     private bool _cancelingRename;
 
     private PdfDocument? _document;
+    private PdfDocument? _bookmarksLoadedFor;
+    private PdfDocument? _bookmarksRequestedFor;
     private int _mode; // 0 = thumbnails, 1 = bookmarks
     private int _currentPage;
     private int _hoverIndex = -1;
@@ -202,9 +204,15 @@ public sealed class SidePanel : Control
 
     public void SetDocument(PdfDocument? document)
     {
+        if (ReferenceEquals(_document, document) && document is not null)
+        {
+            return;
+        }
         CancelRenamePersonalBookmark();
         FinishPageDrag(commit: false);
         _document = document;
+        _bookmarksLoadedFor = null;
+        _bookmarksRequestedFor = null;
         _bookmarks.Clear();
         _personalBookmarks.Clear();
         _personalBookmarkPages.Clear();
@@ -240,11 +248,14 @@ public sealed class SidePanel : Control
     /// <summary>Reads the outline on the PDFium thread and repaints when it lands.</summary>
     public void LoadBookmarks()
     {
-        if (_document is null)
+        if (_document is null
+            || ReferenceEquals(_bookmarksLoadedFor, _document)
+            || ReferenceEquals(_bookmarksRequestedFor, _document))
         {
             return;
         }
         var document = _document;
+        _bookmarksRequestedFor = document;
         _engine.GetBookmarks(
             document,
             entries =>
@@ -263,13 +274,32 @@ public sealed class SidePanel : Control
                     {
                         return;
                     }
+                    _bookmarksLoadedFor = document;
+                    _bookmarksRequestedFor = null;
                     _bookmarks.Clear();
                     _bookmarks.AddRange(entries);
                     UpdateScrollBar();
                     Invalidate();
                 });
             },
-            error => AppLog.Error("Bookmark load failed", error));
+            error =>
+            {
+                try
+                {
+                    BeginInvoke(() =>
+                    {
+                        if (!IsDisposed && ReferenceEquals(_bookmarksRequestedFor, document))
+                        {
+                            _bookmarksRequestedFor = null;
+                        }
+                    });
+                }
+                catch (InvalidOperationException)
+                {
+                    // Window already gone.
+                }
+                AppLog.Error("Bookmark load failed", error);
+            });
     }
 
     /// <summary>Replaces the personal user bookmarks shown in the panel and thumbnail ribbons.</summary>

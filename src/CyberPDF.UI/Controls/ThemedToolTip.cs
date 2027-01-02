@@ -20,8 +20,6 @@ public sealed class ThemedToolTip : IDisposable
     private const int ShowDelayMs = 320;
 
     private readonly System.Windows.Forms.Timer _delay = new() { Interval = ShowDelayMs };
-    private readonly Font _font = CreateLabelFont();
-    private readonly Font _shortcutFont = CreateShortcutFont();
     private readonly Dictionary<Control, Entry> _entries = new();
     private readonly TooltipWindow _window;
     private readonly DisabledHoverFilter _disabledFilter;
@@ -29,33 +27,9 @@ public sealed class ThemedToolTip : IDisposable
     private Control? _pending;
     private (Control Owner, Rectangle ClientBounds, string Text, string? Shortcut)? _pendingRegion;
 
-    private static Font CreateLabelFont()
-    {
-        try
-        {
-            return new Font("Segoe UI Semibold", 8.75f, FontStyle.Regular, GraphicsUnit.Point);
-        }
-        catch
-        {
-            return new Font("Segoe UI", 8.75f, FontStyle.Bold, GraphicsUnit.Point);
-        }
-    }
-
-    private static Font CreateShortcutFont()
-    {
-        try
-        {
-            return new Font("Consolas", 7.75f, FontStyle.Bold, GraphicsUnit.Point);
-        }
-        catch
-        {
-            return new Font("Segoe UI", 7.75f, FontStyle.Bold, GraphicsUnit.Point);
-        }
-    }
-
     public ThemedToolTip()
     {
-        _window = new TooltipWindow(_font, _shortcutFont);
+        _window = new TooltipWindow();
         _delay.Tick += (_, _) =>
         {
             _delay.Stop();
@@ -183,6 +157,10 @@ public sealed class ThemedToolTip : IDisposable
 
     internal string CurrentTextForTest => _window.CurrentText;
 
+    internal int WindowWidthForTest => _window.Width;
+
+    internal int WindowHeightForTest => _window.Height;
+
     /// <summary>
     /// Displays or repositions a live region tooltip immediately without the
     /// hover delay, used for interactive drag readouts such as the zoom slider.
@@ -291,8 +269,6 @@ public sealed class ThemedToolTip : IDisposable
         }
         _entries.Clear();
         _window.Dispose();
-        _font.Dispose();
-        _shortcutFont.Dispose();
     }
 
     /// <summary>
@@ -363,8 +339,9 @@ public sealed class ThemedToolTip : IDisposable
     private sealed class TooltipWindow : Form
     {
         private const int CsDropShadow = 0x00020000;
-        private readonly Font _textFont;
-        private readonly Font _chipFont;
+        private Font? _textFont;
+        private Font? _chipFont;
+        private float _fontScale;
         private string _text = string.Empty;
         private string? _shortcut;
         private float _scale = 1f;
@@ -374,10 +351,9 @@ public sealed class ThemedToolTip : IDisposable
         private bool _usesDwmRounding;
         private bool _paintingForCapture;
 
-        public TooltipWindow(Font textFont, Font chipFont)
+        public TooltipWindow()
         {
-            _textFont = textFont;
-            _chipFont = chipFont;
+            EnsureFonts(1f);
 
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -392,6 +368,49 @@ public sealed class ThemedToolTip : IDisposable
         }
 
         private int S(int px) => Math.Max(1, (int)Math.Round(px * _scale));
+
+        private static Font CreateScaledFont(string family, float pointSize, FontStyle style, float scale)
+            => new(family, Math.Max(1f, pointSize * 96f / 72f * scale), style, GraphicsUnit.Pixel);
+
+        private void EnsureFonts(float scale)
+        {
+            if (_textFont is not null && _chipFont is not null && Math.Abs(_fontScale - scale) < 0.001f)
+            {
+                return;
+            }
+
+            _textFont?.Dispose();
+            _chipFont?.Dispose();
+            try
+            {
+                _textFont = CreateScaledFont("Segoe UI Semibold", 8.75f, FontStyle.Regular, scale);
+            }
+            catch
+            {
+                _textFont = CreateScaledFont("Segoe UI", 8.75f, FontStyle.Bold, scale);
+            }
+            try
+            {
+                _chipFont = CreateScaledFont("Consolas", 7.75f, FontStyle.Bold, scale);
+            }
+            catch
+            {
+                _chipFont = CreateScaledFont("Segoe UI", 7.75f, FontStyle.Bold, scale);
+            }
+            _fontScale = scale;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _textFont?.Dispose();
+                _chipFont?.Dispose();
+                _textFont = null;
+                _chipFont = null;
+            }
+            base.Dispose(disposing);
+        }
 
         protected override bool ShowWithoutActivation => true;
 
@@ -434,6 +453,9 @@ public sealed class ThemedToolTip : IDisposable
             var anchorCenter = anchor.PointToScreen(new Point(clientBounds.Left + clientBounds.Width / 2, clientBounds.Bottom));
             var fallbackScale = anchor.DeviceDpi > 0 ? anchor.DeviceDpi / 96f : 1f;
             _scale = TrayMenuChrome.ResolveMonitorScale(anchorCenter, fallbackScale);
+            EnsureFonts(_scale);
+            var textFont = _textFont!;
+            var chipFont = _chipFont!;
 
             var padX = S(10);
             var padY = S(6);
@@ -456,10 +478,10 @@ public sealed class ThemedToolTip : IDisposable
             using var g = CreateGraphics();
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
 
-            var singleLineRaw = g.MeasureString(text, _textFont, int.MaxValue, measureFormat);
+            var singleLineRaw = g.MeasureString(text, textFont, int.MaxValue, measureFormat);
             _chipSize = shortcut is null
                 ? Size.Empty
-                : Size.Ceiling(g.MeasureString(shortcut, _chipFont, int.MaxValue, measureFormat));
+                : Size.Ceiling(g.MeasureString(shortcut, chipFont, int.MaxValue, measureFormat));
 
             var chipTotalWidth = shortcut is null ? 0 : _chipSize.Width + chipPadX * 2 + chipGap;
             var chipHeight = shortcut is null ? 0 : _chipSize.Height + chipPadY * 2;
@@ -472,7 +494,7 @@ public sealed class ThemedToolTip : IDisposable
                 {
                     Trimming = StringTrimming.Word,
                 };
-                var wrapped = g.MeasureString(text, _textFont, new SizeF(maxTextWidth, 1000f), wrapFormat);
+                var wrapped = g.MeasureString(text, textFont, new SizeF(maxTextWidth, 1000f), wrapFormat);
                 _textSize = Size.Ceiling(wrapped);
             }
             else
@@ -622,7 +644,7 @@ public sealed class ThemedToolTip : IDisposable
                 FormatFlags = _wrap ? 0 : StringFormatFlags.NoWrap,
             };
             var textRect = new RectangleF(padX, 0, Math.Max(1, _textSize.Width + S(2)), Height);
-            g.DrawString(_text, _textFont, textBrush, textRect, textFormat);
+            g.DrawString(_text, _textFont!, textBrush, textRect, textFormat);
 
             if (_shortcut is null)
             {
@@ -646,7 +668,7 @@ public sealed class ThemedToolTip : IDisposable
                 LineAlignment = StringAlignment.Center,
                 FormatFlags = StringFormatFlags.NoWrap,
             };
-            g.DrawString(_shortcut, _chipFont, chipBrush, chipRect, chipFormat);
+            g.DrawString(_shortcut, _chipFont!, chipBrush, chipRect, chipFormat);
         }
 
         protected override void WndProc(ref Message m)

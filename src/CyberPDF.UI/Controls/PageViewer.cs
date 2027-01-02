@@ -354,23 +354,28 @@ public sealed class PageViewer : Control
     }
 
     /// <summary>
-    /// Rebuilds the layout at the current zoom, keeping the visible page. Used
-    /// when the client width changes without a zoom change, which happens when
-    /// the side panel opens or closes.
+    /// Applies a new zoom while keeping the same page and relative vertical
+    /// position inside it. When the zoom is unchanged the existing layout and
+    /// rendered bands stay valid, so it only clamps the viewport scroll and
+    /// repaints. Used when the side panel changes the available width.
     /// </summary>
-    public void RefreshLayout()
+    public void SetZoomPreservingAnchor(float zoom, int anchorPage, double pageFraction)
     {
-        if (_document is null)
+        var clamped = Math.Clamp(zoom, 0.1f, 8f);
+        var fraction = Math.Clamp(pageFraction, 0.0, 1.0);
+        if (Math.Abs(clamped - _zoom) < 0.001f)
         {
+            _scrollX = Math.Clamp(_scrollX, 0, MaxScrollX);
+            _scrollY = Math.Clamp(_scrollY, 0, MaxScrollY);
+            Invalidate();
             return;
         }
-        var anchorPage = FirstVisiblePage;
-        var anchorOffset = 0;
-        if (_layout is { Slots.Count: > 0 })
-        {
-            anchorOffset = _scrollY - _layout.Slots[anchorPage].Top;
-        }
-        RebuildLayout(anchorPage, anchorOffset);
+
+        var page = _layout is { Slots.Count: > 0 }
+            ? Math.Clamp(anchorPage, 0, _layout.Slots.Count - 1)
+            : 0;
+        _zoom = clamped;
+        RebuildLayout(page, 0, fraction);
         ViewStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1104,7 +1109,7 @@ public sealed class PageViewer : Control
         }
     }
 
-    private void RebuildLayout(int? anchorPage, int anchorOffset)
+    private void RebuildLayout(int? anchorPage, int anchorOffset, double? pageFraction = null)
     {
         ResetTiles();
 
@@ -1128,7 +1133,10 @@ public sealed class PageViewer : Control
 
         if (anchorPage is int page && page < _layout.Slots.Count)
         {
-            _scrollY = _layout.Slots[page].Top + anchorOffset;
+            var slot = _layout.Slots[page];
+            _scrollY = pageFraction is double fraction
+                ? slot.Top + (int)Math.Round(slot.Height * Math.Clamp(fraction, 0.0, 1.0))
+                : slot.Top + anchorOffset;
         }
         else
         {
@@ -1318,7 +1326,10 @@ public sealed class PageViewer : Control
     {
         base.OnResize(e);
         CancelSmoothScroll();
+        _scrollX = Math.Clamp(_scrollX, 0, MaxScrollX);
+        _scrollY = Math.Clamp(_scrollY, 0, MaxScrollY);
         RequestVisibleRenders();
+        Invalidate();
     }
 
     protected override void OnHandleCreated(EventArgs e)

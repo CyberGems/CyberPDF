@@ -2535,9 +2535,9 @@ public sealed partial class MainWindow : Form
     }
 
     /// <summary>
-    /// Recomputes fit-width without touching the scroll offset or the stored
-    /// position. Used when the panel changes the client width on an already
-    /// open document, where scrolling back to the top would lose the reader.
+    /// Recomputes fit-width without losing the reader's page or its relative
+    /// position inside it. Used when the panel changes the client width on an
+    /// already open document.
     /// </summary>
     private void RefitWidth()
     {
@@ -2545,18 +2545,35 @@ public sealed partial class MainWindow : Form
         {
             return;
         }
-        var previous = _viewer.ScrollY;
-        var page = _viewer.FirstVisiblePage;
-        _zoom = Math.Clamp(Math.Min(FitWidthZoomFor(page), 1f), 0.1f, 8f);
-        _viewer.SetZoom(_zoom, keepCenter: false);
-        _viewer.RefreshLayout();
+        var (page, fraction) = CaptureViewportAnchor();
+        RefitWidth(page, fraction);
+    }
 
-        // RebuildLayout keeps the visible page but not the pixel offset inside
-        // it, so the scroll is restored against the new slot top.
-        _viewer.ScrollToPage(page);
-        _viewer.ScrollTo(_viewer.LayoutSlots.Count > page
-            ? _viewer.ScrollY + (previous - _viewer.LayoutSlots[page].Top)
-            : previous);
+    private void RefitWidth(int anchorPage, double anchorFraction)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+        var page = Math.Clamp(anchorPage, 0, Math.Max(0, _document.PageCount - 1));
+        var nextZoom = Math.Clamp(Math.Min(FitWidthZoomFor(page), 1f), 0.1f, 8f);
+        _zoom = nextZoom;
+        _viewer.SetZoomPreservingAnchor(nextZoom, page, anchorFraction);
+    }
+
+    private (int Page, double Fraction) CaptureViewportAnchor()
+    {
+        var slots = _viewer.LayoutSlots;
+        if (slots.Count == 0)
+        {
+            return (0, 0);
+        }
+        var page = Math.Clamp(_viewer.FirstVisiblePage, 0, slots.Count - 1);
+        var slot = slots[page];
+        var fraction = slot.Height > 0
+            ? Math.Clamp((_viewer.ScrollY - slot.Top) / (double)slot.Height, 0.0, 1.0)
+            : 0.0;
+        return (page, fraction);
     }
 
     /// <summary>
@@ -2906,33 +2923,51 @@ public sealed partial class MainWindow : Form
             return;
         }
 
-        _sidePanel.Visible = visible;
-        _sidePanelButton.IsActive = visible;
-        _sidePanelHandle.IsPanelOpen = visible;
-        _sidePanelHandle.AccessibleName = Strings.Get(visible ? "ToggleSidePanel" : "ShowSidePanelTooltip");
+        var anchor = CaptureViewportAnchor();
         _toolTip?.Dismiss();
+
+        // Populate the panel before it becomes visible and defer the docked
+        // layout so the sidebar and viewer resize once, with the viewer
+        // refitted from the pre-toggle anchor in the same frame.
+        _contentHost.SuspendLayout();
+        try
+        {
+            if (visible)
+            {
+                _sidePanel.SetDocument(_document);
+                _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
+                _sidePanel.SetTab(_settings.SidePanelTab);
+            }
+
+            _sidePanel.Visible = visible;
+            _sidePanelButton.IsActive = visible;
+            _sidePanelHandle.IsPanelOpen = visible;
+            _sidePanelHandle.AccessibleName = Strings.Get(visible ? "ToggleSidePanel" : "ShowSidePanelTooltip");
+        }
+        finally
+        {
+            _contentHost.ResumeLayout(true);
+        }
         PositionSidePanelHandle();
         if (visible)
         {
-            _sidePanel.SetDocument(_document);
-            _sidePanel.SetPersonalBookmarks(_currentAnnotations.Bookmarks);
-            _sidePanel.SetTab(_settings.SidePanelTab);
-            _sidePanel.SetCurrentPage(_viewer.FirstVisiblePage);
-            _sidePanel.EnsureAround(_viewer.FirstVisiblePage);
+            // Reveal the current page once the panel has its real client size;
+            // this still runs before the frame paints.
+            _sidePanel.SetCurrentPage(anchor.Page);
+            _sidePanel.EnsureAround(anchor.Page);
             _sidePanel.LoadBookmarks();
         }
 
-        // The panel narrows the viewer. Without a refit a page wider than the new
-        // client area stays anchored where it was and ends up clipped on the
-        // right, so the width is refitted here. The scroll position survives:
-        // toggling the panel must not send the reader back to the first page.
+        // The panel narrows the viewer. A zoom change rebuilds the layout once
+        // around the same page and relative position; an unchanged zoom keeps
+        // the existing layout and rendered bands intact.
         if (!_userZoomed)
         {
-            RefitWidth();
+            RefitWidth(anchor.Page, anchor.Fraction);
         }
         else
         {
-            _viewer.RefreshLayout();
+            _viewer.Invalidate();
         }
 
         if (persist)
@@ -2972,14 +3007,23 @@ public sealed partial class MainWindow : Form
             return;
         }
 
-        _sidePanel.Width = clamped;
+        var anchor = CaptureViewportAnchor();
+        _contentHost.SuspendLayout();
+        try
+        {
+            _sidePanel.Width = clamped;
+        }
+        finally
+        {
+            _contentHost.ResumeLayout(true);
+        }
         if (!_userZoomed)
         {
-            RefitWidth();
+            RefitWidth(anchor.Page, anchor.Fraction);
         }
         else
         {
-            _viewer.RefreshLayout();
+            _viewer.Invalidate();
         }
 
         _settings.SidePanelWidth = clamped;
