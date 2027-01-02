@@ -95,6 +95,11 @@ public sealed class SidePanelTooltipTests
                     Application.DoEvents();
                     Assert.True(tip.IsVisibleForTest);
                     Assert.Equal("Show pages and bookmarks", tip.CurrentTextForTest);
+                    var firstWidth = tip.WindowWidthForTest;
+                    tip.Dismiss();
+                    tip.ShowNow(handle);
+                    Application.DoEvents();
+                    Assert.Equal(firstWidth, tip.WindowWidthForTest);
 
                     Strings.Current = Languages.Spanish;
                     Assert.Equal("Mostrar páginas y marcadores", Strings.Get("ShowSidePanelTooltip"));
