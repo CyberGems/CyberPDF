@@ -910,7 +910,7 @@ public sealed class AboutDialog : Form
 
     private static List<SuiteAppEntry> PickRandomSuiteApps(int count)
     {
-        var pool = SuiteCatalog.Load()
+        var pool = SuiteCatalog.Load("cyberpdf")
             .Select(app => new SuiteAppEntry(app.Slug, $"{app.Slug}.png", SuiteCatalog.PitchKeyFor(app.Slug), app.Site))
             .ToArray();
         Random.Shared.Shuffle(pool);
