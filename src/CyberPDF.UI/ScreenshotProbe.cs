@@ -87,7 +87,9 @@ internal static class ScreenshotProbe
         bool recentHover = false,
         string? recentPath = null,
         string? switcherQuery = null,
-        bool switcherConfirm = false)
+        bool switcherConfirm = false,
+        bool accentIntensityGallery = false,
+        bool sidePanelTooltipGallery = false)
     {
         Theme.Apply(Theme.CurrentTheme);
 
@@ -520,6 +522,110 @@ internal static class ScreenshotProbe
                 $"saved {Path.GetFullPath(path)} ({composite.Width}x{composite.Height}) "
                 + $"dialog={dialog.Width}x{dialog.Height} counts={target.Value.HighlightCount}/{target.Value.BookmarkCount}");
             dialog.Close();
+            return;
+        }
+
+        if (accentIntensityGallery)
+        {
+            await Task.Delay(1200);
+            Application.DoEvents();
+            using var dialog = window.CreateSettingsDialogForProbe();
+            dialog.StartPosition = FormStartPosition.Manual;
+            dialog.Location = window.Location;
+            dialog.Show(window);
+            dialog.SetActiveSectionForTest(1);
+            dialog.PreviewAccentIntensityForTest(55);
+            await Task.Delay(250);
+            Application.DoEvents();
+
+            var client = window.ClientSize;
+            using var composite = new Bitmap(
+                Math.Max(1, client.Width),
+                Math.Max(1, client.Height),
+                PixelFormat.Format32bppArgb);
+            window.DrawToBitmap(composite, new Rectangle(0, 0, composite.Width, composite.Height));
+            using (var graphics = Graphics.FromImage(composite))
+            {
+                var dim = Theme.IsDark
+                    ? Services.ModalBackdrop.DarkDimOpacity
+                    : Services.ModalBackdrop.LightDimOpacity;
+                using var veil = new SolidBrush(Color.FromArgb((int)Math.Round(255 * dim), Color.Black));
+                graphics.FillRectangle(veil, 0, 0, composite.Width, composite.Height);
+
+                var modalSize = dialog.ClientSize;
+                using var modalBitmap = new Bitmap(
+                    Math.Max(1, modalSize.Width),
+                    Math.Max(1, modalSize.Height),
+                    PixelFormat.Format32bppArgb);
+                dialog.DrawToBitmap(modalBitmap, new Rectangle(0, 0, modalBitmap.Width, modalBitmap.Height));
+                var x = Math.Max(0, (composite.Width - modalBitmap.Width) / 2);
+                var y = Math.Max(0, (composite.Height - modalBitmap.Height) / 2);
+                graphics.DrawImageUnscaled(modalBitmap, x, y);
+            }
+            var galleryDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(galleryDir))
+            {
+                Directory.CreateDirectory(galleryDir);
+            }
+            composite.Save(path, ImageFormat.Png);
+            Console.WriteLine(
+                $"saved {Path.GetFullPath(path)} ({composite.Width}x{composite.Height}) "
+                + $"dialog={dialog.Width}x{dialog.Height} intensity=55");
+            dialog.Close();
+            return;
+        }
+
+        if (sidePanelTooltipGallery)
+        {
+            window.EnsureSidePanelCollapsedForProbe();
+            await Task.Delay(1200);
+            Application.DoEvents();
+            window.SetSidePanelHandleHoverForTest(true);
+            window.ShowSidePanelHandleTooltipForProbe();
+            await Task.Delay(120);
+            Application.DoEvents();
+            var tip = window.ToolTipForProbe;
+            if (tip is null || !tip.IsVisibleForTest)
+            {
+                Console.Error.WriteLine("shot: sidebar handle tooltip did not become visible");
+                return;
+            }
+
+            using var windowBitmap = new Bitmap(
+                Math.Max(1, window.ClientSize.Width),
+                Math.Max(1, window.ClientSize.Height),
+                PixelFormat.Format32bppArgb);
+            window.DrawToBitmap(windowBitmap, new Rectangle(0, 0, windowBitmap.Width, windowBitmap.Height));
+            var tooltipScreen = tip.WindowBoundsForTest.Location;
+            var tooltipLocal = window.PointToClient(tooltipScreen);
+            const int margin = 24;
+            var offsetX = Math.Max(margin, margin - tooltipLocal.X);
+            var offsetY = 20;
+            var canvasWidth = offsetX + windowBitmap.Width + margin;
+            var canvasHeight = windowBitmap.Height + offsetY * 2;
+            using var canvas = new Bitmap(canvasWidth, canvasHeight, PixelFormat.Format32bppArgb);
+            using (var graphics = Graphics.FromImage(canvas))
+            {
+                graphics.Clear(Color.Transparent);
+                using var windowClip = ThemePainter.RoundedRect(
+                    new Rectangle(offsetX, offsetY, windowBitmap.Width, windowBitmap.Height),
+                    radius: 10);
+                graphics.SetClip(windowClip, System.Drawing.Drawing2D.CombineMode.Replace);
+                graphics.DrawImageUnscaled(windowBitmap, offsetX, offsetY);
+                graphics.ResetClip();
+                tip.DrawForTest(graphics, new Point(offsetX + tooltipLocal.X, offsetY + tooltipLocal.Y));
+            }
+            var galleryDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(galleryDir))
+            {
+                Directory.CreateDirectory(galleryDir);
+            }
+            canvas.Save(path, ImageFormat.Png);
+            tip.Dismiss();
+            window.SetSidePanelHandleHoverForTest(false);
+            Console.WriteLine(
+                $"saved {Path.GetFullPath(path)} ({canvas.Width}x{canvas.Height}) "
+                + $"window={windowBitmap.Width}x{windowBitmap.Height} tooltip={tip.WindowWidthForTest}x{tip.WindowHeightForTest} at={tooltipLocal}");
             return;
         }
 

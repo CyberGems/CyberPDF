@@ -161,6 +161,23 @@ public sealed class ThemedToolTip : IDisposable
 
     internal int WindowHeightForTest => _window.Height;
 
+    internal Rectangle WindowBoundsForTest => _window.Bounds;
+
+    internal void DrawForTest(Graphics graphics, Point location)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        using var surface = new Bitmap(
+            Math.Max(1, _window.Width),
+            Math.Max(1, _window.Height),
+            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var surfaceGraphics = Graphics.FromImage(surface))
+        {
+            surfaceGraphics.Clear(Color.Transparent);
+            _window.PaintInto(surfaceGraphics);
+        }
+        graphics.DrawImageUnscaled(surface, location);
+    }
+
     /// <summary>
     /// Displays or repositions a live region tooltip immediately without the
     /// hover delay, used for interactive drag readouts such as the zoom slider.

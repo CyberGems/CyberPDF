@@ -2334,6 +2334,12 @@ public sealed class SettingsDialog : Form
 
     internal Control? MainControlForEntryForTest(string entryId) => MainControlForEntry(entryId);
 
+    internal void PreviewAccentIntensityForTest(int value)
+    {
+        _intensitySlider.Value = AccentTints.NormalizeIntensity(value);
+        OnIntensitySliderPreview();
+    }
+
     // --- Content refresh ----------------------------------------------------
 
     private void RefreshContent()
