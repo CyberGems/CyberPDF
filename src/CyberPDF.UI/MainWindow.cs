@@ -4649,6 +4649,54 @@ public sealed partial class MainWindow : Form
         _toolTip.Dismiss();
     }
 
+    internal Controls.ThemedToolTip? ToolTipForProbe => _toolTip;
+
+    internal void EnsureSidePanelCollapsedForProbe()
+    {
+        if (_sidePanel.Visible)
+        {
+            SetSidePanelVisible(false, persist: false);
+        }
+    }
+
+    internal void ShowSidePanelHandleTooltipForProbe()
+    {
+        _toolTip?.ShowNow(_sidePanelHandle);
+        Application.DoEvents();
+    }
+
+    internal SettingsDialog CreateSettingsDialogForProbe()
+    {
+        return new SettingsDialog(
+            _settings,
+            theme =>
+            {
+                _settings.Theme = theme;
+                Theme.Apply(theme, _settings.AccentTint, _settings.ColorIntensity);
+                ApplyTheme();
+            },
+            tint =>
+            {
+                _settings.AccentTint = AccentTints.Normalize(tint);
+                Theme.Apply(_settings.Theme, _settings.AccentTint, _settings.ColorIntensity);
+                ApplyTheme();
+            },
+            _ => { },
+            () => { },
+            null,
+            intensity =>
+            {
+                Theme.Apply(_settings.Theme, _settings.AccentTint, intensity);
+                ApplyTheme();
+            },
+            intensity =>
+            {
+                _settings.ColorIntensity = AccentTints.NormalizeIntensity(intensity);
+                Theme.Apply(_settings.Theme, _settings.AccentTint, _settings.ColorIntensity);
+                ApplyTheme();
+            });
+    }
+
     private void UndoPageEdit() => RestorePageEditFromStack(isRedo: false);
 
     private void RedoPageEdit() => RestorePageEditFromStack(isRedo: true);
